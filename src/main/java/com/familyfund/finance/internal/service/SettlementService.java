@@ -1,10 +1,11 @@
 package com.familyfund.finance.internal.service;
 
+import com.familyfund.finance.internal.dto.request.ReconcileSettlementRequest;
 import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
 import com.familyfund.finance.internal.dto.response.SettlementResponse;
 
 /**
- * Service contract for managing expense settlements and receipts (US-54).
+ * Service contract for managing expense settlements and receipts (US-54, US-12).
  */
 public interface SettlementService {
 
@@ -13,6 +14,13 @@ public interface SettlementService {
      * updates status to ChoDoiSoat, and notifies event treasurer (US-54).
      */
     SettlementResponse submitReceipts(SubmitReceiptsRequest request);
+
+    /**
+     * Reconciles expense receipts against an advance voucher, calculates difference
+     * (actual_expense - advance), auto-generates or updates EXPENSE_SETTLEMENT_VOUCHER with Valid status,
+     * marks the advance voucher as DaTatToan, and notifies the recipient member (US-12).
+     */
+    SettlementResponse reconcileSettlement(ReconcileSettlementRequest request);
 
     /**
      * Retrieves an expense settlement voucher by its settlement ID.
@@ -24,3 +32,4 @@ public interface SettlementService {
      */
     SettlementResponse getSettlementByAdvanceVoucherId(String advanceVoucherId);
 }
+

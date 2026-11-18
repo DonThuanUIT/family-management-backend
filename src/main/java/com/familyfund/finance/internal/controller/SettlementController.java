@@ -1,6 +1,7 @@
 package com.familyfund.finance.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
+import com.familyfund.finance.internal.dto.request.ReconcileSettlementRequest;
 import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
 import com.familyfund.finance.internal.dto.response.SettlementResponse;
 import com.familyfund.finance.internal.service.SettlementService;
@@ -91,6 +92,47 @@ public class SettlementController {
         SettlementResponse response = settlementService.submitReceipts(request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response, "Nộp chứng từ quyết toán thành công"));
+    }
+
+    /**
+     * API đối soát chứng từ thực chi: duyệt từng chứng từ hợp lệ, tính chênh lệch (thực chi - tạm ứng),
+     * tự động sinh EXPENSE_SETTLEMENT_VOUCHER và cập nhật trạng thái đã tất toán (US-12).
+     */
+    @PostMapping("/reconcile")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> reconcileSettlement(
+            @Valid @RequestBody ReconcileSettlementRequest request) {
+        SettlementResponse response = settlementService.reconcileSettlement(request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Đối soát và duyệt quyết toán thành công"));
+    }
+
+    /**
+     * API đối soát chứng từ chi theo mã phiếu (hỗ trợ cả advanceVoucherId và settlementVoucherId) (US-12).
+     */
+    @PostMapping("/{id}/reconcile")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> reconcileSettlementById(
+            @PathVariable("id") String id,
+            @RequestBody(required = false) ReconcileSettlementRequest request) {
+        ReconcileSettlementRequest effectiveRequest = new ReconcileSettlementRequest(
+                (request != null && request.advanceVoucherId() != null && !request.advanceVoucherId().isBlank())
+                        ? request.advanceVoucherId() : id,
+                request != null ? request.actualExpenseAmount() : null,
+                request != null ? request.expenseNotes() : null
+        );
+        SettlementResponse response = settlementService.reconcileSettlement(effectiveRequest);
+        return ResponseEntity.ok(ApiResponse.success(response, "Đối soát và duyệt quyết toán thành công"));
+    }
+
+    /**
+     * Alias phê duyệt đối soát quyết toán (US-12).
+     */
+    @PostMapping("/{id}/approve")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> approveSettlementById(
+            @PathVariable("id") String id,
+            @RequestBody(required = false) ReconcileSettlementRequest request) {
+        return reconcileSettlementById(id, request);
     }
 
     /**
