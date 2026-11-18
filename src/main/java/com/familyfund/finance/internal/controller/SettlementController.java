@@ -1,0 +1,116 @@
+package com.familyfund.finance.internal.controller;
+
+import com.familyfund.core.dto.ApiResponse;
+import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
+import com.familyfund.finance.internal.dto.response.SettlementResponse;
+import com.familyfund.finance.internal.service.SettlementService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.multipart.MultipartHttpServletRequest;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * REST Controller for managing expense receipts and settlements (US-54).
+ *
+ * <p>Supports both canonical {@code /api/v1/settlements} and standard {@code /api/settlements} routes.</p>
+ */
+@RestController
+@RequestMapping({"/api/v1/settlements", "/api/settlements"})
+@RequiredArgsConstructor
+public class SettlementController {
+
+    private final SettlementService settlementService;
+
+    /**
+     * API nộp ảnh hóa đơn/chứng từ thực tế, ghi nhận actual_expense_amount, đổi trạng thái sang 'Chờ đối soát'
+     * và gửi thông báo cho Thủ quỹ (US-54) - Hỗ trợ Content-Type: application/json.
+     */
+    @PostMapping(value = "/submit-receipts", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> submitReceiptsJson(
+            @Valid @RequestBody SubmitReceiptsRequest request) {
+        SettlementResponse response = settlementService.submitReceipts(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(response, "Nộp chứng từ quyết toán thành công"));
+    }
+
+    /**
+     * API nộp ảnh hóa đơn/chứng từ thực tế, ghi nhận actual_expense_amount, đổi trạng thái sang 'Chờ đối soát'
+     * và gửi thông báo cho Thủ quỹ (US-54) - Hỗ trợ Content-Type: multipart/form-data.
+     */
+    @PostMapping(value = "/submit-receipts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> submitReceiptsMultipart(
+            @RequestParam("advanceVoucherId") String advanceVoucherId,
+            @RequestParam("actualExpenseAmount") BigDecimal actualExpenseAmount,
+            @RequestParam(value = "expenseNotes", required = false) String expenseNotes,
+            @RequestParam(value = "invoiceAttachmentUrl", required = false) String invoiceAttachmentUrl,
+            @RequestPart(value = "files", required = false) List<MultipartFile> files,
+            @RequestPart(value = "file", required = false) MultipartFile file,
+            MultipartHttpServletRequest multipartRequest) {
+
+        List<MultipartFile> allFiles = new ArrayList<>();
+        if (files != null && !files.isEmpty()) {
+            allFiles.addAll(files);
+        }
+        if (file != null && !file.isEmpty()) {
+            allFiles.add(file);
+        }
+        if (allFiles.isEmpty() && multipartRequest != null) {
+            multipartRequest.getFileMap().values().forEach(f -> {
+                if (f != null && !f.isEmpty()) {
+                    allFiles.add(f);
+                }
+            });
+        }
+
+        SubmitReceiptsRequest request = new SubmitReceiptsRequest(
+                advanceVoucherId,
+                actualExpenseAmount,
+                expenseNotes,
+                invoiceAttachmentUrl,
+                allFiles
+        );
+
+        SettlementResponse response = settlementService.submitReceipts(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(response, "Nộp chứng từ quyết toán thành công"));
+    }
+
+    /**
+     * Tra cứu chi tiết phiếu quyết toán theo settlementVoucherId.
+     */
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> getSettlementById(@PathVariable("id") String id) {
+        SettlementResponse response = settlementService.getSettlementById(id);
+        return ResponseEntity.ok(ApiResponse.success(response, "Tra cứu phiếu quyết toán thành công"));
+    }
+
+    /**
+     * Tra cứu phiếu quyết toán gắn với phiếu tạm ứng advanceVoucherId.
+     */
+    @GetMapping("/by-advance/{advanceVoucherId}")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> getSettlementByAdvanceVoucherId(
+            @PathVariable("advanceVoucherId") String advanceVoucherId) {
+        SettlementResponse response = settlementService.getSettlementByAdvanceVoucherId(advanceVoucherId);
+        return ResponseEntity.ok(ApiResponse.success(response, "Tra cứu phiếu quyết toán thành công"));
+    }
+}

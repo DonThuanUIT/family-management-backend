@@ -101,4 +101,17 @@ public class EventQueryServiceImpl implements EventQueryService {
                 .filter(java.util.Objects::nonNull)
                 .collect(Collectors.toSet());
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<String> findTreasurerMemberIds(String eventId) {
+        if (eventId == null || eventId.isBlank()) {
+            return Set.of();
+        }
+        return eventPersonnelRepository.findAllByEventId(eventId.trim()).stream()
+                .filter(p -> p.getEventRole() == EventRole.EventTreasurer)
+                .map(EventPersonnel::getMemberId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+    }
 }

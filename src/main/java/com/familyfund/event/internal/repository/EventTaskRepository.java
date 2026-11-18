@@ -131,8 +131,8 @@ public interface EventTaskRepository extends JpaRepository<EventTask, String> {
                 COALESCE(SUM(av.advance_amount), 0) AS totalAdvanceAmount,
                 CAST(COUNT(DISTINCT esv.settlement_voucher_id) AS integer) AS settlementVoucherCount,
                 COALESCE(SUM(esv.actual_expense_amount), 0) AS totalActualExpenseAmount,
-                COALESCE(SUM(CASE WHEN esv.status IN ('Valid', 'Settled') THEN esv.actual_expense_amount ELSE 0 END), 0) AS verifiedActualExpenseAmount,
-                CAST(COUNT(DISTINCT CASE WHEN esv.status = 'NeedsExplanation' THEN esv.settlement_voucher_id END) AS integer) AS needsExplanationCount
+                COALESCE(SUM(CASE WHEN esv.status IN ('Valid', 'Settled', 'HopLe', 'DaTatToan') THEN esv.actual_expense_amount ELSE 0 END), 0) AS verifiedActualExpenseAmount,
+                CAST(COUNT(DISTINCT CASE WHEN esv.status IN ('NeedsExplanation', 'CanGiaiTrinh') THEN esv.settlement_voucher_id END) AS integer) AS needsExplanationCount
             FROM event_tasks et
             LEFT JOIN advance_vouchers av
                 ON av.task_id = et.task_id

@@ -1302,6 +1302,109 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /settlements/submit-receipts:
+    post:
+      summary: Nộp ảnh hóa đơn/chứng từ thực tế và gửi quyết toán (US-54)
+      description: |
+        API cho phép người nhận tiền tạm ứng (hoặc Ban tổ chức/Admin) nộp hóa đơn, chứng từ chi tiêu thực tế,
+        upload ảnh vào thư mục CHUNG_TU_CHI, ghi nhận số tiền thực chi actual_expense_amount, tự động tính toán
+        difference_amount (actual - advance), chuyển trạng thái phiếu sang 'ChoDoiSoat' và gửi thông báo tới Thủ quỹ.
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - advanceVoucherId
+                - actualExpenseAmount
+              properties:
+                advanceVoucherId:
+                  type: string
+                  example: ADV20261118A1B2C3
+                actualExpenseAmount:
+                  type: number
+                  format: decimal
+                  minimum: 0
+                  example: 12500000.00
+                expenseNotes:
+                  type: string
+                  example: "Chi thêm 2 mâm chay và tiền hoa quả"
+                invoiceAttachmentUrl:
+                  type: string
+                  example: "CHUNG_TU_CHI/CLN01/ADV01/receipt.jpg"
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - advanceVoucherId
+                - actualExpenseAmount
+              properties:
+                advanceVoucherId:
+                  type: string
+                actualExpenseAmount:
+                  type: number
+                expenseNotes:
+                  type: string
+                invoiceAttachmentUrl:
+                  type: string
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        '201':
+          description: Nộp chứng từ quyết toán thành công
+        '400':
+          description: Trạng thái không hợp lệ hoặc dữ liệu không hợp lệ
+        '403':
+          description: Không có quyền nộp chứng từ
+        '404':
+          description: Không tìm thấy phiếu tạm ứng
+
+  /settlements/{id}:
+    get:
+      summary: Tra cứu chi tiết phiếu quyết toán theo mã settlementVoucherId (US-54)
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Thông tin chi tiết phiếu quyết toán
+        '404':
+          description: Không tìm thấy phiếu quyết toán
+
+  /settlements/by-advance/{advanceVoucherId}:
+    get:
+      summary: Tra cứu phiếu quyết toán theo mã phiếu tạm ứng advanceVoucherId (US-54)
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: advanceVoucherId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Thông tin phiếu quyết toán
+        '404':
+          description: Không tìm thấy phiếu quyết toán của tạm ứng này
+
   /events/{eventId}/advance-vouchers:
     post:
       summary: Lập phiếu cấp phát kinh phí tạm ứng (Phân hệ 3)

@@ -42,4 +42,11 @@ public interface EventQueryService {
      * for a given event (US-48).
      */
     Set<String> findOrganizerMemberIds(String eventId);
+
+    /**
+     * Resolves member IDs of event treasurers (EventTreasurer) for a given event (US-54).
+     */
+    default Set<String> findTreasurerMemberIds(String eventId) {
+        return Set.of();
+    }
 }

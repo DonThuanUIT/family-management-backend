@@ -1,0 +1,408 @@
+package com.familyfund.finance.internal.service;
+
+import com.familyfund.core.exception.BusinessRuleException;
+import com.familyfund.core.exception.ResourceNotFoundException;
+import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
+import com.familyfund.core.storage.StorageRegistry;
+import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.event.api.EventQueryService;
+import com.familyfund.event.api.dto.EventRole;
+import com.familyfund.event.api.dto.EventSummaryDto;
+import com.familyfund.event.api.dto.EventTaskSummaryDto;
+import com.familyfund.event.api.dto.TaskStatus;
+import com.familyfund.finance.api.dto.AdvanceVoucherStatus;
+import com.familyfund.finance.api.dto.ExpenseSettlementStatus;
+import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
+import com.familyfund.finance.internal.dto.response.SettlementResponse;
+import com.familyfund.finance.internal.entity.AdvanceVoucher;
+import com.familyfund.finance.internal.entity.ExpenseSettlementVoucher;
+import com.familyfund.finance.internal.repository.AdvanceVoucherRepository;
+import com.familyfund.finance.internal.repository.ExpenseSettlementVoucherRepository;
+import com.familyfund.finance.internal.util.SettlementVoucherIdGenerator;
+import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.MemberSummaryDto;
+import com.familyfund.identity.api.IdentityRoleCommandService;
+import com.familyfund.identity.api.dto.AccountSummaryDto;
+import com.familyfund.notification.api.NotificationCategory;
+import com.familyfund.notification.api.NotificationCommand;
+import com.familyfund.notification.api.NotificationService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.access.AccessDeniedException;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class SettlementServiceImplTest {
+
+    @Mock
+    private AdvanceVoucherRepository advanceVoucherRepository;
+
+    @Mock
+    private ExpenseSettlementVoucherRepository expenseSettlementVoucherRepository;
+
+    @Mock
+    private SettlementVoucherIdGenerator settlementVoucherIdGenerator;
+
+    @Mock
+    private EventQueryService eventQueryService;
+
+    @Mock
+    private GenealogyQueryService genealogyQueryService;
+
+    @Mock
+    private IdentityRoleCommandService identityRoleCommandService;
+
+    @Mock
+    private NotificationService notificationService;
+
+    @Mock
+    private CurrentUserProvider currentUserProvider;
+
+    @Mock
+    private StorageRegistry storageRegistry;
+
+    @InjectMocks
+    private SettlementServiceImpl service;
+
+    private static final String CLAN_ID = "CLN_TEST";
+    private static final String EVENT_ID = "EVT_01";
+    private static final String TASK_ID = "TSK_01";
+    private static final String RECIPIENT_MEMBER_ID = "MEM_RECIPIENT";
+    private static final String TREASURER_MEMBER_ID = "MEM_TREASURER";
+    private static final String TREASURER_ACCOUNT_ID = "ACC_TREASURER";
+    private static final String RECIPIENT_ACCOUNT_ID = "ACC_RECIPIENT";
+    private static final String VOUCHER_ID = "ADV_TEST_01";
+    private static final String SETTLEMENT_ID = "STL_TEST_01";
+
+    @BeforeEach
+    void setUp() {
+        TenantContext.setClanId(CLAN_ID);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
+    }
+
+    private AdvanceVoucher createDisbursedVoucher() {
+        return AdvanceVoucher.builder()
+                .advanceVoucherId(VOUCHER_ID)
+                .taskId(TASK_ID)
+                .clanId(CLAN_ID)
+                .recipientMemberId(RECIPIENT_MEMBER_ID)
+                .advanceAmount(new BigDecimal("10000000.00"))
+                .receivedDate(Instant.now().minus(2, ChronoUnit.DAYS))
+                .settlementDeadline(Instant.now().plus(5, ChronoUnit.DAYS))
+                .status(AdvanceVoucherStatus.ChuaTatToan)
+                .treasurerAccountId(TREASURER_ACCOUNT_ID)
+                .createdByAccountId("ACC_CREATOR")
+                .createdAt(Instant.now().minus(2, ChronoUnit.DAYS))
+                .updatedAt(Instant.now().minus(2, ChronoUnit.DAYS))
+                .build();
+    }
+
+    private EventTaskSummaryDto createTaskSummary() {
+        return new EventTaskSummaryDto(
+                TASK_ID,
+                EVENT_ID,
+                CLAN_ID,
+                "Mua sắm lễ vật",
+                new BigDecimal("12000000.00"),
+                Instant.now().plus(5, ChronoUnit.DAYS),
+                TaskStatus.InProgress,
+                RECIPIENT_MEMBER_ID,
+                null
+        );
+    }
+
+    @Test
+    @DisplayName("US-54: Nộp chứng từ thành công bởi người nhận - Tính đúng differenceAmount (Chi thêm) và chuyển sang ChoDoiSoat")
+    void submitReceipts_Success_ExpenseExceedsAdvance() {
+        AdvanceVoucher voucher = createDisbursedVoucher();
+        EventTaskSummaryDto task = createTaskSummary();
+
+        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
+        when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(RECIPIENT_MEMBER_ID));
+        when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(RECIPIENT_ACCOUNT_ID));
+
+        when(expenseSettlementVoucherRepository.findByAdvanceVoucherId(VOUCHER_ID)).thenReturn(Optional.empty());
+        when(settlementVoucherIdGenerator.generate()).thenReturn(SETTLEMENT_ID);
+        when(expenseSettlementVoucherRepository.existsById(SETTLEMENT_ID)).thenReturn(false);
+
+        when(expenseSettlementVoucherRepository.save(any(ExpenseSettlementVoucher.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        when(advanceVoucherRepository.save(any(AdvanceVoucher.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        when(eventQueryService.findTreasurerMemberIds(EVENT_ID)).thenReturn(Set.of(TREASURER_MEMBER_ID));
+        when(identityRoleCommandService.findAccountsByMemberIds(Set.of(TREASURER_MEMBER_ID)))
+                .thenReturn(Map.of(TREASURER_MEMBER_ID, new AccountSummaryDto(TREASURER_ACCOUNT_ID, TREASURER_MEMBER_ID, "0988777666", "treasurer@family.vn", "Active", Set.of())));
+        when(genealogyQueryService.findMemberSummary(RECIPIENT_MEMBER_ID))
+                .thenReturn(Optional.of(new MemberSummaryDto(RECIPIENT_MEMBER_ID, "Nguyễn Văn Nhận", CLAN_ID, "BR_01")));
+        when(eventQueryService.findEventSummary(EVENT_ID))
+                .thenReturn(Optional.of(new EventSummaryDto(EVENT_ID, CLAN_ID, "Lễ Giỗ Tổ", com.familyfund.event.api.dto.EventStatus.Ongoing, Instant.now())));
+
+        MockMultipartFile receiptFile = new MockMultipartFile(
+                "files", "receipt_invoice.jpg", "image/jpeg", "image-content".getBytes()
+        );
+
+        SubmitReceiptsRequest request = new SubmitReceiptsRequest(
+                VOUCHER_ID,
+                new BigDecimal("12500000.00"), // Thực chi > Tạm ứng 10tr -> Chi thêm 2.5tr
+                "Đã mua đủ đồ lễ và phát sinh thêm 2 mâm chay",
+                null,
+                List.of(receiptFile)
+        );
+
+        SettlementResponse response = service.submitReceipts(request);
+
+        assertThat(response).isNotNull();
+        assertThat(response.settlementVoucherId()).isEqualTo(SETTLEMENT_ID);
+        assertThat(response.advanceVoucherId()).isEqualTo(VOUCHER_ID);
+        assertThat(response.advanceAmount()).isEqualByComparingTo(new BigDecimal("10000000.00"));
+        assertThat(response.actualExpenseAmount()).isEqualByComparingTo(new BigDecimal("12500000.00"));
+        assertThat(response.differenceAmount()).isEqualByComparingTo(new BigDecimal("2500000.00")); // > 0
+        assertThat(response.advanceVoucherStatus()).isEqualTo(AdvanceVoucherStatus.ChoDoiSoat);
+        assertThat(response.settlementStatus()).isEqualTo(ExpenseSettlementStatus.ChoDoiSoat);
+        assertThat(response.invoiceAttachmentUrl()).contains("CHUNG_TU_CHI");
+
+        // Verify voucher status transitioned to ChoDoiSoat
+        assertThat(voucher.getStatus()).isEqualTo(AdvanceVoucherStatus.ChoDoiSoat);
+
+        // Verify notification was sent to treasurer with Category Finance
+        ArgumentCaptor<NotificationCommand> notifCaptor = ArgumentCaptor.forClass(NotificationCommand.class);
+        verify(notificationService, atLeastOnce()).notify(notifCaptor.capture());
+        NotificationCommand sentCmd = notifCaptor.getValue();
+        assertThat(sentCmd.category()).isEqualTo(NotificationCategory.Finance);
+        assertThat(sentCmd.referenceType()).isEqualTo("SETTLEMENT_VOUCHER");
+        assertThat(sentCmd.title()).contains("Chứng từ quyết toán mới đã nộp");
+        assertThat(sentCmd.recipientAccountId()).isEqualTo(TREASURER_ACCOUNT_ID);
+    }
+
+    @Test
+    @DisplayName("US-54: Nộp chứng từ thành công khi thực chi ít hơn tạm ứng - differenceAmount âm (Hoàn trả)")
+    void submitReceipts_Success_ExpenseLessThanAdvance() {
+        AdvanceVoucher voucher = createDisbursedVoucher();
+        EventTaskSummaryDto task = createTaskSummary();
+
+        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(currentUserProvider.currentAccountId()).thenReturn(Optional.of("ACC_HEAD"));
+
+        when(expenseSettlementVoucherRepository.findByAdvanceVoucherId(VOUCHER_ID)).thenReturn(Optional.empty());
+        when(settlementVoucherIdGenerator.generate()).thenReturn(SETTLEMENT_ID);
+        when(expenseSettlementVoucherRepository.existsById(SETTLEMENT_ID)).thenReturn(false);
+
+        when(expenseSettlementVoucherRepository.save(any(ExpenseSettlementVoucher.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        when(advanceVoucherRepository.save(any(AdvanceVoucher.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        SubmitReceiptsRequest request = new SubmitReceiptsRequest(
+                VOUCHER_ID,
+                new BigDecimal("8000000.00"), // Thực chi 8tr < Tạm ứng 10tr -> Hoàn trả -2tr
+                "Chi tiêu tiết kiệm, còn thừa 2 triệu hoàn lại quỹ",
+                "https://storage.familyfund.vn/receipts/r1.jpg"
+        );
+
+        SettlementResponse response = service.submitReceipts(request);
+
+        assertThat(response.actualExpenseAmount()).isEqualByComparingTo(new BigDecimal("8000000.00"));
+        assertThat(response.differenceAmount()).isEqualByComparingTo(new BigDecimal("-2000000.00"));
+        assertThat(response.advanceVoucherStatus()).isEqualTo(AdvanceVoucherStatus.ChoDoiSoat);
+        assertThat(response.settlementStatus()).isEqualTo(ExpenseSettlementStatus.ChoDoiSoat);
+        assertThat(voucher.getStatus()).isEqualTo(AdvanceVoucherStatus.ChoDoiSoat);
+    }
+
+    @Test
+    @DisplayName("US-54: Nộp chứng từ cho phiếu tạm ứng đang Quá Hạn (QuaHan) thành công chuyển sang ChoDoiSoat")
+    void submitReceipts_Success_WhenVoucherIsOverdue() {
+        AdvanceVoucher voucher = createDisbursedVoucher();
+        voucher.setStatus(AdvanceVoucherStatus.QuaHan); // Trạng thái Quá hạn
+        EventTaskSummaryDto task = createTaskSummary();
+
+        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
+        when(currentUserProvider.currentAccountId()).thenReturn(Optional.of("ACC_ADMIN"));
+
+        when(expenseSettlementVoucherRepository.findByAdvanceVoucherId(VOUCHER_ID)).thenReturn(Optional.empty());
+        when(settlementVoucherIdGenerator.generate()).thenReturn(SETTLEMENT_ID);
+        when(expenseSettlementVoucherRepository.existsById(SETTLEMENT_ID)).thenReturn(false);
+
+        when(expenseSettlementVoucherRepository.save(any(ExpenseSettlementVoucher.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        when(advanceVoucherRepository.save(any(AdvanceVoucher.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        SubmitReceiptsRequest request = new SubmitReceiptsRequest(
+                VOUCHER_ID,
+                new BigDecimal("10000000.00"),
+                "Nộp bù chứng từ sau khi quá hạn",
+                "CHUNG_TU_CHI/receipt.jpg"
+        );
+
+        SettlementResponse response = service.submitReceipts(request);
+
+        assertThat(response.advanceVoucherStatus()).isEqualTo(AdvanceVoucherStatus.ChoDoiSoat);
+        assertThat(response.differenceAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(voucher.getStatus()).isEqualTo(AdvanceVoucherStatus.ChoDoiSoat);
+    }
+
+    @Test
+    @DisplayName("US-54: Cập nhật chứng từ khi đã có bản ghi quyết toán trước đó (chưa tất toán)")
+    void submitReceipts_UpdatesExistingSettlement() {
+        AdvanceVoucher voucher = createDisbursedVoucher();
+        voucher.setStatus(AdvanceVoucherStatus.ChoDoiSoat);
+        EventTaskSummaryDto task = createTaskSummary();
+
+        ExpenseSettlementVoucher existingSettlement = ExpenseSettlementVoucher.builder()
+                .settlementVoucherId(SETTLEMENT_ID)
+                .advanceVoucherId(VOUCHER_ID)
+                .clanId(CLAN_ID)
+                .actualExpenseAmount(new BigDecimal("9000000.00"))
+                .differenceAmount(new BigDecimal("-1000000.00"))
+                .status(ExpenseSettlementStatus.ChoDoiSoat)
+                .build();
+
+        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
+        when(currentUserProvider.currentAccountId()).thenReturn(Optional.of("ACC_ADMIN"));
+
+        when(expenseSettlementVoucherRepository.findByAdvanceVoucherId(VOUCHER_ID)).thenReturn(Optional.of(existingSettlement));
+        when(expenseSettlementVoucherRepository.save(any(ExpenseSettlementVoucher.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        when(advanceVoucherRepository.save(any(AdvanceVoucher.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        SubmitReceiptsRequest request = new SubmitReceiptsRequest(
+                VOUCHER_ID,
+                new BigDecimal("10500000.00"), // Cập nhật lại số tiền
+                "Bổ sung hóa đơn nước ngọt",
+                "CHUNG_TU_CHI/new_receipt.jpg"
+        );
+
+        SettlementResponse response = service.submitReceipts(request);
+
+        assertThat(response.actualExpenseAmount()).isEqualByComparingTo(new BigDecimal("10500000.00"));
+        assertThat(response.differenceAmount()).isEqualByComparingTo(new BigDecimal("500000.00"));
+        assertThat(existingSettlement.getActualExpenseAmount()).isEqualByComparingTo(new BigDecimal("10500000.00"));
+    }
+
+    @Test
+    @DisplayName("US-54: Từ chối nộp chứng từ nếu phiếu tạm ứng chưa được giao tiền (ChoGiaoTien)")
+    void submitReceipts_FailsWhenVoucherNotDisbursed() {
+        AdvanceVoucher voucher = createDisbursedVoucher();
+        voucher.setStatus(AdvanceVoucherStatus.ChoGiaoTien); // Chưa giao tiền
+        EventTaskSummaryDto task = createTaskSummary();
+
+        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
+
+        SubmitReceiptsRequest request = new SubmitReceiptsRequest(
+                VOUCHER_ID, new BigDecimal("5000000.00"), null, null
+        );
+
+        assertThatThrownBy(() -> service.submitReceipts(request))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("chưa được giao tiền");
+    }
+
+    @Test
+    @DisplayName("US-54: Từ chối nộp chứng từ nếu phiếu tạm ứng đã được tất toán (DaTatToan)")
+    void submitReceipts_FailsWhenVoucherAlreadySettled() {
+        AdvanceVoucher voucher = createDisbursedVoucher();
+        voucher.setStatus(AdvanceVoucherStatus.DaTatToan); // Đã tất toán
+        EventTaskSummaryDto task = createTaskSummary();
+
+        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
+
+        SubmitReceiptsRequest request = new SubmitReceiptsRequest(
+                VOUCHER_ID, new BigDecimal("5000000.00"), null, null
+        );
+
+        assertThatThrownBy(() -> service.submitReceipts(request))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("đã được tất toán");
+    }
+
+    @Test
+    @DisplayName("US-54: Từ chối nộp chứng từ khi sự kiện đã đóng (Closed)")
+    void submitReceipts_FailsWhenEventIsClosed() {
+        AdvanceVoucher voucher = createDisbursedVoucher();
+        EventTaskSummaryDto task = createTaskSummary();
+
+        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(true);
+
+        SubmitReceiptsRequest request = new SubmitReceiptsRequest(
+                VOUCHER_ID, new BigDecimal("5000000.00"), null, null
+        );
+
+        assertThatThrownBy(() -> service.submitReceipts(request))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("sự kiện đã đóng");
+    }
+
+    @Test
+    @DisplayName("US-54: Người dùng không phải người nhận và không thuộc BTC bị từ chối quyền")
+    void submitReceipts_AccessDeniedForUnauthorizedUser() {
+        AdvanceVoucher voucher = createDisbursedVoucher();
+        EventTaskSummaryDto task = createTaskSummary();
+
+        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
+        when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("STRANGER_MEMBER"));
+        when(eventQueryService.getMemberRolesInEvent(EVENT_ID, "STRANGER_MEMBER")).thenReturn(Set.of());
+
+        SubmitReceiptsRequest request = new SubmitReceiptsRequest(
+                VOUCHER_ID, new BigDecimal("5000000.00"), null, null
+        );
+
+        assertThatThrownBy(() -> service.submitReceipts(request))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("Chỉ người nhận tiền tạm ứng hoặc Ban tổ chức sự kiện");
+    }
+}

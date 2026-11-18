@@ -1,0 +1,447 @@
+package com.familyfund.finance.internal.service;
+
+import com.familyfund.core.exception.BusinessRuleException;
+import com.familyfund.core.exception.ResourceNotFoundException;
+import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
+import com.familyfund.core.storage.StorageRegistry;
+import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.event.api.EventQueryService;
+import com.familyfund.event.api.dto.EventRole;
+import com.familyfund.event.api.dto.EventSummaryDto;
+import com.familyfund.event.api.dto.EventTaskSummaryDto;
+import com.familyfund.finance.api.dto.AdvanceVoucherStatus;
+import com.familyfund.finance.api.dto.ExpenseSettlementStatus;
+import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
+import com.familyfund.finance.internal.dto.response.SettlementResponse;
+import com.familyfund.finance.internal.entity.AdvanceVoucher;
+import com.familyfund.finance.internal.entity.ExpenseSettlementVoucher;
+import com.familyfund.finance.internal.repository.AdvanceVoucherRepository;
+import com.familyfund.finance.internal.repository.ExpenseSettlementVoucherRepository;
+import com.familyfund.finance.internal.util.SettlementVoucherIdGenerator;
+import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.MemberSummaryDto;
+import com.familyfund.identity.api.IdentityRoleCommandService;
+import com.familyfund.identity.api.dto.AccountSummaryDto;
+import com.familyfund.notification.api.NotificationCategory;
+import com.familyfund.notification.api.NotificationCommand;
+import com.familyfund.notification.api.NotificationService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Implementation of {@link SettlementService} managing expense receipts and settlements (US-54).
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class SettlementServiceImpl implements SettlementService {
+
+    public static final String RECEIPT_BUCKET = "CHUNG_TU_CHI";
+
+    private final AdvanceVoucherRepository advanceVoucherRepository;
+    private final ExpenseSettlementVoucherRepository expenseSettlementVoucherRepository;
+    private final SettlementVoucherIdGenerator settlementVoucherIdGenerator;
+    private final EventQueryService eventQueryService;
+    private final GenealogyQueryService genealogyQueryService;
+    private final IdentityRoleCommandService identityRoleCommandService;
+    private final NotificationService notificationService;
+    private final CurrentUserProvider currentUserProvider;
+    private final StorageRegistry storageRegistry;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SettlementResponse submitReceipts(SubmitReceiptsRequest request) {
+        String clanId = TenantContext.getClanId();
+
+        // 1. Kiểm tra sự tồn tại của phiếu tạm ứng
+        AdvanceVoucher voucher = advanceVoucherRepository.findById(request.advanceVoucherId())
+                .orElseThrow(() -> new ResourceNotFoundException("Phiếu tạm ứng", "advanceVoucherId", request.advanceVoucherId()));
+
+        if (clanId != null && !clanId.isBlank() && voucher.getClanId() != null && !clanId.equals(voucher.getClanId())) {
+            throw new ResourceNotFoundException("Phiếu tạm ứng", "advanceVoucherId", request.advanceVoucherId());
+        }
+        String effectiveClanId = voucher.getClanId() != null ? voucher.getClanId() : clanId;
+
+        // 2. Kiểm tra thông tin hạng mục công việc và trạng thái sự kiện
+        EventTaskSummaryDto task = eventQueryService.findTaskSummary(voucher.getTaskId())
+                .orElseThrow(() -> new ResourceNotFoundException("Hạng mục công việc", "taskId", voucher.getTaskId()));
+
+        if (eventQueryService.isEventClosed(task.eventId())) {
+            throw new BusinessRuleException("Không thể nộp chứng từ quyết toán cho sự kiện đã đóng (Closed)");
+        }
+
+        // 3. Phân quyền: Người nhận tạm ứng, Ban tổ chức sự kiện, Trưởng tộc hoặc Admin
+        validateSubmitAuthorization(voucher, task.eventId());
+
+        // 4. Kiểm tra trạng thái phiếu tạm ứng hợp lệ để nộp chứng từ
+        validateAdvanceVoucherStatusForSubmission(voucher);
+
+        // 5. Upload ảnh hóa đơn/chứng từ vào CHUNG_TU_CHI (nếu có tệp đính kèm)
+        String finalInvoiceAttachmentUrl = processReceiptUploads(request, effectiveClanId, voucher.getAdvanceVoucherId());
+
+        // 6. Tính toán số tiền chênh lệch (actual - advance)
+        // >0: Chi thêm (dòng họ bù thêm); <0: Hoàn trả (thành viên hoàn tiền thừa); =0: Khớp đúng
+        BigDecimal actualExpenseAmount = request.actualExpenseAmount();
+        BigDecimal differenceAmount = actualExpenseAmount.subtract(voucher.getAdvanceAmount());
+
+        // 7. Tạo mới hoặc cập nhật phiếu quyết toán (expense_settlement_vouchers)
+        String currentAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
+        ExpenseSettlementVoucher settlement = expenseSettlementVoucherRepository.findByAdvanceVoucherId(voucher.getAdvanceVoucherId())
+                .map(existing -> {
+                    if (existing.getStatus() == ExpenseSettlementStatus.Settled) {
+                        throw new BusinessRuleException("Phiếu quyết toán này đã hoàn tất tất toán (Settled)");
+                    }
+                    existing.setActualExpenseAmount(actualExpenseAmount);
+                    existing.setDifferenceAmount(differenceAmount);
+                    existing.setExpenseNotes(request.expenseNotes() != null ? request.expenseNotes().trim() : null);
+                    if (finalInvoiceAttachmentUrl != null && !finalInvoiceAttachmentUrl.isBlank()) {
+                        existing.setInvoiceAttachmentUrl(finalInvoiceAttachmentUrl);
+                    }
+                    existing.setSubmittedByAccountId(currentAccountId);
+                    existing.setStatus(ExpenseSettlementStatus.ChoDoiSoat);
+                    existing.setUpdatedAt(Instant.now());
+                    return existing;
+                })
+                .orElseGet(() -> ExpenseSettlementVoucher.builder()
+                        .settlementVoucherId(generateUniqueSettlementVoucherId())
+                        .advanceVoucherId(voucher.getAdvanceVoucherId())
+                        .clanId(effectiveClanId)
+                        .actualExpenseAmount(actualExpenseAmount)
+                        .differenceAmount(differenceAmount)
+                        .invoiceAttachmentUrl(finalInvoiceAttachmentUrl)
+                        .expenseNotes(request.expenseNotes() != null ? request.expenseNotes().trim() : null)
+                        .submittedByAccountId(currentAccountId)
+                        .status(ExpenseSettlementStatus.ChoDoiSoat)
+                        .build());
+
+        ExpenseSettlementVoucher savedSettlement = expenseSettlementVoucherRepository.save(settlement);
+
+        // 8. Đổi trạng thái phiếu tạm ứng sang 'ChoDoiSoat' (Chờ đối soát)
+        voucher.setStatus(AdvanceVoucherStatus.ChoDoiSoat);
+        voucher.setUpdatedAt(Instant.now());
+        AdvanceVoucher updatedVoucher = advanceVoucherRepository.save(voucher);
+
+        log.info("US-54: Đã nộp chứng từ quyết toán {} cho phiếu tạm ứng {} (thực chi: {}, chênh lệch: {}), trạng thái: ChoDoiSoat",
+                savedSettlement.getSettlementVoucherId(), updatedVoucher.getAdvanceVoucherId(),
+                actualExpenseAmount, differenceAmount);
+
+        // 9. Gửi thông báo tới Thủ quỹ sự kiện (Category Finance)
+        notifyTreasurerOnReceiptsSubmitted(updatedVoucher, savedSettlement, task);
+
+        return toResponse(savedSettlement, updatedVoucher, task);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SettlementResponse getSettlementById(String settlementVoucherId) {
+        String clanId = TenantContext.getClanId();
+        ExpenseSettlementVoucher settlement = expenseSettlementVoucherRepository.findById(settlementVoucherId)
+                .orElseThrow(() -> new ResourceNotFoundException("Phiếu quyết toán", "settlementVoucherId", settlementVoucherId));
+
+        if (clanId != null && !clanId.isBlank() && settlement.getClanId() != null && !clanId.equals(settlement.getClanId())) {
+            throw new ResourceNotFoundException("Phiếu quyết toán", "settlementVoucherId", settlementVoucherId);
+        }
+
+        AdvanceVoucher voucher = advanceVoucherRepository.findById(settlement.getAdvanceVoucherId())
+                .orElse(null);
+        EventTaskSummaryDto task = voucher != null ? eventQueryService.findTaskSummary(voucher.getTaskId()).orElse(null) : null;
+
+        return toResponse(settlement, voucher, task);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SettlementResponse getSettlementByAdvanceVoucherId(String advanceVoucherId) {
+        String clanId = TenantContext.getClanId();
+        ExpenseSettlementVoucher settlement = expenseSettlementVoucherRepository.findByAdvanceVoucherId(advanceVoucherId)
+                .orElseThrow(() -> new ResourceNotFoundException("Phiếu quyết toán của tạm ứng", "advanceVoucherId", advanceVoucherId));
+
+        if (clanId != null && !clanId.isBlank() && settlement.getClanId() != null && !clanId.equals(settlement.getClanId())) {
+            throw new ResourceNotFoundException("Phiếu quyết toán của tạm ứng", "advanceVoucherId", advanceVoucherId);
+        }
+
+        AdvanceVoucher voucher = advanceVoucherRepository.findById(advanceVoucherId).orElse(null);
+        EventTaskSummaryDto task = voucher != null ? eventQueryService.findTaskSummary(voucher.getTaskId()).orElse(null) : null;
+
+        return toResponse(settlement, voucher, task);
+    }
+
+    // ------------------------------------------------------------------------- Helpers
+
+    private void validateSubmitAuthorization(AdvanceVoucher voucher, String eventId) {
+        if (currentUserProvider.hasAuthority(SystemRoles.ADMIN)
+                || currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) {
+            return;
+        }
+
+        Optional<String> currentMemberId = currentUserProvider.currentMemberId();
+        if (currentMemberId.isPresent()) {
+            // Người nhận tiền tạm ứng có quyền nộp chứng từ quyết toán
+            if (currentMemberId.get().equals(voucher.getRecipientMemberId())) {
+                return;
+            }
+
+            // Hoặc nhân sự Ban tổ chức sự kiện
+            Set<EventRole> roles = eventQueryService.getMemberRolesInEvent(eventId, currentMemberId.get());
+            if (roles.contains(EventRole.HeadOfOrganizer)
+                    || roles.contains(EventRole.OrganizerMember)
+                    || roles.contains(EventRole.EventTreasurer)) {
+                return;
+            }
+        }
+
+        throw new AccessDeniedException("Chỉ người nhận tiền tạm ứng hoặc Ban tổ chức sự kiện mới có quyền nộp chứng từ quyết toán");
+    }
+
+    private void validateAdvanceVoucherStatusForSubmission(AdvanceVoucher voucher) {
+        if (voucher.getStatus() == AdvanceVoucherStatus.ChoGiaoTien) {
+            throw new BusinessRuleException("Phiếu tạm ứng chưa được giao tiền (ChoGiaoTien), không thể nộp chứng từ quyết toán");
+        }
+        if (voucher.getStatus() == AdvanceVoucherStatus.DaTatToan) {
+            throw new BusinessRuleException("Phiếu tạm ứng này đã được tất toán (DaTatToan)");
+        }
+        if (voucher.getStatus() == AdvanceVoucherStatus.DaHuy) {
+            throw new BusinessRuleException("Phiếu tạm ứng này đã bị hủy (DaHuy)");
+        }
+    }
+
+    private String processReceiptUploads(SubmitReceiptsRequest request, String clanId, String advanceVoucherId) {
+        List<String> uploadedUrls = new ArrayList<>();
+
+        if (request.files() != null && !request.files().isEmpty()) {
+            for (MultipartFile file : request.files()) {
+                if (file == null || file.isEmpty()) {
+                    continue;
+                }
+                String uploadedUrl = uploadSingleReceipt(file, clanId, advanceVoucherId);
+                if (uploadedUrl != null && !uploadedUrl.isBlank()) {
+                    uploadedUrls.add(uploadedUrl);
+                }
+            }
+        }
+
+        if (request.invoiceAttachmentUrl() != null && !request.invoiceAttachmentUrl().isBlank()) {
+            uploadedUrls.add(request.invoiceAttachmentUrl().trim());
+        }
+
+        if (uploadedUrls.isEmpty()) {
+            return null;
+        }
+
+        return String.join(", ", uploadedUrls);
+    }
+
+    private String uploadSingleReceipt(MultipartFile file, String clanId, String advanceVoucherId) {
+        String originalFilename = file.getOriginalFilename();
+        String extension = resolveExtension(originalFilename, file.getContentType());
+        String mimeType = resolveMimeType(extension);
+
+        String clanSegment = sanitizeSegment(clanId != null ? clanId : "CLAN");
+        String voucherSegment = sanitizeSegment(advanceVoucherId);
+        String fileSegment = UUID.randomUUID() + "." + extension;
+
+        String objectKey = clanSegment + "/" + voucherSegment + "/" + fileSegment;
+
+        if (storageRegistry != null && storageRegistry.isConfigured()) {
+            try {
+                storageRegistry.current().put(RECEIPT_BUCKET, objectKey, file.getBytes(), mimeType);
+                log.info("US-54: Tải lên hóa đơn/chứng từ thành công vào {}/{}", RECEIPT_BUCKET, objectKey);
+            } catch (IOException ex) {
+                log.error("US-54: Lỗi đọc dữ liệu tệp chứng từ: {}", ex.getMessage());
+                throw new BusinessRuleException("Không thể đọc tệp chứng từ tải lên: " + ex.getMessage());
+            } catch (Exception ex) {
+                log.error("US-54: Lỗi lưu trữ chứng từ lên storage: {}", ex.getMessage());
+                throw new BusinessRuleException("Không thể lưu trữ tệp chứng từ: " + ex.getMessage());
+            }
+        } else {
+            log.info("US-54: StorageRegistry chưa được cấu hình với Supabase, lưu đường dẫn tham chiếu: {}/{}",
+                    RECEIPT_BUCKET, objectKey);
+        }
+
+        return RECEIPT_BUCKET + "/" + objectKey;
+    }
+
+    private String resolveExtension(String filename, String contentType) {
+        if (filename != null) {
+            String lower = filename.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".png")) return "png";
+            if (lower.endsWith(".pdf")) return "pdf";
+            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "jpg";
+        }
+        if (contentType != null) {
+            if (contentType.equalsIgnoreCase("image/png")) return "png";
+            if (contentType.equalsIgnoreCase("application/pdf")) return "pdf";
+        }
+        return "jpg";
+    }
+
+    private String resolveMimeType(String extension) {
+        return switch (extension.toLowerCase(Locale.ROOT)) {
+            case "png" -> "image/png";
+            case "pdf" -> "application/pdf";
+            default -> "image/jpeg";
+        };
+    }
+
+    private String sanitizeSegment(String input) {
+        if (input == null || input.isBlank()) {
+            return "DEFAULT";
+        }
+        String sanitized = input.replaceAll("[^a-zA-Z0-9_-]", "_");
+        return sanitized.length() <= 20 ? sanitized : sanitized.substring(0, 20);
+    }
+
+    private void notifyTreasurerOnReceiptsSubmitted(AdvanceVoucher voucher, ExpenseSettlementVoucher settlement, EventTaskSummaryDto task) {
+        try {
+            Set<String> recipientAccountIds = new LinkedHashSet<>();
+
+            // 1. Nếu phiếu tạm ứng đã có Thủ quỹ giao tiền trước đó
+            if (voucher.getTreasurerAccountId() != null && !voucher.getTreasurerAccountId().isBlank()) {
+                recipientAccountIds.add(voucher.getTreasurerAccountId().trim());
+            }
+
+            // 2. Tìm các nhân sự có vai trò Thủ quỹ sự kiện (EventTreasurer)
+            Set<String> treasurerMemberIds = eventQueryService.findTreasurerMemberIds(task.eventId());
+            if (!treasurerMemberIds.isEmpty()) {
+                Map<String, AccountSummaryDto> accounts = identityRoleCommandService.findAccountsByMemberIds(treasurerMemberIds);
+                accounts.values().stream()
+                        .map(AccountSummaryDto::accountId)
+                        .filter(Objects::nonNull)
+                        .forEach(recipientAccountIds::add);
+            }
+
+            // 3. Dự phòng: nếu chưa có tài khoản thủ quỹ nào, thông báo cho người lập phiếu hoặc BTC
+            if (recipientAccountIds.isEmpty()) {
+                if (voucher.getCreatedByAccountId() != null && !voucher.getCreatedByAccountId().isBlank()) {
+                    recipientAccountIds.add(voucher.getCreatedByAccountId().trim());
+                }
+                Set<String> btcMemberIds = eventQueryService.findOrganizerMemberIds(task.eventId());
+                if (!btcMemberIds.isEmpty()) {
+                    Map<String, AccountSummaryDto> btcAccounts = identityRoleCommandService.findAccountsByMemberIds(btcMemberIds);
+                    btcAccounts.values().stream()
+                            .map(AccountSummaryDto::accountId)
+                            .filter(Objects::nonNull)
+                            .forEach(recipientAccountIds::add);
+                }
+            }
+
+            String recipientName = genealogyQueryService.findMemberSummary(voucher.getRecipientMemberId())
+                    .map(MemberSummaryDto::fullName)
+                    .orElse(voucher.getRecipientMemberId());
+
+            String formattedActual = formatCurrency(settlement.getActualExpenseAmount());
+            String formattedDiff = formatCurrency(settlement.getDifferenceAmount().abs());
+            String diffDescription = settlement.getDifferenceAmount().compareTo(BigDecimal.ZERO) > 0
+                    ? "Chi thêm " + formattedDiff + " đ"
+                    : (settlement.getDifferenceAmount().compareTo(BigDecimal.ZERO) < 0
+                    ? "Hoàn trả " + formattedDiff + " đ"
+                    : "Khớp đúng 0 đ");
+
+            String title = "Chứng từ quyết toán mới đã nộp - Phiếu " + voucher.getAdvanceVoucherId();
+            String content = String.format(
+                    "Thành viên %s đã nộp hóa đơn/chứng từ quyết toán cho phiếu %s (công việc '%s'). Thực chi: %s đ (%s). Trạng thái chuyển sang 'Chờ đối soát'.",
+                    recipientName, voucher.getAdvanceVoucherId(), task.taskName(), formattedActual, diffDescription);
+
+            for (String accountId : recipientAccountIds) {
+                notificationService.notify(NotificationCommand.builder()
+                        .clanId(voucher.getClanId())
+                        .recipientAccountId(accountId)
+                        .category(NotificationCategory.Finance)
+                        .title(title)
+                        .content(content)
+                        .referenceType("SETTLEMENT_VOUCHER")
+                        .referenceId(settlement.getSettlementVoucherId())
+                        .build());
+            }
+        } catch (Exception ex) {
+            log.warn("US-54: Không thể gửi thông báo nộp chứng từ cho Thủ quỹ: {}", ex.getMessage());
+        }
+    }
+
+    private SettlementResponse toResponse(ExpenseSettlementVoucher s, AdvanceVoucher v, EventTaskSummaryDto task) {
+        String taskId = task != null ? task.taskId() : (v != null ? v.getTaskId() : null);
+        String taskName = task != null ? task.taskName() : null;
+        String eventId = task != null ? task.eventId() : null;
+        String eventName = null;
+        if (eventId != null) {
+            eventName = eventQueryService.findEventSummary(eventId)
+                    .map(EventSummaryDto::eventName)
+                    .orElse(null);
+        }
+
+        String recipientMemberId = v != null ? v.getRecipientMemberId() : null;
+        String recipientName = recipientMemberId != null
+                ? genealogyQueryService.findMemberSummary(recipientMemberId).map(MemberSummaryDto::fullName).orElse(recipientMemberId)
+                : null;
+
+        BigDecimal advanceAmount = v != null ? v.getAdvanceAmount() : BigDecimal.ZERO;
+        AdvanceVoucherStatus advanceStatus = v != null ? v.getStatus() : null;
+
+        String treasurerName = s.getTreasurerAccountId();
+
+        return new SettlementResponse(
+                s.getSettlementVoucherId(),
+                s.getAdvanceVoucherId(),
+                taskId,
+                taskName,
+                eventId,
+                eventName,
+                s.getClanId(),
+                recipientMemberId,
+                recipientName,
+                advanceAmount,
+                s.getActualExpenseAmount(),
+                s.getDifferenceAmount(),
+                s.getInvoiceAttachmentUrl(),
+                s.getExpenseNotes(),
+                advanceStatus,
+                s.getStatus(),
+                s.getSubmittedByAccountId(),
+                s.getTreasurerAccountId(),
+                treasurerName,
+                s.getRejectionReason(),
+                s.getSettledAt(),
+                s.getCreatedAt(),
+                s.getUpdatedAt()
+        );
+    }
+
+    private String generateUniqueSettlementVoucherId() {
+        for (int i = 0; i < 5; i++) {
+            String candidate = settlementVoucherIdGenerator.generate();
+            if (!expenseSettlementVoucherRepository.existsById(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Không thể sinh mã phiếu quyết toán duy nhất sau 5 lần thử");
+    }
+
+    private String formatCurrency(BigDecimal amount) {
+        if (amount == null) return "0";
+        DecimalFormatSymbols symbols = new DecimalFormatSymbols(Locale.of("vi", "VN"));
+        symbols.setGroupingSeparator('.');
+        symbols.setDecimalSeparator(',');
+        DecimalFormat formatter = new DecimalFormat("#,###", symbols);
+        return formatter.format(amount);
+    }
+}
