@@ -40,6 +40,7 @@ Thư mục này lưu trữ toàn bộ các tài liệu đặc tả kỹ thuật 
 | **US-48** | **Background Job Quét Phiếu Tạm Ứng Quá Hạn & Cảnh Báo Đồng Thời (Người Nhận & BTC)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-48-advance-voucher-overdue-job.md`](./US-48-advance-voucher-overdue-job.md) |
 | **US-54** | **Nộp Chứng Từ, Hóa Đơn Chi Tiêu Thực Tế & Gửi Quyết Toán (Task #189)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-54-submit-receipts-settlement.md`](./US-54-submit-receipts-settlement.md) |
 | **US-12** | **Đối Soát Chứng Từ Thực Chi & Lập Phiếu Chi Quyết Toán (Task #192)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-12-reconcile-expense-settlement.md`](./US-12-reconcile-expense-settlement.md) |
+| **US-55** | **Từ Chối Chứng Từ/Hóa Đơn Không Hợp Lệ & Chặn Khóa Sổ Sự Kiện (Task #195)** | `com.familyfund.finance` & `event` | ✅ **Đã hoàn thành (Backend)** | [`US-55-reject-expense-receipts.md`](./US-55-reject-expense-receipts.md) |
 
 ---
 

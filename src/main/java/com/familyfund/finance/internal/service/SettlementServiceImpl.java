@@ -13,6 +13,7 @@ import com.familyfund.event.api.dto.EventTaskSummaryDto;
 import com.familyfund.finance.api.dto.AdvanceVoucherStatus;
 import com.familyfund.finance.api.dto.ExpenseSettlementStatus;
 import com.familyfund.finance.internal.dto.request.ReconcileSettlementRequest;
+import com.familyfund.finance.internal.dto.request.RejectSettlementRequest;
 import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
 import com.familyfund.finance.internal.dto.response.SettlementResponse;
 import com.familyfund.finance.internal.entity.AdvanceVoucher;
@@ -289,6 +290,81 @@ public class SettlementServiceImpl implements SettlementService {
         return toResponse(savedSettlement, updatedVoucher, task);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SettlementResponse rejectSettlement(RejectSettlementRequest request) {
+        String clanId = TenantContext.getClanId();
+        String voucherId = request.advanceVoucherId() != null ? request.advanceVoucherId().trim() : "";
+
+        // 1. Tìm phiếu tạm ứng theo advanceVoucherId hoặc thông qua settlementVoucherId
+        AdvanceVoucher voucher = advanceVoucherRepository.findById(voucherId)
+                .orElseGet(() -> expenseSettlementVoucherRepository.findById(voucherId)
+                        .flatMap(s -> advanceVoucherRepository.findById(s.getAdvanceVoucherId()))
+                        .orElseThrow(() -> new ResourceNotFoundException("Phiếu tạm ứng", "advanceVoucherId", voucherId)));
+
+        if (clanId != null && !clanId.isBlank() && voucher.getClanId() != null && !clanId.equals(voucher.getClanId())) {
+            throw new ResourceNotFoundException("Phiếu tạm ứng", "advanceVoucherId", voucher.getAdvanceVoucherId());
+        }
+        String effectiveClanId = voucher.getClanId() != null ? voucher.getClanId() : clanId;
+
+        // 2. Kiểm tra thông tin hạng mục công việc và trạng thái sự kiện
+        EventTaskSummaryDto task = eventQueryService.findTaskSummary(voucher.getTaskId())
+                .orElseThrow(() -> new ResourceNotFoundException("Hạng mục công việc", "taskId", voucher.getTaskId()));
+
+        if (eventQueryService.isEventClosed(task.eventId())) {
+            throw new BusinessRuleException("Không thể từ chối chứng từ cho sự kiện đã đóng (Closed)");
+        }
+
+        // 3. Phân quyền: Chỉ Thủ quỹ sự kiện (EventTreasurer) hoặc Trưởng tộc / Admin
+        validateTreasurerAuthorization(task.eventId());
+
+        // 4. Kiểm tra trạng thái phiếu tạm ứng
+        if (voucher.getStatus() == AdvanceVoucherStatus.ChoGiaoTien) {
+            throw new BusinessRuleException("Phiếu tạm ứng chưa được giao tiền (ChoGiaoTien), không thể từ chối quyết toán");
+        }
+        if (voucher.getStatus() == AdvanceVoucherStatus.DaHuy) {
+            throw new BusinessRuleException("Phiếu tạm ứng này đã bị hủy (DaHuy)");
+        }
+
+        String currentAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
+        String rejectionReason = request.rejectionReason().trim();
+
+        // 5. Cập nhật hoặc tạo mới EXPENSE_SETTLEMENT_VOUCHER với status = 'NeedsExplanation'
+        // Bật cờ chặn khóa sổ sự kiện (bất kỳ settlement nào có status 'NeedsExplanation' sẽ chặn EventStatus.Closed)
+        Optional<ExpenseSettlementVoucher> existingSettlementOpt =
+                expenseSettlementVoucherRepository.findByAdvanceVoucherId(voucher.getAdvanceVoucherId());
+
+        ExpenseSettlementVoucher settlement = existingSettlementOpt
+                .map(existing -> {
+                    existing.setStatus(ExpenseSettlementStatus.NeedsExplanation);
+                    existing.setRejectionReason(rejectionReason);
+                    existing.setTreasurerAccountId(currentAccountId);
+                    existing.setUpdatedAt(Instant.now());
+                    return existing;
+                })
+                .orElseGet(() -> ExpenseSettlementVoucher.builder()
+                        .settlementVoucherId(generateUniqueSettlementVoucherId())
+                        .advanceVoucherId(voucher.getAdvanceVoucherId())
+                        .clanId(effectiveClanId)
+                        .actualExpenseAmount(BigDecimal.ZERO)
+                        .differenceAmount(voucher.getAdvanceAmount().negate())
+                        .status(ExpenseSettlementStatus.NeedsExplanation)
+                        .rejectionReason(rejectionReason)
+                        .submittedByAccountId(voucher.getCreatedByAccountId())
+                        .treasurerAccountId(currentAccountId)
+                        .build());
+
+        ExpenseSettlementVoucher savedSettlement = expenseSettlementVoucherRepository.save(settlement);
+
+        log.info("US-55: Thủ quỹ {} đã từ chối chứng từ chi cho phiếu tạm ứng {} (phiếu quyết toán: {}), lý do: '{}', trạng thái: NeedsExplanation (đã kích hoạt cờ chặn khóa sổ)",
+                currentAccountId, voucher.getAdvanceVoucherId(), savedSettlement.getSettlementVoucherId(), rejectionReason);
+
+        // 6. Gửi thông báo tới người nhận tạm ứng yêu cầu giải trình, nộp lại minh chứng hoặc hoàn ứng
+        notifyRecipientOnSettlementRejected(voucher, savedSettlement, task, rejectionReason);
+
+        return toResponse(savedSettlement, voucher, task);
+    }
+
     // ------------------------------------------------------------------------- Helpers
 
     private void validateSubmitAuthorization(AdvanceVoucher voucher, String eventId) {
@@ -529,6 +605,32 @@ public class SettlementServiceImpl implements SettlementService {
                     .build());
         } catch (Exception ex) {
             log.warn("US-12: Không thể gửi thông báo duyệt quyết toán cho người nhận tạm ứng: {}", ex.getMessage());
+        }
+    }
+
+    private void notifyRecipientOnSettlementRejected(AdvanceVoucher voucher, ExpenseSettlementVoucher settlement, EventTaskSummaryDto task, String reason) {
+        try {
+            Optional<AccountSummaryDto> accountOpt = identityRoleCommandService.findAccountByMemberId(voucher.getRecipientMemberId());
+            if (accountOpt.isEmpty()) {
+                return;
+            }
+            String accountId = accountOpt.get().accountId();
+            String title = "Chứng từ quyết toán bị từ chối - Yêu cầu giải trình: " + voucher.getAdvanceVoucherId();
+            String content = String.format(
+                    "Thủ quỹ đã từ chối chứng từ quyết toán của phiếu %s (công việc '%s') với lý do: \"%s\". Vui lòng nộp lại minh chứng hợp lệ hoặc hoàn trả tạm ứng cho ban tổ chức.",
+                    voucher.getAdvanceVoucherId(), task.taskName(), reason);
+
+            notificationService.notify(NotificationCommand.builder()
+                    .clanId(voucher.getClanId())
+                    .recipientAccountId(accountId)
+                    .category(NotificationCategory.Finance)
+                    .title(title)
+                    .content(content)
+                    .referenceType("SETTLEMENT_VOUCHER")
+                    .referenceId(settlement.getSettlementVoucherId())
+                    .build());
+        } catch (Exception ex) {
+            log.warn("US-55: Không thể gửi thông báo từ chối chứng từ cho người nhận tạm ứng: {}", ex.getMessage());
         }
     }
 

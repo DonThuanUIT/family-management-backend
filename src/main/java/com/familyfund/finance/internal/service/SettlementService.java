@@ -1,11 +1,12 @@
 package com.familyfund.finance.internal.service;
 
 import com.familyfund.finance.internal.dto.request.ReconcileSettlementRequest;
+import com.familyfund.finance.internal.dto.request.RejectSettlementRequest;
 import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
 import com.familyfund.finance.internal.dto.response.SettlementResponse;
 
 /**
- * Service contract for managing expense settlements and receipts (US-54, US-12).
+ * Service contract for managing expense settlements and receipts (US-54, US-12, US-55).
  */
 public interface SettlementService {
 
@@ -21,6 +22,13 @@ public interface SettlementService {
      * marks the advance voucher as DaTatToan, and notifies the recipient member (US-12).
      */
     SettlementResponse reconcileSettlement(ReconcileSettlementRequest request);
+
+    /**
+     * Rejects submitted expense receipts, sets status to 'NeedsExplanation',
+     * records rejection reason, activates block flag for event closing,
+     * and notifies recipient to resubmit receipts or refund advance (US-55).
+     */
+    SettlementResponse rejectSettlement(RejectSettlementRequest request);
 
     /**
      * Retrieves an expense settlement voucher by its settlement ID.

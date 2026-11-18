@@ -2,6 +2,7 @@ package com.familyfund.finance.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
 import com.familyfund.finance.internal.dto.request.ReconcileSettlementRequest;
+import com.familyfund.finance.internal.dto.request.RejectSettlementRequest;
 import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
 import com.familyfund.finance.internal.dto.response.SettlementResponse;
 import com.familyfund.finance.internal.service.SettlementService;
@@ -133,6 +134,35 @@ public class SettlementController {
             @PathVariable("id") String id,
             @RequestBody(required = false) ReconcileSettlementRequest request) {
         return reconcileSettlementById(id, request);
+    }
+
+    /**
+     * API từ chối chứng từ chi: đổi status sang 'NeedsExplanation', lưu lý do từ chối,
+     * bật cờ chặn khóa sổ sự kiện và gửi thông báo yêu cầu nộp lại minh chứng hoặc hoàn ứng (US-55).
+     */
+    @PostMapping("/reject")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> rejectSettlement(
+            @Valid @RequestBody RejectSettlementRequest request) {
+        SettlementResponse response = settlementService.rejectSettlement(request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Từ chối chứng từ quyết toán thành công"));
+    }
+
+    /**
+     * API từ chối chứng từ chi theo mã phiếu (US-55).
+     */
+    @PostMapping("/{id}/reject")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> rejectSettlementById(
+            @PathVariable("id") String id,
+            @Valid @RequestBody RejectSettlementRequest request) {
+        RejectSettlementRequest effectiveRequest = new RejectSettlementRequest(
+                (request != null && request.advanceVoucherId() != null && !request.advanceVoucherId().isBlank())
+                        ? request.advanceVoucherId() : id,
+                request != null ? request.rejectionReason() : ""
+        );
+        SettlementResponse response = settlementService.rejectSettlement(effectiveRequest);
+        return ResponseEntity.ok(ApiResponse.success(response, "Từ chối chứng từ quyết toán thành công"));
     }
 
     /**

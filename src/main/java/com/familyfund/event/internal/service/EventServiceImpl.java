@@ -239,6 +239,19 @@ public class EventServiceImpl implements EventService {
         }
 
         if (targetStatus == EventStatus.Closed) {
+            // US-55: Bật cờ chặn khóa sổ sự kiện nếu còn khoản chi chưa giải trình hợp lệ (NeedsExplanation)
+            if (eventTaskRepository != null) {
+                List<EventTaskRepository.TaskBudgetAggregateProjection> projections =
+                        eventTaskRepository.aggregateTaskBudgetsByEventId(eventId);
+                int totalNeedsExplanation = projections.stream()
+                        .mapToInt(p -> p.getNeedsExplanationCount() != null ? p.getNeedsExplanationCount() : 0)
+                        .sum();
+                if (totalNeedsExplanation > 0) {
+                    throw new BusinessRuleException(
+                            "Sự kiện còn khoản chi chưa giải trình hợp lệ (NeedsExplanation), không thể khóa sổ");
+                }
+            }
+
             event.setClosedAt(Instant.now());
             // Freeze all personnel permissions to read-only
             List<EventPersonnel> personnelList = eventPersonnelRepository.findAllByEventId(eventId);

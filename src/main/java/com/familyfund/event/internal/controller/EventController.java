@@ -1,6 +1,7 @@
 package com.familyfund.event.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
+import com.familyfund.event.api.dto.EventStatus;
 import com.familyfund.event.internal.dto.request.AssignPersonnelRequest;
 import com.familyfund.event.internal.dto.request.CreateEventRequest;
 import com.familyfund.event.internal.dto.request.UpdateEventRequest;
@@ -84,6 +85,19 @@ public class EventController {
             @Valid @RequestBody UpdateEventStatusRequest request) {
         EventResponse response = eventService.updateEventStatus(eventId, request);
         return ResponseEntity.ok(ApiResponse.success(response, "Cập nhật trạng thái sự kiện thành công"));
+    }
+
+    /**
+     * API đóng và khóa sổ sự kiện (US-21, US-55).
+     * Bị chặn nếu còn khoản chi NeedsExplanation chưa giải trình hợp lệ.
+     */
+    @PutMapping("/{eventId}/close")
+    @PostMapping("/{eventId}/close")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer')")
+    public ResponseEntity<ApiResponse<EventResponse>> closeEvent(@PathVariable String eventId) {
+        UpdateEventStatusRequest request = new UpdateEventStatusRequest(EventStatus.Closed);
+        EventResponse response = eventService.updateEventStatus(eventId, request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Khóa sổ sự kiện thành công"));
     }
 
     /**
