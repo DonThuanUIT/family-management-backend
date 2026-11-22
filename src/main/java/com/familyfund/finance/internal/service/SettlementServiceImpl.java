@@ -12,6 +12,7 @@ import com.familyfund.event.api.dto.EventSummaryDto;
 import com.familyfund.event.api.dto.EventTaskSummaryDto;
 import com.familyfund.finance.api.dto.AdvanceVoucherStatus;
 import com.familyfund.finance.api.dto.ExpenseSettlementStatus;
+import com.familyfund.finance.internal.dto.request.ConfirmSettlementBalanceRequest;
 import com.familyfund.finance.internal.dto.request.ReconcileSettlementRequest;
 import com.familyfund.finance.internal.dto.request.RejectSettlementRequest;
 import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
@@ -365,6 +366,88 @@ public class SettlementServiceImpl implements SettlementService {
         return toResponse(savedSettlement, voucher, task);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SettlementResponse confirmSettlementBalance(ConfirmSettlementBalanceRequest request) {
+        String clanId = TenantContext.getClanId();
+        String voucherId = request.advanceVoucherId() != null ? request.advanceVoucherId().trim() : "";
+
+        // 1. Tìm phiếu tạm ứng theo advanceVoucherId hoặc thông qua settlementVoucherId
+        AdvanceVoucher voucher = advanceVoucherRepository.findById(voucherId)
+                .orElseGet(() -> expenseSettlementVoucherRepository.findById(voucherId)
+                        .flatMap(s -> advanceVoucherRepository.findById(s.getAdvanceVoucherId()))
+                        .orElseThrow(() -> new ResourceNotFoundException("Phiếu tạm ứng", "advanceVoucherId", voucherId)));
+
+        if (clanId != null && !clanId.isBlank() && voucher.getClanId() != null && !clanId.equals(voucher.getClanId())) {
+            throw new ResourceNotFoundException("Phiếu tạm ứng", "advanceVoucherId", voucher.getAdvanceVoucherId());
+        }
+
+        // 2. Kiểm tra thông tin hạng mục công việc và trạng thái sự kiện
+        EventTaskSummaryDto task = eventQueryService.findTaskSummary(voucher.getTaskId())
+                .orElseThrow(() -> new ResourceNotFoundException("Hạng mục công việc", "taskId", voucher.getTaskId()));
+
+        if (eventQueryService.isEventClosed(task.eventId())) {
+            throw new BusinessRuleException("Không thể xác nhận chênh lệch tất toán cho sự kiện đã đóng (Closed)");
+        }
+
+        // 3. Phân quyền: Chỉ Thủ quỹ sự kiện (EventTreasurer) hoặc Trưởng tộc / Admin
+        validateTreasurerAuthorization(task.eventId());
+
+        // 4. Lấy phiếu quyết toán
+        ExpenseSettlementVoucher settlement = expenseSettlementVoucherRepository.findByAdvanceVoucherId(voucher.getAdvanceVoucherId())
+                .orElseThrow(() -> new BusinessRuleException(
+                        "Chưa có phiếu quyết toán nào cho phiếu tạm ứng " + voucher.getAdvanceVoucherId() + ". Cần nộp chứng từ và đối soát trước."));
+
+        if (settlement.getStatus() == ExpenseSettlementStatus.NeedsExplanation) {
+            throw new BusinessRuleException("Phiếu quyết toán đang ở trạng thái Cần giải trình (NeedsExplanation), không thể tất toán");
+        }
+
+        String currentAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
+        BigDecimal diff = settlement.getDifferenceAmount();
+        BigDecimal confirmAmount = request.amount() != null ? request.amount() : (diff != null ? diff.abs() : BigDecimal.ZERO);
+
+        // 5. Cập nhật ghi chú nếu có
+        StringBuilder notesBuilder = new StringBuilder();
+        if (settlement.getExpenseNotes() != null && !settlement.getExpenseNotes().isBlank()) {
+            notesBuilder.append(settlement.getExpenseNotes()).append(" | ");
+        }
+        if (diff != null && diff.compareTo(BigDecimal.ZERO) < 0) {
+            notesBuilder.append(String.format("Đã hoàn ứng tiền thừa: %s đ", formatCurrency(confirmAmount)));
+        } else if (diff != null && diff.compareTo(BigDecimal.ZERO) > 0) {
+            notesBuilder.append(String.format("Đã chi bù tiền thiếu: %s đ", formatCurrency(confirmAmount)));
+        } else {
+            notesBuilder.append("Khớp đúng 0 đ (không cần bù/hoàn)");
+        }
+        if (request.paymentMethod() != null && !request.paymentMethod().isBlank()) {
+            notesBuilder.append(" [Hình thức: ").append(request.paymentMethod().trim()).append("]");
+        }
+        if (request.notes() != null && !request.notes().isBlank()) {
+            notesBuilder.append(" (").append(request.notes().trim()).append(")");
+        }
+
+        // 6. Đóng trạng thái quyết toán sang 'Settled'
+        settlement.setStatus(ExpenseSettlementStatus.Settled);
+        settlement.setSettledAt(Instant.now());
+        settlement.setTreasurerAccountId(currentAccountId);
+        settlement.setExpenseNotes(notesBuilder.toString());
+        settlement.setUpdatedAt(Instant.now());
+        ExpenseSettlementVoucher savedSettlement = expenseSettlementVoucherRepository.save(settlement);
+
+        // 7. Đóng trạng thái phiếu tạm ứng sang 'DaTatToan'
+        voucher.setStatus(AdvanceVoucherStatus.DaTatToan);
+        voucher.setTreasurerAccountId(currentAccountId);
+        voucher.setUpdatedAt(Instant.now());
+        AdvanceVoucher updatedVoucher = advanceVoucherRepository.save(voucher);
+
+        log.info("US-56: Thủ quỹ {} đã xác nhận chênh lệch và đóng tất toán Settled cho phiếu tạm ứng {} (quyết toán: {}), số tiền: {}",
+                currentAccountId, voucher.getAdvanceVoucherId(), savedSettlement.getSettlementVoucherId(), confirmAmount);
+
+        // 8. Gửi thông báo cho người nhận tạm ứng
+        notifyRecipientOnSettledFinalized(updatedVoucher, savedSettlement, task, confirmAmount, diff != null ? diff : BigDecimal.ZERO);
+
+        return toResponse(savedSettlement, updatedVoucher, task);
+    }
+
     // ------------------------------------------------------------------------- Helpers
 
     private void validateSubmitAuthorization(AdvanceVoucher voucher, String eventId) {
@@ -631,6 +714,39 @@ public class SettlementServiceImpl implements SettlementService {
                     .build());
         } catch (Exception ex) {
             log.warn("US-55: Không thể gửi thông báo từ chối chứng từ cho người nhận tạm ứng: {}", ex.getMessage());
+        }
+    }
+
+    private void notifyRecipientOnSettledFinalized(AdvanceVoucher voucher, ExpenseSettlementVoucher settlement,
+                                                   EventTaskSummaryDto task, BigDecimal confirmAmount, BigDecimal diff) {
+        try {
+            Optional<AccountSummaryDto> accountOpt = identityRoleCommandService.findAccountByMemberId(voucher.getRecipientMemberId());
+            if (accountOpt.isEmpty()) {
+                return;
+            }
+            String accountId = accountOpt.get().accountId();
+            String actionDesc = diff.compareTo(BigDecimal.ZERO) < 0
+                    ? "nhận lại tiền thừa (hoàn ứng) " + formatCurrency(confirmAmount) + " đ"
+                    : (diff.compareTo(BigDecimal.ZERO) > 0
+                    ? "chi bù tiền thiếu " + formatCurrency(confirmAmount) + " đ"
+                    : "xác nhận số liệu khớp đúng 0 đ");
+
+            String title = "Đã hoàn tất tất toán quyết toán - Phiếu " + voucher.getAdvanceVoucherId();
+            String content = String.format(
+                    "Thủ quỹ đã xác nhận %s cho phiếu %s (công việc '%s') và chính thức đóng khoản tạm ứng sang trạng thái 'Đã tất toán' (Settled).",
+                    actionDesc, voucher.getAdvanceVoucherId(), task.taskName());
+
+            notificationService.notify(NotificationCommand.builder()
+                    .clanId(voucher.getClanId())
+                    .recipientAccountId(accountId)
+                    .category(NotificationCategory.Finance)
+                    .title(title)
+                    .content(content)
+                    .referenceType("SETTLEMENT_VOUCHER")
+                    .referenceId(settlement.getSettlementVoucherId())
+                    .build());
+        } catch (Exception ex) {
+            log.warn("US-56: Không thể gửi thông báo đóng tất toán cho người nhận tạm ứng: {}", ex.getMessage());
         }
     }
 

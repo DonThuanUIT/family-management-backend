@@ -1,6 +1,7 @@
 package com.familyfund.finance.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
+import com.familyfund.finance.internal.dto.request.ConfirmSettlementBalanceRequest;
 import com.familyfund.finance.internal.dto.request.ReconcileSettlementRequest;
 import com.familyfund.finance.internal.dto.request.RejectSettlementRequest;
 import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
@@ -163,6 +164,37 @@ public class SettlementController {
         );
         SettlementResponse response = settlementService.rejectSettlement(effectiveRequest);
         return ResponseEntity.ok(ApiResponse.success(response, "Từ chối chứng từ quyết toán thành công"));
+    }
+
+    /**
+     * API xác nhận đã nhận lại tiền thừa (hoàn ứng) hoặc đã chi bù tiền thiếu,
+     * đóng khoản tạm ứng sang 'Settled' (Đã tất toán) (US-56).
+     */
+    @PostMapping("/confirm-balance")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> confirmSettlementBalance(
+            @Valid @RequestBody ConfirmSettlementBalanceRequest request) {
+        SettlementResponse response = settlementService.confirmSettlementBalance(request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Xác nhận chênh lệch và hoàn tất tất toán thành công"));
+    }
+
+    /**
+     * API xác nhận đã nhận lại tiền thừa (hoàn ứng) hoặc đã chi bù tiền thiếu theo mã phiếu (US-56).
+     */
+    @PostMapping({"/{id}/confirm-balance", "/{id}/settle"})
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<SettlementResponse>> confirmSettlementBalanceById(
+            @PathVariable("id") String id,
+            @RequestBody(required = false) ConfirmSettlementBalanceRequest request) {
+        ConfirmSettlementBalanceRequest effectiveRequest = new ConfirmSettlementBalanceRequest(
+                (request != null && request.advanceVoucherId() != null && !request.advanceVoucherId().isBlank())
+                        ? request.advanceVoucherId() : id,
+                request != null ? request.amount() : null,
+                request != null ? request.paymentMethod() : null,
+                request != null ? request.notes() : null
+        );
+        SettlementResponse response = settlementService.confirmSettlementBalance(effectiveRequest);
+        return ResponseEntity.ok(ApiResponse.success(response, "Xác nhận chênh lệch và hoàn tất tất toán thành công"));
     }
 
     /**

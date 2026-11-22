@@ -1,12 +1,13 @@
 package com.familyfund.finance.internal.service;
 
+import com.familyfund.finance.internal.dto.request.ConfirmSettlementBalanceRequest;
 import com.familyfund.finance.internal.dto.request.ReconcileSettlementRequest;
 import com.familyfund.finance.internal.dto.request.RejectSettlementRequest;
 import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
 import com.familyfund.finance.internal.dto.response.SettlementResponse;
 
 /**
- * Service contract for managing expense settlements and receipts (US-54, US-12, US-55).
+ * Service contract for managing expense settlements and receipts (US-54, US-12, US-55, US-56).
  */
 public interface SettlementService {
 
@@ -29,6 +30,12 @@ public interface SettlementService {
      * and notifies recipient to resubmit receipts or refund advance (US-55).
      */
     SettlementResponse rejectSettlement(RejectSettlementRequest request);
+
+    /**
+     * Confirms receipt of excess advance refund (hoàn ứng) or disbursement of deficit reimbursement (chi bù),
+     * closes the settlement voucher to 'Settled' (Đã tất toán), and notifies recipient (US-56).
+     */
+    SettlementResponse confirmSettlementBalance(ConfirmSettlementBalanceRequest request);
 
     /**
      * Retrieves an expense settlement voucher by its settlement ID.
