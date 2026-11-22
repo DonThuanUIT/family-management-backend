@@ -8,6 +8,7 @@ import com.familyfund.event.internal.dto.request.UpdateEventRequest;
 import com.familyfund.event.internal.dto.request.UpdateEventStatusRequest;
 import com.familyfund.event.internal.dto.response.EventBudgetSummaryResponse;
 import com.familyfund.event.internal.dto.response.EventDetailResponse;
+import com.familyfund.event.internal.dto.response.EventLockPrecheckResponse;
 import com.familyfund.event.internal.dto.response.EventNotificationResponse;
 import com.familyfund.event.internal.dto.response.EventPersonnelResponse;
 import com.familyfund.event.internal.dto.response.EventResponse;
@@ -98,6 +99,22 @@ public class EventController {
         UpdateEventStatusRequest request = new UpdateEventStatusRequest(EventStatus.Closed);
         EventResponse response = eventService.updateEventStatus(eventId, request);
         return ResponseEntity.ok(ApiResponse.success(response, "Khóa sổ sự kiện thành công"));
+    }
+
+    /**
+     * API quét tự động kiểm tra điều kiện trước khi khóa sổ sự kiện (US-57).
+     * Chặn khóa sổ nếu còn khoản NeedsExplanation, còn tạm ứng chưa tất toán, hoặc công việc chưa xử lý;
+     * trả về danh sách chi tiết các khoản tồn đọng.
+     */
+    @GetMapping({
+            "/{eventId}/lock-precheck",
+            "/{eventId}/precheck-close",
+            "/{eventId}/close-precheck"
+    })
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer')")
+    public ResponseEntity<ApiResponse<EventLockPrecheckResponse>> getLockPrecheck(@PathVariable String eventId) {
+        EventLockPrecheckResponse response = eventService.getLockPrecheck(eventId);
+        return ResponseEntity.ok(ApiResponse.success(response, "Quét kiểm tra điều kiện khóa sổ thành công"));
     }
 
     /**

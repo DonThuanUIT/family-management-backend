@@ -143,4 +143,69 @@ public interface EventTaskRepository extends JpaRepository<EventTask, String> {
             ORDER BY et.deadline ASC, et.task_id ASC
             """, nativeQuery = true)
     List<TaskBudgetAggregateProjection> aggregateTaskBudgetsByEventId(@Param("eventId") String eventId);
+
+    /**
+     * Projection for US-57 lock precheck: settlement vouchers requiring explanation.
+     */
+    interface UnresolvedSettlementProjection {
+        String getSettlementVoucherId();
+        String getAdvanceVoucherId();
+        String getTaskId();
+        String getTaskName();
+        String getRecipientMemberId();
+        BigDecimal getActualExpenseAmount();
+        BigDecimal getDifferenceAmount();
+        String getStatus();
+        String getRejectionReason();
+    }
+
+    @Query(value = """
+            SELECT
+                esv.settlement_voucher_id AS settlementVoucherId,
+                av.advance_voucher_id AS advanceVoucherId,
+                et.task_id AS taskId,
+                et.task_name AS taskName,
+                av.recipient_member_id AS recipientMemberId,
+                esv.actual_expense_amount AS actualExpenseAmount,
+                esv.difference_amount AS differenceAmount,
+                esv.status AS status,
+                esv.rejection_reason AS rejectionReason
+            FROM expense_settlement_vouchers esv
+            JOIN advance_vouchers av ON esv.advance_voucher_id = av.advance_voucher_id
+            JOIN event_tasks et ON av.task_id = et.task_id
+            WHERE et.event_id = :eventId
+              AND esv.status IN ('NeedsExplanation', 'CanGiaiTrinh')
+            ORDER BY esv.created_at ASC
+            """, nativeQuery = true)
+    List<UnresolvedSettlementProjection> findUnresolvedSettlementsByEventId(@Param("eventId") String eventId);
+
+    /**
+     * Projection for US-57 lock precheck: advance vouchers not yet settled.
+     */
+    interface UnsettledAdvanceProjection {
+        String getAdvanceVoucherId();
+        String getTaskId();
+        String getTaskName();
+        String getRecipientMemberId();
+        BigDecimal getAdvanceAmount();
+        String getStatus();
+        Instant getSettlementDeadline();
+    }
+
+    @Query(value = """
+            SELECT
+                av.advance_voucher_id AS advanceVoucherId,
+                et.task_id AS taskId,
+                et.task_name AS taskName,
+                av.recipient_member_id AS recipientMemberId,
+                av.advance_amount AS advanceAmount,
+                av.status AS status,
+                av.settlement_deadline AS settlementDeadline
+            FROM advance_vouchers av
+            JOIN event_tasks et ON av.task_id = et.task_id
+            WHERE et.event_id = :eventId
+              AND av.status NOT IN ('DaTatToan', 'Settled', 'DaHuy', 'Cancelled')
+            ORDER BY av.created_at ASC
+            """, nativeQuery = true)
+    List<UnsettledAdvanceProjection> findUnsettledAdvancesByEventId(@Param("eventId") String eventId);
 }

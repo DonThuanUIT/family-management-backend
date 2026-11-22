@@ -10,6 +10,7 @@ import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventStatus;
+import com.familyfund.event.api.dto.TaskStatus;
 import com.familyfund.event.api.event.EventOpenedDomainEvent;
 import com.familyfund.event.api.event.EventScheduleChangedDomainEvent;
 import com.familyfund.event.internal.dto.request.AssignPersonnelRequest;
@@ -18,6 +19,7 @@ import com.familyfund.event.internal.dto.request.UpdateEventRequest;
 import com.familyfund.event.internal.dto.request.UpdateEventStatusRequest;
 import com.familyfund.event.internal.dto.response.EventBudgetSummaryResponse;
 import com.familyfund.event.internal.dto.response.EventDetailResponse;
+import com.familyfund.event.internal.dto.response.EventLockPrecheckResponse;
 import com.familyfund.event.internal.dto.response.EventNotificationResponse;
 import com.familyfund.event.internal.dto.response.EventPersonnelResponse;
 import com.familyfund.event.internal.dto.response.EventResponse;
@@ -239,17 +241,10 @@ public class EventServiceImpl implements EventService {
         }
 
         if (targetStatus == EventStatus.Closed) {
-            // US-55: Bật cờ chặn khóa sổ sự kiện nếu còn khoản chi chưa giải trình hợp lệ (NeedsExplanation)
-            if (eventTaskRepository != null) {
-                List<EventTaskRepository.TaskBudgetAggregateProjection> projections =
-                        eventTaskRepository.aggregateTaskBudgetsByEventId(eventId);
-                int totalNeedsExplanation = projections.stream()
-                        .mapToInt(p -> p.getNeedsExplanationCount() != null ? p.getNeedsExplanationCount() : 0)
-                        .sum();
-                if (totalNeedsExplanation > 0) {
-                    throw new BusinessRuleException(
-                            "Sự kiện còn khoản chi chưa giải trình hợp lệ (NeedsExplanation), không thể khóa sổ");
-                }
+            // US-57 & US-55: Quét tự động kiểm tra điều kiện trước khi khóa sổ
+            EventLockPrecheckResponse precheck = getLockPrecheck(eventId);
+            if (!precheck.canClose()) {
+                throw new BusinessRuleException(precheck.summaryMessage());
             }
 
             event.setClosedAt(Instant.now());
@@ -562,6 +557,134 @@ public class EventServiceImpl implements EventService {
                 totalSettlementVoucherCount,
                 needsExplanationVoucherCount,
                 taskBreakdowns
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public EventLockPrecheckResponse getLockPrecheck(String eventId) {
+        String clanId = TenantContext.getClanId();
+        String normalizedEventId = (eventId != null) ? eventId.trim() : "";
+
+        Event event = eventRepository.findByEventIdAndClanId(normalizedEventId, clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + normalizedEventId));
+
+        if (event.getStatus() == EventStatus.Closed) {
+            return new EventLockPrecheckResponse(
+                    event.getEventId(),
+                    event.getEventName(),
+                    event.getStatus(),
+                    false,
+                    "Sự kiện này đã được khóa sổ (Closed) trước đó.",
+                    0, List.of(),
+                    0, List.of(),
+                    0, List.of(),
+                    Instant.now()
+            );
+        }
+
+        // 1. Quét các khoản chi NeedsExplanation / CanGiaiTrinh (US-55)
+        List<EventTaskRepository.UnresolvedSettlementProjection> unresolvedSettlements =
+                eventTaskRepository != null ? eventTaskRepository.findUnresolvedSettlementsByEventId(normalizedEventId) : List.of();
+
+        List<EventLockPrecheckResponse.PendingSettlementItem> pendingSettlementItems = unresolvedSettlements.stream()
+                .map(p -> {
+                    String recipientName = p.getRecipientMemberId() != null
+                            ? genealogyQueryService.findMemberSummary(p.getRecipientMemberId()).map(MemberSummaryDto::fullName).orElse(p.getRecipientMemberId())
+                            : null;
+                    return new EventLockPrecheckResponse.PendingSettlementItem(
+                            p.getSettlementVoucherId(),
+                            p.getAdvanceVoucherId(),
+                            p.getTaskId(),
+                            p.getTaskName(),
+                            p.getRecipientMemberId(),
+                            recipientName,
+                            p.getActualExpenseAmount(),
+                            p.getDifferenceAmount(),
+                            p.getStatus(),
+                            p.getRejectionReason()
+                    );
+                })
+                .toList();
+
+        // 2. Quét các phiếu tạm ứng chưa tất toán (chưa DaTatToan / Settled)
+        List<EventTaskRepository.UnsettledAdvanceProjection> unsettledAdvances =
+                eventTaskRepository != null ? eventTaskRepository.findUnsettledAdvancesByEventId(normalizedEventId) : List.of();
+
+        List<EventLockPrecheckResponse.UnsettledAdvanceItem> unsettledAdvanceItems = unsettledAdvances.stream()
+                .map(p -> {
+                    String recipientName = p.getRecipientMemberId() != null
+                            ? genealogyQueryService.findMemberSummary(p.getRecipientMemberId()).map(MemberSummaryDto::fullName).orElse(p.getRecipientMemberId())
+                            : null;
+                    return new EventLockPrecheckResponse.UnsettledAdvanceItem(
+                            p.getAdvanceVoucherId(),
+                            p.getTaskId(),
+                            p.getTaskName(),
+                            p.getRecipientMemberId(),
+                            recipientName,
+                            p.getAdvanceAmount(),
+                            p.getStatus(),
+                            p.getSettlementDeadline()
+                    );
+                })
+                .toList();
+
+        // 3. Quét các công việc sự kiện chưa hoàn thành
+        List<EventTask> tasks = eventTaskRepository != null
+                ? eventTaskRepository.findAllByEvent_EventIdAndEvent_ClanIdOrderByDeadlineAsc(normalizedEventId, clanId)
+                : List.of();
+
+        List<EventLockPrecheckResponse.UncompletedTaskItem> uncompletedTaskItems = tasks.stream()
+                .filter(t -> t.getStatus() != TaskStatus.Completed && t.getStatus() != TaskStatus.Cancelled)
+                .map(t -> {
+                    String assignedName = t.getAssignedMemberId() != null
+                            ? genealogyQueryService.findMemberSummary(t.getAssignedMemberId()).map(MemberSummaryDto::fullName).orElse(t.getAssignedMemberId())
+                            : null;
+                    return new EventLockPrecheckResponse.UncompletedTaskItem(
+                            t.getTaskId(),
+                            t.getTaskName(),
+                            t.getStatus(),
+                            t.getAssignedMemberId(),
+                            assignedName,
+                            t.getDeadline()
+                    );
+                })
+                .toList();
+
+        int needsExplanationCount = pendingSettlementItems.size();
+        int unsettledAdvanceCount = unsettledAdvanceItems.size();
+        int uncompletedTaskCount = uncompletedTaskItems.size();
+
+        boolean canClose = (needsExplanationCount == 0 && unsettledAdvanceCount == 0 && uncompletedTaskCount == 0);
+
+        List<String> blockers = new ArrayList<>();
+        if (needsExplanationCount > 0) {
+            blockers.add(String.format("Còn %d khoản chi cần giải trình (NeedsExplanation)", needsExplanationCount));
+        }
+        if (unsettledAdvanceCount > 0) {
+            blockers.add(String.format("Còn %d khoản tạm ứng chưa tất toán", unsettledAdvanceCount));
+        }
+        if (uncompletedTaskCount > 0) {
+            blockers.add(String.format("Còn %d công việc chưa hoàn thành", uncompletedTaskCount));
+        }
+
+        String summaryMessage = canClose
+                ? "Tất cả điều kiện đã thỏa mãn, sự kiện đủ điều kiện khóa sổ."
+                : "Không thể khóa sổ sự kiện do còn tồn đọng: " + String.join("; ", blockers);
+
+        return new EventLockPrecheckResponse(
+                event.getEventId(),
+                event.getEventName(),
+                event.getStatus(),
+                canClose,
+                summaryMessage,
+                needsExplanationCount,
+                pendingSettlementItems,
+                unsettledAdvanceCount,
+                unsettledAdvanceItems,
+                uncompletedTaskCount,
+                uncompletedTaskItems,
+                Instant.now()
         );
     }
 

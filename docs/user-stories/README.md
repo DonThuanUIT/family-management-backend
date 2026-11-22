@@ -42,6 +42,7 @@ Thư mục này lưu trữ toàn bộ các tài liệu đặc tả kỹ thuật 
 | **US-12** | **Đối Soát Chứng Từ Thực Chi & Lập Phiếu Chi Quyết Toán (Task #192)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-12-reconcile-expense-settlement.md`](./US-12-reconcile-expense-settlement.md) |
 | **US-55** | **Từ Chối Chứng Từ/Hóa Đơn Không Hợp Lệ & Chặn Khóa Sổ Sự Kiện (Task #195)** | `com.familyfund.finance` & `event` | ✅ **Đã hoàn thành (Backend)** | [`US-55-reject-expense-receipts.md`](./US-55-reject-expense-receipts.md) |
 | **US-56** | **Xác Nhận Hoàn Ứng / Chi Bù & Đóng Quyết Toán 'Settled' (Task #198)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-56-settlement-balance-adjustment.md`](./US-56-settlement-balance-adjustment.md) |
+| **US-57** | **Quét Tự Động & Liệt Kê Tồn Đọng Trước Khi Khóa Sổ Sự Kiện (Task #201)** | `com.familyfund.event` & `finance` | ✅ **Đã hoàn thành (Backend)** | [`US-57-event-lock-precheck.md`](./US-57-event-lock-precheck.md) |
 
 ---
 
