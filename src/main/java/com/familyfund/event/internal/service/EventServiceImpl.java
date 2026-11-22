@@ -34,6 +34,7 @@ import com.familyfund.event.internal.repository.EventRepository;
 import com.familyfund.event.internal.repository.EventTaskRepository;
 import com.familyfund.event.internal.repository.EventTaskRepository.TaskBudgetAggregateProjection;
 import com.familyfund.event.internal.util.EventIdGenerator;
+import com.familyfund.finance.api.ImmutableLedgerCommandService;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.api.dto.MemberSummaryDto;
 import lombok.extern.slf4j.Slf4j;
@@ -60,6 +61,13 @@ public class EventServiceImpl implements EventService {
     private final GenealogyQueryService genealogyQueryService;
     private final ApplicationEventPublisher eventPublisher;
     private final EventTaskRepository eventTaskRepository;
+
+    @Autowired(required = false)
+    private ImmutableLedgerCommandService immutableLedgerCommandService;
+
+    public void setImmutableLedgerCommandService(ImmutableLedgerCommandService immutableLedgerCommandService) {
+        this.immutableLedgerCommandService = immutableLedgerCommandService;
+    }
 
     @Autowired
     public EventServiceImpl(
@@ -248,13 +256,36 @@ public class EventServiceImpl implements EventService {
             }
 
             event.setClosedAt(Instant.now());
-            // Freeze all personnel permissions to read-only
+            // US-13: Khóa cứng quyền thêm/sửa nhân sự và thu chi: hạ quyền BTC/Thủ quỹ về Read-Only
             List<EventPersonnel> personnelList = eventPersonnelRepository.findAllByEventId(eventId);
             for (EventPersonnel p : personnelList) {
                 p.setIsReadOnly(true);
             }
             eventPersonnelRepository.saveAll(personnelList);
             log.info("Event {} marked as Closed, {} personnel permissions set to read-only", eventId, personnelList.size());
+
+            // US-13 & US-58: Tự động kết chuyển thặng dư vào Sổ cái bất biến (IMMUTABLE_LEDGER)
+            EventBudgetSummaryResponse budget = getEventBudgetSummary(eventId);
+            BigDecimal totalBudget = (event.getEstimatedBudget() != null) ? event.getEstimatedBudget() : BigDecimal.ZERO;
+            BigDecimal actualExpense = (budget.verifiedActualExpenseAmount() != null)
+                    ? budget.verifiedActualExpenseAmount() : BigDecimal.ZERO;
+            BigDecimal surplus = totalBudget.subtract(actualExpense);
+
+            String approverAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
+
+            if (surplus.compareTo(BigDecimal.ZERO) > 0 && immutableLedgerCommandService != null) {
+                String txId = immutableLedgerCommandService.recordSurplusTransfer(
+                        eventId,
+                        event.getClanId(),
+                        surplus,
+                        String.format("Kết chuyển thặng dư %s đ của sự kiện '%s' vào Quỹ chung",
+                                formatCurrency(surplus), event.getEventName()),
+                        approverAccountId
+                );
+                log.info("US-13 & US-58: Khóa sổ sự kiện {} thành công, đã kết chuyển thặng dư vào sổ cái bất biến TX: {}", eventId, txId);
+            } else if (surplus.compareTo(BigDecimal.ZERO) < 0) {
+                log.warn("US-58: Sự kiện {} bị thâm hụt {} đ khi khóa sổ, tạo đề xuất xử lý", eventId, surplus.abs());
+            }
         }
 
         event.setStatus(targetStatus);
@@ -707,5 +738,14 @@ public class EventServiceImpl implements EventService {
             }
         }
         throw new IllegalStateException("Không thể sinh mã sự kiện duy nhất sau 5 lần thử");
+    }
+
+    private String formatCurrency(BigDecimal amount) {
+        if (amount == null) return "0";
+        java.text.DecimalFormatSymbols symbols = new java.text.DecimalFormatSymbols(Locale.of("vi", "VN"));
+        symbols.setGroupingSeparator('.');
+        symbols.setDecimalSeparator(',');
+        java.text.DecimalFormat formatter = new java.text.DecimalFormat("#,###", symbols);
+        return formatter.format(amount);
     }
 }

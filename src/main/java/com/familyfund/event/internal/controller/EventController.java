@@ -27,7 +27,7 @@ import java.util.List;
  * event notifications / schedule updates, and budget comparison / overrun warnings.
  */
 @RestController
-@RequestMapping("/api/v1/events")
+@RequestMapping({"/api/v1/events", "/api/events"})
 @RequiredArgsConstructor
 public class EventController {
 
