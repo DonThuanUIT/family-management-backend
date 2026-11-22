@@ -11,6 +11,7 @@ import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventStatus;
 import com.familyfund.event.api.dto.TaskStatus;
+import com.familyfund.event.api.event.EventClosedDomainEvent;
 import com.familyfund.event.api.event.EventOpenedDomainEvent;
 import com.familyfund.event.api.event.EventScheduleChangedDomainEvent;
 import com.familyfund.event.internal.dto.request.AssignPersonnelRequest;
@@ -27,6 +28,7 @@ import com.familyfund.event.internal.dto.response.TaskBudgetBreakdownResponse;
 import com.familyfund.event.internal.entity.Event;
 import com.familyfund.event.internal.entity.EventNotification;
 import com.familyfund.event.internal.entity.EventPersonnel;
+import com.familyfund.event.internal.entity.EventTask;
 import com.familyfund.event.internal.mapper.EventMapper;
 import com.familyfund.event.internal.repository.EventNotificationRepository;
 import com.familyfund.event.internal.repository.EventPersonnelRepository;
@@ -34,7 +36,6 @@ import com.familyfund.event.internal.repository.EventRepository;
 import com.familyfund.event.internal.repository.EventTaskRepository;
 import com.familyfund.event.internal.repository.EventTaskRepository.TaskBudgetAggregateProjection;
 import com.familyfund.event.internal.util.EventIdGenerator;
-import com.familyfund.finance.api.ImmutableLedgerCommandService;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.api.dto.MemberSummaryDto;
 import lombok.extern.slf4j.Slf4j;
@@ -61,13 +62,6 @@ public class EventServiceImpl implements EventService {
     private final GenealogyQueryService genealogyQueryService;
     private final ApplicationEventPublisher eventPublisher;
     private final EventTaskRepository eventTaskRepository;
-
-    @Autowired(required = false)
-    private ImmutableLedgerCommandService immutableLedgerCommandService;
-
-    public void setImmutableLedgerCommandService(ImmutableLedgerCommandService immutableLedgerCommandService) {
-        this.immutableLedgerCommandService = immutableLedgerCommandService;
-    }
 
     @Autowired
     public EventServiceImpl(
@@ -264,7 +258,7 @@ public class EventServiceImpl implements EventService {
             eventPersonnelRepository.saveAll(personnelList);
             log.info("Event {} marked as Closed, {} personnel permissions set to read-only", eventId, personnelList.size());
 
-            // US-13 & US-58: Tự động kết chuyển thặng dư vào Sổ cái bất biến (IMMUTABLE_LEDGER)
+            // US-13 & US-58: Bắn Domain Event để Module Finance xử lý kết chuyển thặng dư vào Sổ cái bất biến (IMMUTABLE_LEDGER)
             EventBudgetSummaryResponse budget = getEventBudgetSummary(eventId);
             BigDecimal totalBudget = (event.getEstimatedBudget() != null) ? event.getEstimatedBudget() : BigDecimal.ZERO;
             BigDecimal actualExpense = (budget.verifiedActualExpenseAmount() != null)
@@ -273,19 +267,17 @@ public class EventServiceImpl implements EventService {
 
             String approverAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
 
-            if (surplus.compareTo(BigDecimal.ZERO) > 0 && immutableLedgerCommandService != null) {
-                String txId = immutableLedgerCommandService.recordSurplusTransfer(
-                        eventId,
-                        event.getClanId(),
-                        surplus,
-                        String.format("Kết chuyển thặng dư %s đ của sự kiện '%s' vào Quỹ chung",
-                                formatCurrency(surplus), event.getEventName()),
-                        approverAccountId
-                );
-                log.info("US-13 & US-58: Khóa sổ sự kiện {} thành công, đã kết chuyển thặng dư vào sổ cái bất biến TX: {}", eventId, txId);
-            } else if (surplus.compareTo(BigDecimal.ZERO) < 0) {
-                log.warn("US-58: Sự kiện {} bị thâm hụt {} đ khi khóa sổ, tạo đề xuất xử lý", eventId, surplus.abs());
-            }
+            eventPublisher.publishEvent(new EventClosedDomainEvent(
+                    eventId,
+                    event.getClanId(),
+                    event.getEventName(),
+                    totalBudget,
+                    actualExpense,
+                    surplus,
+                    approverAccountId,
+                    Instant.now()
+            ));
+            log.info("Published EventClosedDomainEvent for event {} with surplus {}", eventId, surplus);
         }
 
         event.setStatus(targetStatus);
@@ -666,7 +658,7 @@ public class EventServiceImpl implements EventService {
                 : List.of();
 
         List<EventLockPrecheckResponse.UncompletedTaskItem> uncompletedTaskItems = tasks.stream()
-                .filter(t -> t.getStatus() != TaskStatus.Completed && t.getStatus() != TaskStatus.Cancelled)
+                .filter(t -> t.getStatus() != TaskStatus.Completed)
                 .map(t -> {
                     String assignedName = t.getAssignedMemberId() != null
                             ? genealogyQueryService.findMemberSummary(t.getAssignedMemberId()).map(MemberSummaryDto::fullName).orElse(t.getAssignedMemberId())
