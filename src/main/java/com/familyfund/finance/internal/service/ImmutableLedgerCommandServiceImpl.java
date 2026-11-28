@@ -3,8 +3,10 @@ package com.familyfund.finance.internal.service;
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.finance.api.ImmutableLedgerCommandService;
+import com.familyfund.finance.api.dto.LedgerTransactionType;
 import com.familyfund.finance.internal.entity.ImmutableLedger;
 import com.familyfund.finance.internal.repository.ImmutableLedgerRepository;
+import com.familyfund.finance.internal.util.ImmutableLedgerHashCalculator;
 import com.familyfund.finance.internal.util.LedgerTransactionIdGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,11 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.util.HexFormat;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 /**
@@ -27,11 +26,9 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class ImmutableLedgerCommandServiceImpl implements ImmutableLedgerCommandService {
 
-    public static final String TYPE_SURPLUS_TRANSFER = "SurplusTransfer";
-    private static final String GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000";
-
     private final ImmutableLedgerRepository immutableLedgerRepository;
     private final LedgerTransactionIdGenerator ledgerTransactionIdGenerator;
+    private final ImmutableLedgerHashCalculator ledgerHashCalculator;
     private final CurrentUserProvider currentUserProvider;
 
     @Override
@@ -42,8 +39,11 @@ public class ImmutableLedgerCommandServiceImpl implements ImmutableLedgerCommand
             throw new BusinessRuleException("Số tiền thặng dư kết chuyển phải lớn hơn 0");
         }
 
-        // Kiểm tra tránh kết chuyển trùng lặp cho cùng một sự kiện
-        Optional<ImmutableLedger> existing = immutableLedgerRepository.findByEventIdAndTransactionType(eventId, TYPE_SURPLUS_TRANSFER);
+        immutableLedgerRepository.acquireClanLedgerLock(clanId);
+        LedgerTransactionType transactionType = LedgerTransactionType.SurplusTransfer;
+        Optional<ImmutableLedger> existing = immutableLedgerRepository
+                .findFirstByClanIdAndEventIdAndTransactionTypeOrderByCreatedAtDescTransactionIdDesc(
+                        clanId, eventId, transactionType);
         if (existing.isPresent()) {
             log.warn("Sự kiện {} đã được kết chuyển thặng dư vào sổ cái trước đó (TX: {})",
                     eventId, existing.get().getTransactionId());
@@ -55,7 +55,8 @@ public class ImmutableLedgerCommandServiceImpl implements ImmutableLedgerCommand
                 ? approvedByAccountId : creatorAccountId;
 
         // 1. Lấy bản ghi sổ cái gần nhất của dòng họ để tính running_balance và chuỗi băm hash chaining
-        Optional<ImmutableLedger> latestLedgerOpt = immutableLedgerRepository.findLatestByClanId(clanId);
+        Optional<ImmutableLedger> latestLedgerOpt = immutableLedgerRepository
+                .findFirstByClanIdOrderByCreatedAtDescTransactionIdDesc(clanId);
 
         BigDecimal previousBalance = latestLedgerOpt
                 .map(ImmutableLedger::getRunningBalance)
@@ -64,34 +65,41 @@ public class ImmutableLedgerCommandServiceImpl implements ImmutableLedgerCommand
 
         String previousHash = latestLedgerOpt
                 .map(ImmutableLedger::getRecordHash)
-                .orElse(GENESIS_HASH);
+                .orElse(ImmutableLedgerHashCalculator.GENESIS_HASH);
 
         String transactionId = generateUniqueTransactionId();
-        Instant now = Instant.now();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Instant createdAt = latestLedgerOpt.map(ImmutableLedger::getCreatedAt)
+                .filter(lastCreatedAt -> !now.isAfter(lastCreatedAt))
+                .map(lastCreatedAt -> lastCreatedAt.plus(1, ChronoUnit.MICROS))
+                .orElse(now);
+        String entryDescription = description != null && !description.isBlank()
+                ? description.trim()
+                : "Kết chuyển thặng dư sau khi khóa sổ sự kiện " + eventId;
 
         // 2. Tính toán chuỗi băm SHA-256 bảo đảm tính bất biến (Audit Trail Chaining)
-        String hashPayload = previousHash + ":" + transactionId + ":" + clanId + ":" + eventId + ":"
-                + TYPE_SURPLUS_TRANSFER + ":" + surplusAmount + ":" + newRunningBalance + ":" + now.toEpochMilli();
-        String recordHash = computeSha256(hashPayload);
+        String recordHash = ledgerHashCalculator.computeRecordHash(
+                previousHash, transactionId, clanId, eventId, null, null, null,
+                transactionType, surplusAmount, newRunningBalance, entryDescription,
+                creatorAccountId, finalApprovedBy, createdAt);
 
         // 3. Khởi tạo và lưu bản ghi bất biến (Chỉ ghi / Insert-Only)
         ImmutableLedger ledgerEntry = ImmutableLedger.builder()
                 .transactionId(transactionId)
                 .clanId(clanId)
                 .eventId(eventId)
-                .transactionType(TYPE_SURPLUS_TRANSFER)
+                .transactionType(transactionType)
                 .amount(surplusAmount)
                 .runningBalance(newRunningBalance)
-                .description(description != null && !description.isBlank()
-                        ? description.trim()
-                        : "Kết chuyển thặng dư sau khi khóa sổ sự kiện " + eventId)
+                .description(entryDescription)
                 .createdByAccountId(creatorAccountId)
                 .approvedByAccountId(finalApprovedBy)
+                .previousHash(previousHash)
                 .recordHash(recordHash)
-                .createdAt(now)
+                .createdAt(createdAt)
                 .build();
 
-        ImmutableLedger saved = immutableLedgerRepository.save(ledgerEntry);
+        ImmutableLedger saved = immutableLedgerRepository.saveAndFlush(ledgerEntry);
         log.info("US-58: Đã kết chuyển tự động thặng dư {} đ từ sự kiện {} vào sổ cái bất biến (TX: {}, số dư Quỹ chung mới: {} đ)",
                 surplusAmount, eventId, saved.getTransactionId(), newRunningBalance);
 
@@ -106,15 +114,5 @@ public class ImmutableLedgerCommandServiceImpl implements ImmutableLedgerCommand
             }
         }
         throw new IllegalStateException("Không thể sinh mã giao dịch sổ cái duy nhất sau 5 lần thử");
-    }
-
-    private String computeSha256(String input) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("Thuật toán SHA-256 không khả dụng trong môi trường runtime", e);
-        }
     }
 }

@@ -1511,20 +1511,681 @@ paths:
         '201':
           description: Ghi nhận đóng góp thành công
 
-  /ledger/immutable:
+  /ledger:
     get:
-      summary: Tra cứu Sổ cái Quỹ chung bất biến (Audit Trail NFR-01)
+      summary: Tra cứu lịch sử Sổ cái Quỹ chung bất biến & luồng tiền kèm liên kết bù trừ hai chiều (US-62)
+      description: |
+        Tra cứu danh sách các bút toán trong `immutable_ledgers` thuộc dòng họ hiện tại (`X-Clan-Id` / JWT `clanId`).
+        Hỗ trợ lọc theo khoảng thời gian (`from`, `to` định dạng `yyyy-MM-dd` múi giờ Việt Nam `Asia/Ho_Chi_Minh` hoặc ISO-8601),
+        loại giao dịch (`transactionType`: `SurplusTransfer`, `AdjustmentTransaction`, `CommonFundDisbursement`, `OpeningBalanceCarryForward`),
+        sự kiện (`eventId`), từ khóa (`keyword`), chỉ lấy các giao dịch có liên quan bù trừ (`onlyWithAdjustments`),
+        sắp xếp theo thời gian (`sortDirection`: `DESC` hoặc `ASC`) và phân trang (`page`, `size`).
+
+        **Liên kết hai chiều (Bidirectional Linking):**
+        - Nếu bút toán là `AdjustmentTransaction`, trường `originalTransaction` luôn trả về thông tin tóm tắt của giao dịch gốc
+          (`original_transaction_id`) ngay cả khi giao dịch gốc nằm ngoài trang hoặc bộ lọc hiện tại.
+        - Nếu bút toán gốc từng bị điều chỉnh bởi 1 hoặc nhiều `AdjustmentTransaction`, mảng `adjustmentTransactions` trả về
+          đầy đủ danh sách các giao dịch bù trừ theo thứ tự thời gian kèm `netAdjustedAmount = amount + sum(adjustments)`.
       tags:
         - Finance & Vouchers
+      security:
+        - BearerAuth: []
       parameters:
+        - name: from
+          in: query
+          required: false
+          description: Thời điểm bắt đầu lọc (hỗ trợ `yyyy-MM-dd` theo giờ Việt Nam `+07:00` hoặc ISO-8601 `Instant`/`OffsetDateTime`)
+          schema:
+            type: string
+            example: "2026-01-01"
+        - name: to
+          in: query
+          required: false
+          description: Thời điểm kết thúc lọc (hỗ trợ `yyyy-MM-dd` tính đến 23:59:59.999999+07:00 hoặc ISO-8601)
+          schema:
+            type: string
+            example: "2026-12-31"
+        - name: transactionType
+          in: query
+          required: false
+          description: Lọc theo một hoặc nhiều loại giao dịch Sổ cái
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [SurplusTransfer, AdjustmentTransaction, CommonFundDisbursement, OpeningBalanceCarryForward]
+        - name: eventId
+          in: query
+          required: false
+          description: Lọc theo mã sự kiện liên quan
+          schema:
+            type: string
+            example: "EVT-GIO-TO-2026"
+        - name: keyword
+          in: query
+          required: false
+          description: Tìm kiếm theo mã giao dịch, mô tả, mã sự kiện, mã đề xuất bù trừ hoặc mã phiếu chi
+          schema:
+            type: string
+        - name: onlyWithAdjustments
+          in: query
+          required: false
+          description: "`true` = chỉ lấy giao dịch bù trừ hoặc giao dịch gốc đã có bù trừ; `false` = chỉ lấy giao dịch chưa từng bù trừ"
+          schema:
+            type: boolean
+        - name: sortDirection
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ASC, DESC]
+            default: DESC
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Trang lịch sử Sổ cái Quỹ chung kèm tổng hợp luồng tiền và liên kết bù trừ hai chiều
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerHistoryPageEnvelope'
+        '400':
+          description: Tham số thời gian, phân trang hoặc hướng sắp xếp không hợp lệ
+
+  /ledger/immutable:
+    get:
+      summary: Tra cứu Sổ cái Quỹ chung bất biến (Alias tương thích ngược của GET /ledger - US-62 / NFR-01)
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: transactionType
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [SurplusTransfer, AdjustmentTransaction, CommonFundDisbursement, OpeningBalanceCarryForward]
         - name: eventId
           in: query
           required: false
           schema:
             type: string
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: onlyWithAdjustments
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: sortDirection
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ASC, DESC]
+            default: DESC
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
       responses:
         '200':
-          description: Danh sách các bút toán sổ cái bất biến
+          description: Danh sách các bút toán sổ cái bất biến có phân trang và tổng hợp luồng tiền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerHistoryPageEnvelope'
+
+  /ledger/transactions/{transactionId}:
+    get:
+      summary: Xem chi tiết một bút toán Sổ cái Quỹ chung kèm liên kết giao dịch gốc / giao dịch bù trừ (US-62)
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "LDG0001A2B3C4D5E6"
+      responses:
+        '200':
+          description: Chi tiết giao dịch Sổ cái Quỹ chung kèm liên kết hai chiều
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerHistoryItemEnvelope'
+        '404':
+          description: Không tìm thấy giao dịch sổ cái trong dòng họ hiện tại
+
+  /ledger/evidence-upload:
+    post:
+      summary: Tải lên biên bản/chứng từ cho đề xuất bù trừ Sổ cái (US-15)
+      description: |
+        Nhận tệp PDF, JPG hoặc PNG tối đa 10 MB, kiểm tra an toàn định dạng và lưu vào kho lưu trữ riêng tư
+        theo `X-Clan-Id`, trả về đường dẫn proxy nội bộ để gắn vào `evidenceAttachmentUrl`.
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: originalTransactionId
+          in: query
+          required: false
+          description: Mã giao dịch gốc (bắt buộc nếu người dùng là Thủ quỹ sự kiện / Trưởng BTC)
+          schema:
+            type: string
+            example: "LDG00K9A2F8X7P4Q2"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Tải lên biên bản chứng từ thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEvidenceUploadEnvelope'
+        '400':
+          description: Tệp trống hoặc hỏng cấu trúc PDF/ảnh
+        '403':
+          description: Không có quyền tải lên biên bản cho giao dịch này
+        '413':
+          description: Tệp vượt dung lượng tối đa 10 MB
+        '415':
+          description: Định dạng không được hỗ trợ (chỉ chấp nhận PDF, JPG, PNG)
+
+  /ledger/evidence/{fileName}:
+    get:
+      summary: Tải hoặc xem trực tiếp tệp biên bản chứng từ đã lưu (US-15)
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fileName
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000.pdf"
+        - name: disposition
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [inline, attachment]
+            default: inline
+      responses:
+        '200':
+          description: Luồng dữ liệu nhị phân của tệp biên bản
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Tên tệp hoặc tham số disposition không hợp lệ
+        '404':
+          description: Không tìm thấy tệp biên bản trong dòng họ hiện tại
+
+  /ledger/propose-adjustment:
+    post:
+      summary: Đề xuất bù trừ sai sót giao dịch Sổ cái bất biến (US-15)
+      description: |
+        Tạo bản ghi đề xuất bù trừ (`LEDGER_ADJUSTMENT_REQUEST`) ở trạng thái `Pending` liên kết tới
+        `original_transaction_id` trong sổ cái bất biến (`IMMUTABLE_LEDGER`), kèm số tiền bù trừ (`+` hoặc `-`, khác `0`),
+        lý do giải trình và đường dẫn bằng chứng tùy chọn.
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposeLedgerAdjustmentRequest'
+      responses:
+        '201':
+          description: Tạo đề xuất điều chỉnh bù trừ sổ cái thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerAdjustmentRequestEnvelope'
+        '400':
+          description: Số tiền bằng 0, dữ liệu không hợp lệ hoặc giao dịch gốc đang có đề xuất Pending
+        '403':
+          description: Không có quyền (chỉ EventTreasurer, HeadOfOrganizer của sự kiện liên quan, ROLE_CLAN_HEAD hoặc ROLE_ADMIN)
+        '404':
+          description: Không tìm thấy giao dịch sổ cái gốc trong dòng họ hiện tại
+
+  /ledger/review-adjustment:
+    post:
+      summary: Trưởng tộc phê duyệt hoặc từ chối đề xuất bù trừ Sổ cái (US-59)
+      description: |
+        Nếu phê duyệt (`approved: true`), mở DB Transaction kèm khóa dòng đề xuất & khóa dòng họ,
+        tính `running_balance` mới, sinh mã băm SHA-256 nối chuỗi (`record_hash`) và INSERT bản ghi
+        Append-Only (`AdjustmentTransaction`) vào `immutable_ledgers`.
+        Nếu từ chối (`approved: false`), bắt buộc lưu `rejectionReason` và không ghi sổ cái.
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewLedgerAdjustmentRequest'
+      responses:
+        '200':
+          description: Xử lý phê duyệt hoặc từ chối đề xuất bù trừ sổ cái thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewLedgerAdjustmentEnvelope'
+        '400':
+          description: Đề xuất đã xử lý trước đó, thiếu lý do từ chối, hoặc số dư Quỹ chung mới sẽ bị âm
+        '403':
+          description: Không có quyền (chỉ dành cho ROLE_CLAN_HEAD hoặc ROLE_ADMIN)
+        '404':
+          description: Không tìm thấy đề xuất điều chỉnh sổ cái trong dòng họ hiện tại
+        '409':
+          description: Xung đột dữ liệu đồng thời (ví dụ đề xuất đã có bút toán ghi sổ)
+
+  /ledger/adjustments:
+    get:
+      summary: Tra cứu danh sách đề xuất điều chỉnh bù trừ sổ cái (US-15)
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: originalTransactionId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [Pending, Approved, Rejected]
+      responses:
+        '200':
+          description: Danh sách đề xuất điều chỉnh sổ cái
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerAdjustmentRequestListEnvelope'
+
+  /ledger/adjustments/{requestId}:
+    get:
+      summary: Xem chi tiết một đề xuất điều chỉnh bù trừ sổ cái (US-15)
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chi tiết đề xuất điều chỉnh sổ cái
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerAdjustmentRequestEnvelope'
+        '404':
+          description: Không tìm thấy đề xuất điều chỉnh sổ cái
+
+  /ledger/balance:
+    get:
+      summary: Xem số dư khả dụng hiện tại của Quỹ chung dòng họ (US-60)
+      description: |
+        > **Chính sách bất biến Sổ cái (NFR-01 / US-61):** Toàn bộ nhánh `/api/ledger/**` và `/api/v1/ledger/**`
+        > cấm tuyệt đối các HTTP method `PUT`, `PATCH`, `DELETE` cho mọi vai trò (kể cả `ROLE_ADMIN`, `ROLE_CLAN_HEAD`).
+        > Mọi yêu cầu cố tình sử dụng các method này sẽ bị chặn ngay tại Security Filter với mã HTTP `405 Method Not Allowed`,
+        > header `Allow: GET, POST, HEAD, OPTIONS` và mã lỗi `LEDGER_IMMUTABILITY_VIOLATION`.
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Số dư khả dụng Quỹ chung và tổng đề xuất chi đang chờ duyệt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonFundBalanceEnvelope'
+
+  /ledger/verify-integrity:
+    get:
+      summary: Kiểm toán toàn vẹn chuỗi mã băm SHA-256 của Sổ cái Quỹ chung (US-61 / NFR-01)
+      description: |
+        Duyệt toàn bộ lịch sử `immutable_ledgers` của dòng họ hiện tại theo thứ tự thời gian từ mốc `GENESIS`,
+        xác minh:
+        1. Liên kết `previousHash` khớp `recordHash` của bản ghi liền trước,
+        2. Mã băm SHA-256 (`recordHash`) khớp 100% nội dung giao dịch,
+        3. Tính liên tục của `runningBalance` giữa các mắt xích liền kề.
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Báo cáo trạng thái toàn vẹn chuỗi băm SHA-256 của Sổ cái Quỹ chung
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerIntegrityReportEnvelope'
+        '400':
+          description: Thiếu ngữ cảnh dòng họ (X-Clan-Id / clanId)
+
+  /ledger/annual-audit:
+    post:
+      summary: Kiểm toán định kỳ & chốt số dư đầu kỳ Sổ cái Quỹ chung
+      description: |
+        So sánh số tiền thực kiểm (`actualBalance`) với số dư lũy kế mới nhất (`running_balance`) trên `immutable_ledgers`:
+        - Yêu cầu quyền `ROLE_CLAN_HEAD` hoặc `ROLE_ADMIN`.
+        - Kiểm tra bắt buộc trước khi kiểm toán: chuỗi băm SHA-256 toàn vẹn 100%, không còn đề xuất bù trừ (US-15)
+          hoặc đề xuất chi Quỹ chung (US-60) ở trạng thái `Pending`, và năm kiểm toán (`auditYear`) chưa từng chốt khớp (`Matched`).
+        - **Nếu KHỚP (`actualBalance == systemBalance`):** Tự động ghi bút toán niêm phong `OpeningBalanceCarryForward`
+          (`amount = 0.00`, `runningBalance = systemBalance`, `originalTransactionId = null`) vào `immutable_ledgers` kèm chữ ký SHA-256
+          để chốt số dư đầu kỳ mới cho năm `auditYear + 1`, lưu biên bản trạng thái `Matched` và thông báo tới Trưởng tộc.
+        - **Nếu LỆCH (`actualBalance != systemBalance`):** Tự động sinh đề xuất bù trừ US-15 (`LedgerAdjustmentRequest` ở trạng thái `Pending`)
+          với số tiền chênh lệch có dấu `actualBalance - systemBalance`, lưu biên bản trạng thái `DiscrepancyDetected`. Sau khi Trưởng tộc duyệt
+          bù trừ qua `POST /ledger/review-adjustment`, có thể gọi lại kiểm toán để đối khớp và chốt `Matched`.
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnualLedgerAuditRequest'
+      responses:
+        '201':
+          description: Thực hiện kiểm toán định kỳ thành công (Matched hoặc DiscrepancyDetected kèm đề xuất US-15)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerAnnualAuditEnvelope'
+        '400':
+          description: Dữ liệu đầu vào không hợp lệ, còn đề xuất Pending (US-15/US-60) hoặc sổ cái rỗng chưa có bút toán gốc để tạo bù trừ
+        '403':
+          description: Không có quyền Trưởng tộc/Admin hoặc phát hiện vi phạm toàn vẹn chuỗi SHA-256 (`LEDGER_IMMUTABILITY_VIOLATION`)
+        '404':
+          description: Không tìm thấy `referenceTransactionId` trong dòng họ hiện tại
+        '409':
+          description: Kỳ kiểm toán năm `auditYear` đã được chốt khớp số dư đầu kỳ trước đó
+
+  /ledger/annual-audits:
+    get:
+      summary: Tra cứu danh sách biên bản kiểm toán định kỳ Sổ cái Quỹ chung
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: auditYear
+          in: query
+          required: false
+          description: Lọc theo năm kiểm toán (2000..2100)
+          schema:
+            type: integer
+            example: 2026
+        - name: status
+          in: query
+          required: false
+          description: Lọc theo trạng thái kiểm toán (`Matched` hoặc `DiscrepancyDetected`)
+          schema:
+            $ref: '#/components/schemas/LedgerAnnualAuditStatus'
+      responses:
+        '200':
+          description: Danh sách biên bản kiểm toán định kỳ Sổ cái Quỹ chung
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerAnnualAuditListEnvelope'
+        '400':
+          description: Tham số năm hoặc trạng thái kiểm toán không hợp lệ
+
+  /ledger/annual-audits/{auditId}:
+    get:
+      summary: Xem chi tiết một biên bản kiểm toán định kỳ Sổ cái Quỹ chung
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: auditId
+          in: path
+          required: true
+          description: Mã biên bản kiểm toán (`AUD...`)
+          schema:
+            type: string
+            example: "AUD0001A2B3C4D5E6"
+      responses:
+        '200':
+          description: Chi tiết biên bản kiểm toán định kỳ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerAnnualAuditEnvelope'
+        '404':
+          description: Không tìm thấy biên bản kiểm toán trong dòng họ hiện tại
+
+  /ledger/disbursements:
+    post:
+      summary: Đề xuất chi Quỹ chung cho các việc lớn (US-60)
+      description: |
+        Kiểm tra số dư khả dụng (`running_balance >= amount`), tạo bản ghi đề xuất ở trạng thái `Pending`.
+        Chỉ cho phép `ROLE_CLAN_HEAD`, `ROLE_ADMIN`, `ROLE_BRANCH_HEAD` hoặc thành viên đang giữ vai trò
+        `EventTreasurer` trong dòng họ.
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposeCommonFundDisbursementRequest'
+      responses:
+        '201':
+          description: Tạo đề xuất chi Quỹ chung thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonFundDisbursementEnvelope'
+        '400':
+          description: Số dư Quỹ chung không đủ hoặc dữ liệu đầu vào không hợp lệ
+        '403':
+          description: Không có quyền lập đề xuất chi Quỹ chung
+        '404':
+          description: Không tìm thấy thành viên thụ hưởng trong dòng họ hiện tại
+    get:
+      summary: Tra cứu danh sách đề xuất chi Quỹ chung theo dòng họ (US-60)
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [Pending, Approved, Rejected]
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CommonFundExpenseCategory'
+      responses:
+        '200':
+          description: Danh sách đề xuất chi Quỹ chung
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonFundDisbursementListEnvelope'
+
+  /ledger/disbursements/{requestId}:
+    get:
+      summary: Xem chi tiết một đề xuất chi Quỹ chung (US-60)
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chi tiết đề xuất chi Quỹ chung
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonFundDisbursementEnvelope'
+        '404':
+          description: Không tìm thấy đề xuất chi Quỹ chung
+
+  /ledger/disbursements/{requestId}/review:
+    post:
+      summary: Trưởng tộc phê duyệt (kèm mật khẩu xác nhận) hoặc từ chối chi Quỹ chung (US-60)
+      description: |
+        Nếu `approved: true`, bắt buộc gửi `confirmPassword` (mật khẩu tài khoản Trưởng tộc/Admin) để xác thực BCrypt,
+        mở DB Transaction kèm khóa dòng phiếu & khóa dòng họ, kiểm tra chặt `running_balance >= amount`,
+        ghi bút toán chi âm (`CommonFundDisbursement`) vào `immutable_ledgers`, giảm `running_balance` và nối chuỗi SHA-256.
+        Nếu `approved: false`, bắt buộc lưu `rejectionReason` và không ghi sổ cái.
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewCommonFundDisbursementRequest'
+      responses:
+        '200':
+          description: Xử lý phê duyệt hoặc từ chối đề xuất chi Quỹ chung thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewCommonFundDisbursementEnvelope'
+        '400':
+          description: Sai mật khẩu xác nhận, thiếu lý do từ chối, phiếu đã xử lý hoặc số dư Quỹ chung không đủ
+        '403':
+          description: Không có quyền (chỉ dành cho ROLE_CLAN_HEAD hoặc ROLE_ADMIN)
+        '404':
+          description: Không tìm thấy đề xuất chi Quỹ chung trong dòng họ hiện tại
+        '409':
+          description: Xung đột dữ liệu đồng thời (phiếu chi đã có bút toán ghi sổ)
+
+  /ledger/review-disbursement:
+    post:
+      summary: Route phẳng phê duyệt hoặc từ chối chi Quỹ chung (US-60)
+      tags:
+        - Finance & Vouchers
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewCommonFundDisbursementRequest'
+      responses:
+        '200':
+          description: Xử lý phê duyệt hoặc từ chối đề xuất chi Quỹ chung thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewCommonFundDisbursementEnvelope'
+        '400':
+          description: Sai mật khẩu xác nhận, thiếu requestId/lý do từ chối, hoặc số dư không đủ
+        '403':
+          description: Không có quyền (chỉ dành cho ROLE_CLAN_HEAD hoặc ROLE_ADMIN)
+        '404':
+          description: Không tìm thấy đề xuất chi Quỹ chung
+        '409':
+          description: Xung đột dữ liệu đồng thời
 
   /invitations/general:
     post:
@@ -4767,3 +5428,887 @@ components:
           example: "Quét và xử lý phiếu tạm ứng quá hạn thành công"
         data:
           $ref: '#/components/schemas/OverdueScanSummary'
+
+    ProposeLedgerAdjustmentRequest:
+      type: object
+      required:
+        - originalTransactionId
+        - proposedAdjustmentAmount
+        - adjustmentReason
+      properties:
+        originalTransactionId:
+          type: string
+          maxLength: 20
+          example: "LDG_2026_001"
+        proposedAdjustmentAmount:
+          type: number
+          example: -5000000.00
+        adjustmentReason:
+          type: string
+          maxLength: 2000
+          example: "Tính nhầm hóa đơn âm thanh, cần bù trừ giảm quỹ sự kiện"
+        evidenceAttachmentUrl:
+          type: string
+          maxLength: 500
+          nullable: true
+          example: "https://storage.familyfund.vn/evidence/adj-001.pdf"
+
+    LedgerAdjustmentRequestResponse:
+      type: object
+      properties:
+        requestId:
+          type: string
+          example: "LAR0001A2B3C4D5E6"
+        originalTransactionId:
+          type: string
+          example: "LDG_2026_001"
+        clanId:
+          type: string
+          example: "CLAN_DEFAULT"
+        eventId:
+          type: string
+          nullable: true
+          example: "EVT-GIO-TO-2026"
+        originalTransactionType:
+          type: string
+          enum: [SurplusTransfer, AdjustmentTransaction, CommonFundDisbursement, OpeningBalanceCarryForward]
+        originalTransactionAmount:
+          type: number
+          example: 50000000.00
+        proposedAdjustmentAmount:
+          type: number
+          example: -5000000.00
+        adjustmentReason:
+          type: string
+        evidenceAttachmentUrl:
+          type: string
+          nullable: true
+        proposedByAccountId:
+          type: string
+          example: "ACC_TRUONG_CHI"
+        approvalStatus:
+          type: string
+          enum: [Pending, Approved, Rejected]
+          example: "Pending"
+        reviewedByAccountId:
+          type: string
+          nullable: true
+        rejectionReason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    LedgerAdjustmentRequestEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/LedgerAdjustmentRequestResponse'
+
+    LedgerAdjustmentRequestListEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/LedgerAdjustmentRequestResponse'
+
+    ReviewLedgerAdjustmentRequest:
+      type: object
+      required:
+        - requestId
+        - approved
+      properties:
+        requestId:
+          type: string
+          maxLength: 20
+          example: "LAR0001A2B3C4D5E6"
+        approved:
+          type: boolean
+          example: true
+        rejectionReason:
+          type: string
+          maxLength: 2000
+          nullable: true
+          example: "Chứng từ đối soát chưa hợp lệ, vui lòng bổ sung hóa đơn gốc"
+        description:
+          type: string
+          maxLength: 2000
+          nullable: true
+          example: "Bù trừ giảm chi phí thuê rạp theo hóa đơn đối soát #12"
+
+    ImmutableLedgerEntryResponse:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          example: "LDG0001A2B3C4D5E6"
+        clanId:
+          type: string
+          example: "CLAN_DEFAULT"
+        eventId:
+          type: string
+          nullable: true
+          example: "EVT-GIO-TO-2026"
+        adjustmentRequestId:
+          type: string
+          nullable: true
+          example: "LAR0001A2B3C4D5E6"
+        disbursementRequestId:
+          type: string
+          nullable: true
+          example: "CFD0001A2B3C4D5E6"
+        originalTransactionId:
+          type: string
+          nullable: true
+          example: "LDG_2026_001"
+        transactionType:
+          type: string
+          enum: [SurplusTransfer, AdjustmentTransaction, CommonFundDisbursement, OpeningBalanceCarryForward]
+          example: "AdjustmentTransaction"
+          description: Loại giao dịch Sổ cái bất biến
+        amount:
+          type: number
+          example: -5000000.00
+        runningBalance:
+          type: number
+          example: 165000000.00
+        description:
+          type: string
+        createdByAccountId:
+          type: string
+          example: "ACC_TREASURER"
+        approvedByAccountId:
+          type: string
+          example: "ACC_CLAN_HEAD"
+        previousHash:
+          type: string
+          example: "GENESIS"
+          description: "Mã băm SHA-256 của giao dịch liền trước trong cùng dòng họ (hoặc GENESIS với bản ghi đầu tiên)"
+        recordHash:
+          type: string
+          minLength: 64
+          maxLength: 64
+          example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        createdAt:
+          type: string
+          format: date-time
+
+    ReviewLedgerAdjustmentResponse:
+      type: object
+      properties:
+        adjustmentRequest:
+          $ref: '#/components/schemas/LedgerAdjustmentRequestResponse'
+        ledgerEntry:
+          allOf:
+            - $ref: '#/components/schemas/ImmutableLedgerEntryResponse'
+          nullable: true
+
+    ReviewLedgerAdjustmentEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/ReviewLedgerAdjustmentResponse'
+
+    CommonFundExpenseCategory:
+      type: string
+      enum: [TempleMaintenance, ReliefSupport, Scholarship, Ceremony, Other]
+      example: "TempleMaintenance"
+
+    ProposeCommonFundDisbursementRequest:
+      type: object
+      required:
+        - title
+        - category
+        - amount
+        - purpose
+      properties:
+        title:
+          type: string
+          maxLength: 255
+          example: "Tu sửa mái ngói Từ đường năm 2026"
+        category:
+          $ref: '#/components/schemas/CommonFundExpenseCategory'
+        amount:
+          type: number
+          minimum: 0.01
+          example: 45000000.00
+        beneficiaryName:
+          type: string
+          maxLength: 255
+          nullable: true
+          example: "Đội thợ nề làng Đồng Kỵ"
+        beneficiaryMemberId:
+          type: string
+          maxLength: 20
+          nullable: true
+          example: "MEM_001"
+        purpose:
+          type: string
+          maxLength: 2000
+          example: "Thay thế ngói âm dương dột nát khu vực hậu cung theo nghị quyết họ"
+        attachmentUrl:
+          type: string
+          maxLength: 500
+          nullable: true
+          example: "https://storage.familyfund.vn/disbursements/quote-001.pdf"
+
+    ReviewCommonFundDisbursementRequest:
+      type: object
+      required:
+        - approved
+      properties:
+        requestId:
+          type: string
+          maxLength: 20
+          nullable: true
+          example: "CFD0001A2B3C4D5E6"
+        approved:
+          type: boolean
+          example: true
+        confirmPassword:
+          type: string
+          format: password
+          maxLength: 200
+          nullable: true
+          example: "ClanHead@123"
+        rejectionReason:
+          type: string
+          maxLength: 2000
+          nullable: true
+          example: "Cần bổ sung 2 báo giá đối chiếu từ nhà thầu khác"
+        description:
+          type: string
+          maxLength: 2000
+          nullable: true
+          example: "Duyệt giải ngân đợt 1 tu sửa mái ngói Từ đường"
+
+    CommonFundDisbursementResponse:
+      type: object
+      properties:
+        requestId:
+          type: string
+          example: "CFD0001A2B3C4D5E6"
+        clanId:
+          type: string
+          example: "CLAN_DEFAULT"
+        title:
+          type: string
+        category:
+          $ref: '#/components/schemas/CommonFundExpenseCategory'
+        amount:
+          type: number
+          example: 45000000.00
+        beneficiaryName:
+          type: string
+          nullable: true
+        beneficiaryMemberId:
+          type: string
+          nullable: true
+        purpose:
+          type: string
+        attachmentUrl:
+          type: string
+          nullable: true
+        proposedByAccountId:
+          type: string
+        approvalStatus:
+          type: string
+          enum: [Pending, Approved, Rejected]
+        reviewedByAccountId:
+          type: string
+          nullable: true
+        rejectionReason:
+          type: string
+          nullable: true
+        ledgerTransactionId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    ReviewCommonFundDisbursementResponse:
+      type: object
+      properties:
+        disbursementRequest:
+          $ref: '#/components/schemas/CommonFundDisbursementResponse'
+        ledgerEntry:
+          allOf:
+            - $ref: '#/components/schemas/ImmutableLedgerEntryResponse'
+          nullable: true
+
+    CommonFundBalanceResponse:
+      type: object
+      properties:
+        clanId:
+          type: string
+          example: "CLAN_DEFAULT"
+        availableBalance:
+          type: number
+          example: 100000000.00
+        pendingDisbursementAmount:
+          type: number
+          example: 45000000.00
+        latestTransactionId:
+          type: string
+          nullable: true
+          example: "LDG_2026_001"
+        latestTransactionAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    CommonFundDisbursementEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/CommonFundDisbursementResponse'
+
+    CommonFundDisbursementListEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommonFundDisbursementResponse'
+
+    ReviewCommonFundDisbursementEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/ReviewCommonFundDisbursementResponse'
+
+    CommonFundBalanceEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/CommonFundBalanceResponse'
+
+    LedgerIntegrityBrokenLink:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          nullable: true
+          example: "LDG0001A2B3C4D5E6"
+        chainIndex:
+          type: integer
+          example: 2
+        reason:
+          type: string
+          example: "Mã băm SHA-256 (recordHash) không khớp với dữ liệu giao dịch"
+        expectedPreviousHash:
+          type: string
+          nullable: true
+        actualPreviousHash:
+          type: string
+          nullable: true
+        expectedRecordHash:
+          type: string
+          nullable: true
+        actualRecordHash:
+          type: string
+          nullable: true
+
+    LedgerIntegrityReportResponse:
+      type: object
+      properties:
+        clanId:
+          type: string
+          example: "CLAN_DEFAULT"
+        valid:
+          type: boolean
+          example: true
+        totalEntries:
+          type: integer
+          example: 12
+        verifiedEntries:
+          type: integer
+          example: 12
+        genesisAnchor:
+          type: string
+          example: "GENESIS"
+        latestTransactionId:
+          type: string
+          nullable: true
+          example: "LDG0001A2B3C4D5E6"
+        latestRecordHash:
+          type: string
+          nullable: true
+          example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        brokenLinks:
+          type: array
+          items:
+            $ref: '#/components/schemas/LedgerIntegrityBrokenLink'
+        verifiedAt:
+          type: string
+          format: date-time
+
+    LedgerIntegrityReportEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/LedgerIntegrityReportResponse'
+
+    LinkedLedgerTransactionDto:
+      type: object
+      description: Thông tin tóm tắt giao dịch liên kết hai chiều (giao dịch gốc hoặc giao dịch điều chỉnh bù trừ - US-62)
+      properties:
+        transactionId:
+          type: string
+          example: "LDG0001A2B3C4D5E6"
+        transactionType:
+          type: string
+          enum: [SurplusTransfer, AdjustmentTransaction, CommonFundDisbursement, OpeningBalanceCarryForward]
+          example: "AdjustmentTransaction"
+          description: Loại giao dịch Sổ cái bất biến
+        amount:
+          type: number
+          example: -5000000.00
+        runningBalance:
+          type: number
+          example: 95000000.00
+        description:
+          type: string
+          example: "Bù trừ giảm chi phí thuê âm thanh theo hóa đơn đối soát"
+        adjustmentRequestId:
+          type: string
+          nullable: true
+          example: "LAR0001A2B3C4D5E6"
+        adjustmentReason:
+          type: string
+          nullable: true
+          example: "Nhập nhầm số tiền hóa đơn âm thanh"
+        evidenceAttachmentUrl:
+          type: string
+          nullable: true
+          example: "https://storage.familyfund.vn/evidence/adj-001.pdf"
+        createdByAccountId:
+          type: string
+          example: "ACC_TREASURER"
+        createdByName:
+          type: string
+          nullable: true
+          example: "Nguyễn Văn Thủ Quỹ"
+        approvedByAccountId:
+          type: string
+          example: "ACC_CLAN_HEAD"
+        approvedByName:
+          type: string
+          nullable: true
+          example: "Nguyễn Trọng Hoàng"
+        createdAt:
+          type: string
+          format: date-time
+
+    LedgerHistoryItemResponse:
+      type: object
+      description: Chi tiết bút toán Sổ cái Quỹ chung bất biến kèm liên kết hai chiều giữa giao dịch gốc và giao dịch bù trừ (US-62)
+      properties:
+        transactionId:
+          type: string
+          example: "LDG0001A2B3C4D5E6"
+        clanId:
+          type: string
+          example: "CLAN_DEFAULT"
+        eventId:
+          type: string
+          nullable: true
+          example: "EVT-GIO-TO-2026"
+        eventName:
+          type: string
+          nullable: true
+          example: "Đại Lễ Giỗ Tổ Xuân 2026"
+        adjustmentRequestId:
+          type: string
+          nullable: true
+          example: "LAR0001A2B3C4D5E6"
+        adjustmentReason:
+          type: string
+          nullable: true
+        evidenceAttachmentUrl:
+          type: string
+          nullable: true
+        disbursementRequestId:
+          type: string
+          nullable: true
+          example: "CFD0001A2B3C4D5E6"
+        disbursementTitle:
+          type: string
+          nullable: true
+          example: "Tu sửa mái ngói Từ đường"
+        disbursementCategory:
+          allOf:
+            - $ref: '#/components/schemas/CommonFundExpenseCategory'
+          nullable: true
+        originalTransactionId:
+          type: string
+          nullable: true
+          example: "LDG_2026_001"
+        transactionType:
+          type: string
+          enum: [SurplusTransfer, AdjustmentTransaction, CommonFundDisbursement, OpeningBalanceCarryForward]
+          example: "SurplusTransfer"
+        amount:
+          type: number
+          example: 100000000.00
+        runningBalance:
+          type: number
+          example: 100000000.00
+        description:
+          type: string
+        createdByAccountId:
+          type: string
+          example: "ACC_TREASURER"
+        createdByName:
+          type: string
+          nullable: true
+          example: "Nguyễn Văn Thủ Quỹ"
+        approvedByAccountId:
+          type: string
+          example: "ACC_CLAN_HEAD"
+        approvedByName:
+          type: string
+          nullable: true
+          example: "Nguyễn Trọng Hoàng"
+        previousHash:
+          type: string
+          example: "GENESIS"
+        recordHash:
+          type: string
+          minLength: 64
+          maxLength: 64
+          example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        createdAt:
+          type: string
+          format: date-time
+        isAdjustment:
+          type: boolean
+          example: false
+        hasAdjustments:
+          type: boolean
+          example: true
+        adjustmentCount:
+          type: integer
+          example: 1
+        netAdjustedAmount:
+          type: number
+          description: Số tiền hiệu lực sau khi cộng dồn tất cả các giao dịch bù trừ liên kết (amount + sum(adjustments))
+          example: 95000000.00
+        pendingAdjustmentRequestCount:
+          type: integer
+          example: 0
+        originalTransaction:
+          allOf:
+            - $ref: '#/components/schemas/LinkedLedgerTransactionDto'
+          nullable: true
+        adjustmentTransactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/LinkedLedgerTransactionDto'
+
+    LedgerFlowSummaryResponse:
+      type: object
+      description: Tổng hợp số dư Quỹ chung và luồng tiền thu/chi theo bộ lọc truy vấn (US-62)
+      properties:
+        currentFundBalance:
+          type: number
+          example: 77000000.00
+        latestTransactionId:
+          type: string
+          nullable: true
+          example: "LDG0004A2B3C4D5E6"
+        latestTransactionAt:
+          type: string
+          format: date-time
+          nullable: true
+        openingBalanceBeforePeriod:
+          type: number
+          example: 0.00
+        closingBalanceAtPeriodEnd:
+          type: number
+          example: 77000000.00
+        filteredTransactionCount:
+          type: integer
+          format: int64
+          example: 4
+        filteredTotalInflow:
+          type: number
+          example: 102000000.00
+        filteredTotalOutflow:
+          type: number
+          example: -25000000.00
+        filteredNetAmount:
+          type: number
+          example: 77000000.00
+
+    LedgerHistoryPageResponse:
+      type: object
+      description: Kết quả phân trang lịch sử Sổ cái Quỹ chung kèm tổng hợp luồng tiền (US-62)
+      properties:
+        clanId:
+          type: string
+          example: "CLAN_DEFAULT"
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LedgerHistoryItemResponse'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalElements:
+          type: integer
+          format: int64
+          example: 4
+        totalPages:
+          type: integer
+          example: 1
+        summary:
+          $ref: '#/components/schemas/LedgerFlowSummaryResponse'
+
+    LedgerHistoryPageEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "Tra cứu lịch sử Sổ cái Quỹ chung thành công"
+        data:
+          $ref: '#/components/schemas/LedgerHistoryPageResponse'
+
+    LedgerHistoryItemEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "Lấy chi tiết giao dịch Sổ cái Quỹ chung thành công"
+        data:
+          $ref: '#/components/schemas/LedgerHistoryItemResponse'
+
+    LedgerAnnualAuditStatus:
+      type: string
+      enum: [Matched, DiscrepancyDetected]
+      example: "Matched"
+
+    AnnualLedgerAuditRequest:
+      type: object
+      required:
+        - actualBalance
+      properties:
+        actualBalance:
+          type: number
+          minimum: 0.00
+          example: 95000000.00
+          description: Số tiền thực kiểm ngoài thực tế (VNĐ, >= 0)
+        auditYear:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+          nullable: true
+          example: 2026
+          description: Năm kiểm toán (mặc định năm hiện tại theo múi giờ Việt Nam nếu bỏ trống)
+        referenceTransactionId:
+          type: string
+          maxLength: 20
+          nullable: true
+          example: "LDG0001A2B3C4D5E6"
+          description: Mã giao dịch gốc tùy chọn để gắn đề xuất bù trừ US-15 nếu phát hiện lệch (mặc định dùng giao dịch mới nhất của dòng họ)
+        notes:
+          type: string
+          maxLength: 2000
+          nullable: true
+          example: "Kiểm quỹ cuối năm 2026 tại Từ đường có sự chứng kiến của Ban tài chính"
+        evidenceAttachmentUrl:
+          type: string
+          maxLength: 500
+          nullable: true
+          example: "https://storage.familyfund.vn/audits/bien-ban-2026.pdf"
+
+    LedgerAnnualAuditResponse:
+      type: object
+      properties:
+        auditId:
+          type: string
+          example: "AUD0001A2B3C4D5E6"
+        clanId:
+          type: string
+          example: "CLAN_DEFAULT"
+        auditYear:
+          type: integer
+          example: 2026
+        nextPeriodYear:
+          type: integer
+          example: 2027
+        auditDate:
+          type: string
+          format: date-time
+        systemBalance:
+          type: number
+          example: 100000000.00
+        actualBalance:
+          type: number
+          example: 95000000.00
+        discrepancyAmount:
+          type: number
+          example: -5000000.00
+        auditStatus:
+          $ref: '#/components/schemas/LedgerAnnualAuditStatus'
+        referenceTransactionId:
+          type: string
+          nullable: true
+          example: "LDG_2026_001"
+        adjustmentRequestId:
+          type: string
+          nullable: true
+          example: "LAR0001A2B3C4D5E6"
+        closingTransactionId:
+          type: string
+          nullable: true
+          example: "LDG0002A2B3C4D5E6"
+        openingBalanceNextPeriod:
+          type: number
+          nullable: true
+          example: 95000000.00
+        auditorAccountId:
+          type: string
+          example: "ACC_CLAN_HEAD"
+        auditorDisplayName:
+          type: string
+          nullable: true
+          example: "Nguyễn Trọng Hoàng"
+        notes:
+          type: string
+          nullable: true
+        evidenceAttachmentUrl:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        autoGeneratedAdjustmentRequest:
+          allOf:
+            - $ref: '#/components/schemas/LedgerAdjustmentRequestResponse'
+          nullable: true
+        closingLedgerEntry:
+          allOf:
+            - $ref: '#/components/schemas/ImmutableLedgerEntryResponse'
+          nullable: true
+
+    LedgerAnnualAuditEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "Kiểm toán năm 2026 khớp số dư và đã chốt số dư đầu kỳ mới thành công"
+        data:
+          $ref: '#/components/schemas/LedgerAnnualAuditResponse'
+
+    LedgerAnnualAuditListEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "Tra cứu lịch sử kiểm toán định kỳ Sổ cái Quỹ chung thành công"
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/LedgerAnnualAuditResponse'
+
+    LedgerEvidenceUploadResponse:
+      type: object
+      properties:
+        evidenceUrl:
+          type: string
+          example: "/api/v1/ledger/evidence/550e8400-e29b-41d4-a716-446655440000.pdf"
+        fileName:
+          type: string
+          example: "550e8400-e29b-41d4-a716-446655440000.pdf"
+        originalFilename:
+          type: string
+          example: "Bien_ban_doi_soat_2026.pdf"
+        mimeType:
+          type: string
+          example: "application/pdf"
+        sizeBytes:
+          type: integer
+          format: int64
+          example: 1468006
+        sha256Checksum:
+          type: string
+          example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+    LedgerEvidenceUploadEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "Tải lên biên bản chứng từ thành công"
+        data:
+          $ref: '#/components/schemas/LedgerEvidenceUploadResponse'

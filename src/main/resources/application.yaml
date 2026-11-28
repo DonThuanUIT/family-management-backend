@@ -20,6 +20,8 @@ spring:
     baseline-on-migrate: true
     baseline-version: 0
     validate-on-migrate: false
+    # US-54 migration V32 must also apply to databases already running V33–V36 from main.
+    out-of-order: true
     locations: classpath:db/migration
 
   jpa:
