@@ -10,6 +10,7 @@ import com.familyfund.event.internal.dto.response.EventLockPrecheckResponse;
 import com.familyfund.event.internal.dto.response.EventNotificationResponse;
 import com.familyfund.event.internal.dto.response.EventPersonnelResponse;
 import com.familyfund.event.internal.dto.response.EventResponse;
+import com.familyfund.event.internal.dto.response.EventTransparencyReportResponse;
 
 import java.util.List;
 
@@ -51,4 +52,13 @@ public interface EventService {
      * @return {@link EventLockPrecheckResponse} báo cáo chi tiết tồn đọng
      */
     EventLockPrecheckResponse getLockPrecheck(String eventId);
+
+    /**
+     * Trả về báo cáo minh bạch thu chi của sự kiện ở chế độ Read-only:
+     * tổng thu tiền mặt, tổng quy đổi hiện vật, chi tiết các khoản chi thực tế, và thặng dư/thâm hụt (US-14).
+     *
+     * @param eventId Mã sự kiện cần lập báo cáo minh bạch
+     * @return {@link EventTransparencyReportResponse} báo cáo minh bạch Read-only
+     */
+    EventTransparencyReportResponse getTransparencyReport(String eventId);
 }

@@ -13,6 +13,7 @@ import com.familyfund.event.internal.dto.response.EventDetailResponse;
 import com.familyfund.event.internal.dto.response.EventNotificationResponse;
 import com.familyfund.event.internal.dto.response.EventPersonnelResponse;
 import com.familyfund.event.internal.dto.response.EventResponse;
+import com.familyfund.event.internal.dto.response.EventTransparencyReportResponse;
 import com.familyfund.event.internal.service.EventService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -283,5 +284,65 @@ class EventControllerTest {
                 .andExpect(jsonPath("$.data[0].title").value("Thông báo mở đăng ký"));
 
         verify(eventService).getEventNotifications(EVENT_ID);
+    }
+
+    @Test
+    @DisplayName("GET /api/events/{id}/transparency-report - 200 OK returns read-only transparency report")
+    void getTransparencyReportSuccess() throws Exception {
+        EventTransparencyReportResponse.ActualExpenseItem item =
+                new EventTransparencyReportResponse.ActualExpenseItem(
+                        "STL_01", "ADV_01", "TSK_01", "Đặt cỗ",
+                        "MEM_01", "Nguyễn Văn A",
+                        new BigDecimal("10000000.00"),
+                        new BigDecimal("9500000.00"),
+                        new BigDecimal("-500000.00"),
+                        "Settled", "Hóa đơn đầy đủ", "https://storage.test/bill.png",
+                        Instant.parse("2026-04-21T10:00:00Z")
+                );
+
+        EventTransparencyReportResponse response = new EventTransparencyReportResponse(
+                EVENT_ID, "Giỗ Tổ 2026", "CLAN_1", EventStatus.Closed,
+                Instant.parse("2026-04-20T08:00:00Z"), "Từ đường họ Nguyễn",
+                new BigDecimal("20000000.00"), Instant.parse("2026-04-22T09:00:00Z"),
+                true, true,
+                new BigDecimal("15000000.00"), new BigDecimal("5000000.00"), new BigDecimal("10000000.00"), 5,
+                new BigDecimal("4000000.00"), 2,
+                new BigDecimal("19000000.00"),
+                new BigDecimal("9500000.00"), 1,
+                BigDecimal.ZERO, 0,
+                new BigDecimal("5500000.00"), "SURPLUS",
+                new BigDecimal("9500000.00"), "SURPLUS",
+                true, false,
+                List.of(item),
+                Instant.now()
+        );
+        when(eventService.getTransparencyReport(EVENT_ID)).thenReturn(response);
+
+        mockMvc.perform(get("/api/events/{id}/transparency-report", EVENT_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.eventId").value(EVENT_ID))
+                .andExpect(jsonPath("$.data.readOnly").value(true))
+                .andExpect(jsonPath("$.data.totalCashContribution").value(15000000.00))
+                .andExpect(jsonPath("$.data.totalInKindConvertedValue").value(4000000.00))
+                .andExpect(jsonPath("$.data.totalActualExpense").value(9500000.00))
+                .andExpect(jsonPath("$.data.surplusOrDeficit").value(5500000.00))
+                .andExpect(jsonPath("$.data.balanceStatus").value("SURPLUS"))
+                .andExpect(jsonPath("$.data.actualExpenses[0].settlementVoucherId").value("STL_01"));
+
+        mockMvc.perform(get("/api/v1/events/{id}/transparency-report", EVENT_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.readOnly").value(true));
+    }
+
+    @Test
+    @DisplayName("GET /api/events/{id}/transparency-report - 404 Not Found when event missing")
+    void getTransparencyReportNotFound() throws Exception {
+        when(eventService.getTransparencyReport("MISSING"))
+                .thenThrow(new ResourceNotFoundException("Không tìm thấy sự kiện"));
+
+        mockMvc.perform(get("/api/events/{id}/transparency-report", "MISSING"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false));
     }
 }

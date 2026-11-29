@@ -895,6 +895,46 @@ paths:
         '404':
           description: Không tìm thấy sự kiện
 
+  /events/{eventId}/transparency-report:
+    get:
+      summary: Báo cáo minh bạch thu chi sự kiện ở chế độ Read-only (US-14)
+      description: |
+        Trả về báo cáo tài chính minh bạch ở chế độ Read-only cho sự kiện:
+        - Tổng thu tiền mặt (`totalCashContribution`, tách riêng tiền mặt trực tiếp và chuyển khoản)
+        - Tổng giá trị quy đổi hiện vật (`totalInKindConvertedValue`, loại trừ hiện vật hoàn trả `Returned`)
+        - Chi tiết các khoản chi thực tế đã xác thực (`actualExpenses`: `Valid`, `Settled`)
+        - Thặng dư / thâm hụt tiền mặt (`surplusOrDeficit`) và tổng hợp (`totalSurplusOrDeficit`)
+        Hỗ trợ cả `/api/events/{eventId}/transparency-report` và `/api/v1/events/{eventId}/transparency-report`.
+      tags:
+        - Events & Registration
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: EVT_2026_01
+      responses:
+        '200':
+          description: Báo cáo minh bạch thu chi sự kiện (Read-only)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Lấy báo cáo minh bạch thu chi sự kiện thành công"
+                  data:
+                    $ref: '#/components/schemas/EventTransparencyReportResponse'
+        '403':
+          description: Không có quyền hoặc sự kiện thuộc dòng họ khác
+        '404':
+          description: Không tìm thấy sự kiện
+
   /events/{eventId}/registrations:
     post:
       summary: Đăng ký tham gia sự kiện (US-06)
@@ -6312,3 +6352,154 @@ components:
           example: "Tải lên biên bản chứng từ thành công"
         data:
           $ref: '#/components/schemas/LedgerEvidenceUploadResponse'
+
+    ActualExpenseTransparencyItem:
+      type: object
+      properties:
+        settlementVoucherId:
+          type: string
+          example: "STL_20260421_A1"
+        advanceVoucherId:
+          type: string
+          example: "ADV_20260410_B2"
+        taskId:
+          type: string
+          example: "TSK_001"
+        taskName:
+          type: string
+          example: "Đặt 25 mâm cỗ giỗ tổ"
+        recipientMemberId:
+          type: string
+          example: "MEM_001"
+        recipientMemberName:
+          type: string
+          example: "Nguyễn Văn A"
+        advanceAmount:
+          type: number
+          format: double
+          example: 15000000.00
+        actualExpenseAmount:
+          type: number
+          format: double
+          example: 16500000.00
+        differenceAmount:
+          type: number
+          format: double
+          example: 1500000.00
+        status:
+          type: string
+          example: "Settled"
+        expenseNotes:
+          type: string
+          nullable: true
+        invoiceAttachmentUrl:
+          type: string
+          nullable: true
+        settledAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    EventTransparencyReportResponse:
+      type: object
+      properties:
+        eventId:
+          type: string
+          example: "EVT_2026_01"
+        eventName:
+          type: string
+          example: "Giỗ Tổ Xuân 2026"
+        clanId:
+          type: string
+          example: "CLAN_DEFAULT"
+        eventStatus:
+          type: string
+          enum: [Draft, RegistrationOpen, RegistrationClosed, Ongoing, Ended, Closed]
+        eventDatetime:
+          type: string
+          format: date-time
+        location:
+          type: string
+        estimatedBudget:
+          type: number
+          format: double
+          example: 30000000.00
+        closedAt:
+          type: string
+          format: date-time
+          nullable: true
+        readOnly:
+          type: boolean
+          example: true
+        isEventClosed:
+          type: boolean
+          example: true
+        totalCashContribution:
+          type: number
+          format: double
+          example: 30000000.00
+        cashDirectAmount:
+          type: number
+          format: double
+          example: 12000000.00
+        bankTransferAmount:
+          type: number
+          format: double
+          example: 18000000.00
+        cashContributionCount:
+          type: integer
+          example: 10
+        totalInKindConvertedValue:
+          type: number
+          format: double
+          example: 8000000.00
+        inKindContributionCount:
+          type: integer
+          example: 3
+        totalRevenueValue:
+          type: number
+          format: double
+          example: 38000000.00
+        totalActualExpense:
+          type: number
+          format: double
+          example: 21000000.00
+        actualExpenseCount:
+          type: integer
+          example: 2
+        pendingExpenseAmount:
+          type: number
+          format: double
+          example: 0.00
+        pendingExpenseCount:
+          type: integer
+          example: 0
+        surplusOrDeficit:
+          type: number
+          format: double
+          example: 9000000.00
+        balanceStatus:
+          type: string
+          enum: [SURPLUS, DEFICIT, BALANCED]
+          example: "SURPLUS"
+        totalSurplusOrDeficit:
+          type: number
+          format: double
+          example: 17000000.00
+        totalBalanceStatus:
+          type: string
+          enum: [SURPLUS, DEFICIT, BALANCED]
+          example: "SURPLUS"
+        isSurplus:
+          type: boolean
+          example: true
+        isDeficit:
+          type: boolean
+          example: false
+        actualExpenses:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActualExpenseTransparencyItem'
+        generatedAt:
+          type: string
+          format: date-time

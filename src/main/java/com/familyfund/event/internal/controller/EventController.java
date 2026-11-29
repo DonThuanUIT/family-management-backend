@@ -12,6 +12,7 @@ import com.familyfund.event.internal.dto.response.EventLockPrecheckResponse;
 import com.familyfund.event.internal.dto.response.EventNotificationResponse;
 import com.familyfund.event.internal.dto.response.EventPersonnelResponse;
 import com.familyfund.event.internal.dto.response.EventResponse;
+import com.familyfund.event.internal.dto.response.EventTransparencyReportResponse;
 import com.familyfund.event.internal.service.EventService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -156,6 +157,25 @@ public class EventController {
         return ResponseEntity.ok(ApiResponse.success(
                 response,
                 "Tổng hợp và so sánh ngân sách sự kiện thành công"
+        ));
+    }
+
+    /**
+     * Trả về báo cáo minh bạch thu chi của sự kiện ở chế độ Read-only (US-14):
+     * tổng thu tiền mặt, tổng quy đổi hiện vật, chi tiết các khoản chi thực tế và thặng dư/thâm hụt.
+     */
+    @GetMapping({
+            "/{eventId}/transparency-report",
+            "/{eventId}/transparency"
+    })
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN')")
+    public ResponseEntity<ApiResponse<EventTransparencyReportResponse>> getTransparencyReport(
+            @PathVariable String eventId
+    ) {
+        EventTransparencyReportResponse response = eventService.getTransparencyReport(eventId);
+        return ResponseEntity.ok(ApiResponse.success(
+                response,
+                "Lấy báo cáo minh bạch thu chi sự kiện thành công"
         ));
     }
 }
