@@ -17,6 +17,13 @@ public record VietQrResponse(
         String eventId,
         String eventName,
         String memberId,
-        String memberName
+        String memberName,
+        String paymentId
 ) {
+    public VietQrResponse(String qrCodeUrl, String qrPayload, String bankBin, String bankName, String accountNumber,
+            String accountName, BigDecimal amount, String transferContent, String eventId, String eventName,
+            String memberId, String memberName) {
+        this(qrCodeUrl, qrPayload, bankBin, bankName, accountNumber, accountName, amount, transferContent,
+                eventId, eventName, memberId, memberName, null);
+    }
 }

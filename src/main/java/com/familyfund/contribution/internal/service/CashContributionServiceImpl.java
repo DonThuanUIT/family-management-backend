@@ -62,6 +62,24 @@ public class CashContributionServiceImpl implements CashContributionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ElectronicReceiptResponse recordCashContribution(RecordCashContributionRequest request) {
+        if (request.paymentMethod() != PaymentMethod.Cash) {
+            throw new BusinessRuleException("Chuyển khoản đóng góp phải đi qua lượt VietQR");
+        }
+        return recordContribution(request, null, null, null, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ElectronicReceiptResponse recordVerifiedTransfer(RecordCashContributionRequest request,
+            String transactionCode, String proofUrl, String confirmedBy, String receiverAccountId) {
+        ElectronicReceiptResponse receipt =
+                recordContribution(request, receiverAccountId, transactionCode, proofUrl, confirmedBy);
+        contributionRepository.flush();
+        return receipt;
+    }
+
+    private ElectronicReceiptResponse recordContribution(RecordCashContributionRequest request,
+            String verifiedReceiver, String transactionCode, String proofUrl, String confirmedBy) {
         log.info("Processing cash contribution for event {} by payer {}", request.eventId(), request.payerMemberId());
 
         String currentClanId = TenantContext.getClanId();
@@ -86,9 +104,10 @@ public class CashContributionServiceImpl implements CashContributionService {
             throw new BusinessRuleException("Payer member does not belong to the current clan");
         }
 
-        // 3. Resolve Receiver Account ID
-        String receiverAccountId = currentUserProvider.currentAccountId()
-                .orElseThrow(() -> new BusinessRuleException("Receiver account ID could not be identified"));
+        String receiverAccountId = transactionCode == null
+                ? currentUserProvider.currentAccountId()
+                        .orElseThrow(() -> new BusinessRuleException("Receiver account ID could not be identified"))
+                : verifiedReceiver;
 
         // 4. Generate unique IDs (#69: sinhPhieuThuDienTu & contributionId)
         String contributionId = generateUniqueContributionId();
@@ -177,6 +196,11 @@ public class CashContributionServiceImpl implements CashContributionService {
                 .amount(request.amount())
                 .paymentMethod(request.paymentMethod())
                 .receiptNumber(receiptNumber)
+                .bankTransactionCode(transactionCode)
+                .transferProofUrl(proofUrl)
+                .isReconciled(transactionCode != null)
+                .reconciledAt(transactionCode != null ? now : null)
+                .reconciledBy(confirmedBy)
                 .build();
         cashContributionRepository.save(cashContribution);
 
@@ -288,13 +312,13 @@ public class CashContributionServiceImpl implements CashContributionService {
     @Override
     @Transactional(readOnly = true)
     public List<ElectronicReceiptResponse> getCashContributionsByEvent(String eventId) {
+        EventSummaryDto eventSummary = eventQueryService.findEventSummary(eventId)
+                .filter(event -> TenantContext.getClanId().equals(event.clanId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found with ID: " + eventId));
         List<Contribution> contributions = contributionRepository.findByEventId(eventId);
         if (contributions == null || contributions.isEmpty()) {
             return Collections.emptyList();
         }
-
-        EventSummaryDto eventSummary = eventQueryService.findEventSummary(eventId)
-                .orElse(new EventSummaryDto(eventId, null, "Đại Lễ Giỗ Tổ", null, null));
 
         List<ElectronicReceiptResponse> responses = new ArrayList<>();
         for (Contribution contribution : contributions) {
@@ -420,6 +444,7 @@ public class CashContributionServiceImpl implements CashContributionService {
             throw new BusinessRuleException("Contribution is already reconciled");
         }
 
+        cashContributionRepository.lockBankTransactionCode(request.bankTransactionCode());
         Optional<CashContribution> existingWithCode = cashContributionRepository.findByBankTransactionCode(request.bankTransactionCode());
         if (existingWithCode.isPresent() && !existingWithCode.get().getContributionId().equals(contributionId)) {
             throw new BusinessRuleException("Bank transaction code '" + request.bankTransactionCode() + "' is already matched with contribution " + existingWithCode.get().getContributionId());

@@ -65,6 +65,7 @@ app:
     account-number: ${VIETQR_ACCOUNT_NUMBER:1023456789}
     account-name: ${VIETQR_ACCOUNT_NAME:QUY DONG HO GIA TOC}
     template: ${VIETQR_TEMPLATE:compact2}
+    webhook-secret: ${VIETQR_WEBHOOK_SECRET:}
   task:
       deadline-warning:
         # US-08: background worker scanning unfinished tasks whose deadline is 24h away or less

@@ -335,7 +335,7 @@ public class InKindContributionServiceImpl implements InKindContributionService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ProcessInKindLifecycleResponse processLifecycle(String contributionId, ProcessInKindLifecycleRequest request) {
-        InKindContribution inKind = inKindContributionRepository.findById(contributionId)
+        InKindContribution inKind = inKindContributionRepository.findForLifecycleUpdate(contributionId)
                 .orElseThrow(() -> new ResourceNotFoundException("In-kind contribution not found with ID: " + contributionId));
 
         Contribution contribution = contributionRepository.findById(contributionId)
@@ -357,6 +357,10 @@ public class InKindContributionServiceImpl implements InKindContributionService 
 
         if (request.targetStatus() == InKindProcessingStatus.Pending) {
             throw new BusinessRuleException("Cannot transition contribution status back to Pending");
+        }
+        if (inKind.getProcessingStatus() != InKindProcessingStatus.Pending
+                && inKind.getProcessingStatus() != request.targetStatus()) {
+            throw new BusinessRuleException("Hiện vật đã xử lý và không thể chuyển sang trạng thái khác");
         }
 
         ClanAssetResponse assetResponse = null;

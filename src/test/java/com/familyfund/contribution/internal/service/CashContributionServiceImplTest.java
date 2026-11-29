@@ -152,11 +152,10 @@ class CashContributionServiceImplTest {
         when(genealogyQueryService.findMemberSummary(payerId)).thenReturn(Optional.of(payerSummary));
         when(genealogyQueryService.findMemberSummary(member1)).thenReturn(Optional.of(con1Summary));
         when(genealogyQueryService.findMemberSummary(member2)).thenReturn(Optional.of(con2Summary));
-        when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(receiverId));
         when(contributionIdGenerator.generate()).thenReturn("CTB_002");
         when(receiptNumberGenerator.generate()).thenReturn("PT-20261029-X9Y8Z7");
 
-        ElectronicReceiptResponse response = service.recordCashContribution(request);
+        ElectronicReceiptResponse response = service.recordVerifiedTransfer(request, "BANK_TXN", null, "VietQR-Webhook", null);
 
         assertThat(response).isNotNull();
         assertThat(response.receiptNumber()).isEqualTo("PT-20261029-X9Y8Z7");
