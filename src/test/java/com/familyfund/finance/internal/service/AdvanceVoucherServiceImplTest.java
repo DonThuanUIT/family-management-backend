@@ -98,6 +98,39 @@ class AdvanceVoucherServiceImplTest {
     }
 
     @Test
+    void sendSettlementReminder_notifiesTheOverdueVoucherRecipient() {
+        String voucherId = "ADV_OVERDUE";
+        AdvanceVoucher voucher = AdvanceVoucher.builder()
+                .advanceVoucherId(voucherId)
+                .taskId(TASK_ID)
+                .clanId(CLAN_ID)
+                .recipientMemberId(RECIPIENT_MEMBER_ID)
+                .status(AdvanceVoucherStatus.QuaHan)
+                .build();
+        EventTaskSummaryDto task = new EventTaskSummaryDto(
+                TASK_ID, EVENT_ID, CLAN_ID, "Mua sắm cỗ bàn",
+                new BigDecimal("10000000.00"), deadline,
+                TaskStatus.InProgress, RECIPIENT_MEMBER_ID, null
+        );
+        AccountSummaryDto recipient = new AccountSummaryDto(
+                "ACC_RECIPIENT", RECIPIENT_MEMBER_ID, null, null, "Active", Set.of()
+        );
+        when(advanceVoucherRepository.findForSettlementUpdate(voucherId)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
+        when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
+        when(identityRoleCommandService.findAccountByMemberId(RECIPIENT_MEMBER_ID)).thenReturn(Optional.of(recipient));
+
+        service.sendSettlementReminder(voucherId, "  Vui lòng nộp chứng từ  ");
+
+        ArgumentCaptor<NotificationCommand> command = ArgumentCaptor.forClass(NotificationCommand.class);
+        verify(notificationService).notify(command.capture());
+        assertThat(command.getValue().recipientAccountId()).isEqualTo(recipient.accountId());
+        assertThat(command.getValue().referenceId()).isEqualTo(voucherId);
+        assertThat(command.getValue().content()).isEqualTo("Vui lòng nộp chứng từ");
+    }
+
+    @Test
     @DisplayName("Lập phiếu tạm ứng thành công khi người gọi là Trưởng ban tổ chức (HeadOfOrganizer)")
     void createAdvanceVoucher_success_whenOrganizer() {
         CreateAdvanceVoucherRequest request = new CreateAdvanceVoucherRequest(

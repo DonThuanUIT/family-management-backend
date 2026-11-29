@@ -6,6 +6,8 @@ import com.familyfund.finance.internal.dto.request.RejectSettlementRequest;
 import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
 import com.familyfund.finance.internal.dto.response.SettlementResponse;
 
+import java.io.InputStream;
+
 /**
  * Service contract for managing expense settlements and receipts (US-54, US-12, US-55, US-56).
  */
@@ -19,8 +21,8 @@ public interface SettlementService {
 
     /**
      * Reconciles expense receipts against an advance voucher, calculates difference
-     * (actual_expense - advance), auto-generates or updates EXPENSE_SETTLEMENT_VOUCHER with Valid status,
-     * marks the advance voucher as DaTatToan, and notifies the recipient member (US-12).
+     * (actual_expense - advance), and notifies the recipient member. A zero balance closes the
+     * advance voucher immediately. A nonzero balance awaits refund or reimbursement confirmation.
      */
     SettlementResponse reconcileSettlement(ReconcileSettlementRequest request);
 
@@ -41,6 +43,10 @@ public interface SettlementService {
      * Retrieves an expense settlement voucher by its settlement ID.
      */
     SettlementResponse getSettlementById(String settlementVoucherId);
+
+    ReceiptDownload downloadReceipt(String settlementVoucherId, String fileName);
+
+    record ReceiptDownload(InputStream stream, String mimeType) {}
 
     /**
      * Retrieves an expense settlement voucher associated with an advance voucher.

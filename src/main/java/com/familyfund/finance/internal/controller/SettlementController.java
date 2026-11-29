@@ -9,6 +9,8 @@ import com.familyfund.finance.internal.dto.response.SettlementResponse;
 import com.familyfund.finance.internal.service.SettlementService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -205,6 +207,18 @@ public class SettlementController {
     public ResponseEntity<ApiResponse<SettlementResponse>> getSettlementById(@PathVariable("id") String id) {
         SettlementResponse response = settlementService.getSettlementById(id);
         return ResponseEntity.ok(ApiResponse.success(response, "Tra cứu phiếu quyết toán thành công"));
+    }
+
+    @GetMapping("/{id}/receipts/{fileName}")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<InputStreamResource> downloadReceipt(
+            @PathVariable("id") String id, @PathVariable("fileName") String fileName) {
+        SettlementService.ReceiptDownload receipt = settlementService.downloadReceipt(id, fileName);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(receipt.mimeType()))
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(new InputStreamResource(receipt.stream()));
     }
 
     /**

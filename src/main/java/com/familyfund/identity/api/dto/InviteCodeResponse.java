@@ -26,6 +26,8 @@ public class InviteCodeResponse {
     private String targetBranchId;
     private String targetBranchName;
     private String targetMemberId;
+    private String targetMemberName;
+    private Integer generation;
     private Integer maxUses;
     private Integer usedCount;
     private Instant expiresAt;

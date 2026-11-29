@@ -147,6 +147,7 @@ class AuthServiceImplTest {
         RefreshTokenRequest request = new RefreshTokenRequest("valid.refresh.token");
 
         when(jwtTokenProvider.validateToken("valid.refresh.token")).thenReturn(true);
+        when(jwtTokenProvider.isRefreshToken("valid.refresh.token")).thenReturn(true);
         when(jwtTokenProvider.getAccountId("valid.refresh.token")).thenReturn("ACC_001");
 
         UserAccount account = UserAccount.builder()

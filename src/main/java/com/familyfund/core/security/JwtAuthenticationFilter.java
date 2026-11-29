@@ -33,6 +33,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     public static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtTokenProvider jwtTokenProvider;
+    private final SessionVersionVerifier sessionVersionVerifier;
 
     @Override
     protected void doFilterInternal(
@@ -43,7 +44,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             String jwt = resolveToken(request);
 
-            if (StringUtils.hasText(jwt) && jwtTokenProvider.validateToken(jwt)) {
+            if (StringUtils.hasText(jwt) && jwtTokenProvider.validateToken(jwt)
+                    && !jwtTokenProvider.isRefreshToken(jwt)
+                    && sessionVersionVerifier.matches(jwtTokenProvider.getAccountId(jwt),
+                            jwtTokenProvider.getSessionVersion(jwt))) {
                 String accountId = jwtTokenProvider.getAccountId(jwt);
                 String memberId = jwtTokenProvider.getMemberId(jwt);
                 Set<String> roles = jwtTokenProvider.getRoles(jwt);

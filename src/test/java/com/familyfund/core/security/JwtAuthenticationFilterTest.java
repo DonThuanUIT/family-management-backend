@@ -22,7 +22,9 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -34,6 +36,9 @@ class JwtAuthenticationFilterTest {
     private JwtTokenProvider jwtTokenProvider;
 
     @Mock
+    private SessionVersionVerifier sessionVersionVerifier;
+
+    @Mock
     private FilterChain filterChain;
 
     @InjectMocks
@@ -43,6 +48,7 @@ class JwtAuthenticationFilterTest {
     void setUp() {
         SecurityContextHolder.clearContext();
         TenantContext.clear();
+        lenient().when(sessionVersionVerifier.matches(anyString(), anyLong())).thenReturn(true);
     }
 
     @AfterEach
@@ -209,6 +215,22 @@ class JwtAuthenticationFilterTest {
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verify(jwtTokenProvider, never()).validateToken(anyString());
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    void doFilter_RevokedSession_DoesNotAuthenticate() throws ServletException, IOException {
+        String token = "revoked.jwt.token";
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(jwtTokenProvider.validateToken(token)).thenReturn(true);
+        when(jwtTokenProvider.getAccountId(token)).thenReturn("ACC_001");
+        when(sessionVersionVerifier.matches("ACC_001", 0L)).thenReturn(false);
+
+        jwtAuthenticationFilter.doFilter(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verify(filterChain).doFilter(request, response);
     }
 

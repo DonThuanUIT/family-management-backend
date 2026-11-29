@@ -148,12 +148,7 @@ public class TaskServiceImpl implements TaskService {
             throw new BusinessRuleException("Sự kiện đã kết thúc và khóa sổ, không thể phân công công việc");
         }
 
-        EventTask task = eventTaskRepository.findByTaskIdAndEvent_ClanId(taskId, clanId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy công việc với mã: " + taskId));
-
-        if (!task.getEventId().equals(eventId)) {
-            throw new BadRequestException("Công việc không thuộc sự kiện: " + eventId);
-        }
+        EventTask task = findTaskForUpdate(eventId, taskId, clanId);
 
         if (task.getStatus() == TaskStatus.Completed) {
             throw new BusinessRuleException("Công việc đã hoàn thành, không thể phân công lại");
@@ -207,6 +202,28 @@ public class TaskServiceImpl implements TaskService {
         log.info("Published TaskAssignedDomainEvent for task {}", taskId);
 
         return taskMapper.toResponse(updated, branchName, memberName);
+    }
+
+    @Override
+    @Transactional
+    public TaskResponse completeTask(String eventId, String taskId) {
+        String clanId = TenantContext.getClanId();
+        Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
+        if (event.getStatus() == EventStatus.Closed) {
+            throw new BusinessRuleException("Sự kiện đã khóa sổ, không thể hoàn thành công việc");
+        }
+
+        EventTask task = findTaskForUpdate(eventId, taskId, clanId);
+        if (!task.getStatus().canTransitionTo(TaskStatus.Completed)) {
+            throw new BusinessRuleException("Công việc phải được phân công trước khi đánh dấu hoàn thành");
+        }
+        if (task.getStatus() != TaskStatus.Completed) {
+            task.setStatus(TaskStatus.Completed);
+            task = eventTaskRepository.saveAndFlush(task);
+        }
+        return taskMapper.toResponse(task, resolveBranchName(clanId, task.getAssignedBranchId()),
+                resolveMemberName(task.getAssignedMemberId()));
     }
 
     @Override
@@ -284,6 +301,15 @@ public class TaskServiceImpl implements TaskService {
         String branchName = resolveBranchName(clanId, task.getAssignedBranchId());
 
         return taskMapper.toResponse(task, branchName, memberName);
+    }
+
+    private EventTask findTaskForUpdate(String eventId, String taskId, String clanId) {
+        EventTask task = eventTaskRepository.findForUpdate(taskId, clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy công việc với mã: " + taskId));
+        if (!task.getEventId().equals(eventId)) {
+            throw new BadRequestException("Công việc không thuộc sự kiện: " + eventId);
+        }
+        return task;
     }
 
     private String normalizeIdentifier(String id) {

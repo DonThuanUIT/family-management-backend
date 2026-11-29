@@ -62,6 +62,19 @@ class TaskControllerTest {
     }
 
     @Test
+    void completeTask_ExposesCompletedStatus() throws Exception {
+        var completed = new TaskResponse(
+                TASK_ID, EVENT_ID, "Chuẩn bị mâm cỗ", null, BigDecimal.ZERO,
+                FUTURE_DEADLINE, TaskStatus.Completed, null, null, null, null, "ACC_ADMIN");
+        when(taskService.completeTask(EVENT_ID, TASK_ID)).thenReturn(completed);
+
+        mockMvc.perform(post("/api/v1/events/{eventId}/tasks/{taskId}/complete", EVENT_ID, TASK_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("Completed"));
+        verify(taskService).completeTask(EVENT_ID, TASK_ID);
+    }
+
+    @Test
     @DisplayName("POST /api/v1/events/{eventId}/tasks - 201 Created on valid payload")
     void createTask_Success() throws Exception {
         TaskResponse response = new TaskResponse(

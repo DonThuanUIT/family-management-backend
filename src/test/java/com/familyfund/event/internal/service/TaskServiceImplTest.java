@@ -283,7 +283,7 @@ class TaskServiceImplTest {
             AssignTaskRequest request = new AssignTaskRequest(BRANCH_ID, MEMBER_ID);
 
             when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
-            when(eventTaskRepository.findByTaskIdAndEvent_ClanId(TASK_ID, CLAN_ID)).thenReturn(Optional.of(unassignedTask));
+            when(eventTaskRepository.findForUpdate(TASK_ID, CLAN_ID)).thenReturn(Optional.of(unassignedTask));
             when(genealogyQueryService.findMemberSummary(MEMBER_ID)).thenReturn(
                     Optional.of(new MemberSummaryDto(MEMBER_ID, "Nguyễn Văn An", CLAN_ID, BRANCH_ID))
             );
@@ -318,7 +318,7 @@ class TaskServiceImplTest {
             unassignedTask.setEventId("EVT_OTHER");
             AssignTaskRequest request = new AssignTaskRequest(BRANCH_ID, MEMBER_ID);
             when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
-            when(eventTaskRepository.findByTaskIdAndEvent_ClanId(TASK_ID, CLAN_ID)).thenReturn(Optional.of(unassignedTask));
+            when(eventTaskRepository.findForUpdate(TASK_ID, CLAN_ID)).thenReturn(Optional.of(unassignedTask));
 
             assertThrows(BadRequestException.class, () -> taskService.assignTask(EVENT_ID, TASK_ID, request));
         }
@@ -329,7 +329,7 @@ class TaskServiceImplTest {
             unassignedTask.setStatus(TaskStatus.Completed);
             AssignTaskRequest request = new AssignTaskRequest(BRANCH_ID, MEMBER_ID);
             when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
-            when(eventTaskRepository.findByTaskIdAndEvent_ClanId(TASK_ID, CLAN_ID)).thenReturn(Optional.of(unassignedTask));
+            when(eventTaskRepository.findForUpdate(TASK_ID, CLAN_ID)).thenReturn(Optional.of(unassignedTask));
 
             assertThrows(BusinessRuleException.class, () -> taskService.assignTask(EVENT_ID, TASK_ID, request));
         }
@@ -339,10 +339,42 @@ class TaskServiceImplTest {
         void testAssignTask_NoAssignee_ThrowsException() {
             AssignTaskRequest request = new AssignTaskRequest(null, null);
             when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
-            when(eventTaskRepository.findByTaskIdAndEvent_ClanId(TASK_ID, CLAN_ID)).thenReturn(Optional.of(unassignedTask));
+            when(eventTaskRepository.findForUpdate(TASK_ID, CLAN_ID)).thenReturn(Optional.of(unassignedTask));
 
             assertThrows(BadRequestException.class, () -> taskService.assignTask(EVENT_ID, TASK_ID, request));
         }
+    }
+
+    @Test
+    void completeTask_AcceptsOverdueTaskAndCanBeRetried() {
+        EventTask task = EventTask.builder()
+                .taskId(TASK_ID)
+                .eventId(EVENT_ID)
+                .status(TaskStatus.Overdue)
+                .assignedMemberId(MEMBER_ID)
+                .build();
+        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
+        when(eventTaskRepository.findForUpdate(TASK_ID, CLAN_ID)).thenReturn(Optional.of(task));
+
+        TaskResponse result = taskService.completeTask(EVENT_ID, TASK_ID);
+        assertEquals(TaskStatus.Completed, result.status());
+        assertEquals(MEMBER_ID, result.assignedMemberId());
+        assertEquals(TaskStatus.Completed, taskService.completeTask(EVENT_ID, TASK_ID).status());
+        verify(eventTaskRepository).saveAndFlush(task);
+    }
+
+    @Test
+    void completeTask_RejectsUnassignedOrClosedTasks() {
+        EventTask task = EventTask.builder().taskId(TASK_ID).eventId(EVENT_ID).build();
+        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
+        when(eventTaskRepository.findForUpdate(TASK_ID, CLAN_ID)).thenReturn(Optional.of(task));
+
+        assertThrows(BusinessRuleException.class, () -> taskService.completeTask(EVENT_ID, TASK_ID));
+
+        activeEvent.setStatus(EventStatus.Closed);
+        task.setStatus(TaskStatus.InProgress);
+        assertThrows(BusinessRuleException.class, () -> taskService.completeTask(EVENT_ID, TASK_ID));
+        verify(eventTaskRepository, never()).saveAndFlush(any(EventTask.class));
     }
 
     @Nested

@@ -224,6 +224,9 @@ public class EventServiceImpl implements EventService {
         EventStatus targetStatus = request.status();
 
         if (!currentStatus.canTransitionTo(targetStatus)) {
+            if (targetStatus == EventStatus.Closed && currentStatus != EventStatus.Closed) {
+                throw new BusinessRuleException(lockLifecycleBlocker());
+            }
             throw new BusinessRuleException(String.format(
                     "Không thể chuyển đổi trạng thái sự kiện từ '%s' sang '%s'", currentStatus, targetStatus));
         }
@@ -678,9 +681,10 @@ public class EventServiceImpl implements EventService {
         int unsettledAdvanceCount = unsettledAdvanceItems.size();
         int uncompletedTaskCount = uncompletedTaskItems.size();
 
-        boolean canClose = (needsExplanationCount == 0 && unsettledAdvanceCount == 0 && uncompletedTaskCount == 0);
-
         List<String> blockers = new ArrayList<>();
+        if (!event.getStatus().canTransitionTo(EventStatus.Closed)) {
+            blockers.add(lockLifecycleBlocker());
+        }
         if (needsExplanationCount > 0) {
             blockers.add(String.format("Còn %d khoản chi cần giải trình (NeedsExplanation)", needsExplanationCount));
         }
@@ -691,6 +695,7 @@ public class EventServiceImpl implements EventService {
             blockers.add(String.format("Còn %d công việc chưa hoàn thành", uncompletedTaskCount));
         }
 
+        boolean canClose = blockers.isEmpty();
         String summaryMessage = canClose
                 ? "Tất cả điều kiện đã thỏa mãn, sự kiện đủ điều kiện khóa sổ."
                 : "Không thể khóa sổ sự kiện do còn tồn đọng: " + String.join("; ", blockers);
@@ -709,6 +714,11 @@ public class EventServiceImpl implements EventService {
                 uncompletedTaskItems,
                 Instant.now()
         );
+    }
+
+    private static String lockLifecycleBlocker() {
+        return "Sự kiện phải ở trạng thái Đã bế mạc trước khi khóa sổ."
+                + " Vào danh sách sự kiện và chọn Chuyển Bước để cập nhật trạng thái.";
     }
 
     private BigDecimal calculateUtilizationPercent(BigDecimal amount, BigDecimal estimatedBudget) {

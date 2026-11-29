@@ -208,6 +208,25 @@ public class InvitationServiceImpl implements InvitationService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<InviteCodeResponse> getManagedInvites() {
+        String clanId = TenantContext.getClanId();
+        return invitationCodeRepository.findAllByClanIdOrderByCreatedAtDesc(clanId)
+                .stream().map(invite -> {
+                    InviteCodeResponse response = toResponse(invite);
+                    if (invite.getTargetMemberId() != null) {
+                        genealogyQueryService.findMemberProfileDetails(invite.getTargetMemberId())
+                                .filter(member -> clanId.equals(member.clanId()))
+                                .ifPresent(member -> {
+                                    response.setTargetMemberName(member.fullName());
+                                    response.setGeneration(member.generation());
+                                });
+                    }
+                    return response;
+                }).toList();
+    }
+
+    @Override
     public InviteCodeResponse getInviteByCode(String inviteCode) {
         InvitationCode invitation = InviteCodeGuard.requireUsableForOnboarding(invitationCodeRepository, inviteCode);
         return toResponse(invitation);

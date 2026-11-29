@@ -24,6 +24,8 @@ public interface TaskService {
      */
     TaskResponse assignTask(String eventId, String taskId, AssignTaskRequest request);
 
+    TaskResponse completeTask(String eventId, String taskId);
+
     /**
      * Retrieves all tasks of an event with optional filters.
      */

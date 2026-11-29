@@ -92,8 +92,7 @@ public class EventController {
      * API đóng và khóa sổ sự kiện (US-21, US-55).
      * Bị chặn nếu còn khoản chi NeedsExplanation chưa giải trình hợp lệ.
      */
-    @PutMapping("/{eventId}/close")
-    @PostMapping("/{eventId}/close")
+    @RequestMapping(path = "/{eventId}/close", method = {RequestMethod.PUT, RequestMethod.POST})
     @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer')")
     public ResponseEntity<ApiResponse<EventResponse>> closeEvent(@PathVariable String eventId) {
         UpdateEventStatusRequest request = new UpdateEventStatusRequest(EventStatus.Closed);

@@ -4,6 +4,8 @@ import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
+import com.familyfund.core.storage.FileStorage;
+import com.familyfund.core.storage.MediaException;
 import com.familyfund.core.storage.StorageRegistry;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.EventQueryService;
@@ -13,6 +15,8 @@ import com.familyfund.event.api.dto.EventTaskSummaryDto;
 import com.familyfund.event.api.dto.TaskStatus;
 import com.familyfund.finance.api.dto.AdvanceVoucherStatus;
 import com.familyfund.finance.api.dto.ExpenseSettlementStatus;
+import com.familyfund.finance.internal.dto.request.ConfirmSettlementBalanceRequest;
+import com.familyfund.finance.internal.dto.request.ReconcileSettlementRequest;
 import com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest;
 import com.familyfund.finance.internal.dto.response.SettlementResponse;
 import com.familyfund.finance.internal.entity.AdvanceVoucher;
@@ -32,6 +36,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -41,6 +47,7 @@ import org.mockito.quality.Strictness;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.AccessDeniedException;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -84,6 +91,9 @@ class SettlementServiceImplTest {
 
     @Mock
     private StorageRegistry storageRegistry;
+
+    @Mock
+    private FileStorage storage;
 
     @InjectMocks
     private SettlementServiceImpl service;
@@ -139,13 +149,87 @@ class SettlementServiceImplTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"8000000", "10000000", "12000000"})
+    void reconcileSettlement_ClosesOnlyAnExactMatch(String actualExpense) {
+        AdvanceVoucher voucher = createDisbursedVoucher();
+        voucher.setStatus(AdvanceVoucherStatus.ChoDoiSoat);
+        var settlement = ExpenseSettlementVoucher.builder()
+                .settlementVoucherId(SETTLEMENT_ID)
+                .advanceVoucherId(VOUCHER_ID)
+                .status(ExpenseSettlementStatus.ChoDoiSoat)
+                .build();
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(createTaskSummary()));
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(expenseSettlementVoucherRepository.findByAdvanceVoucherId(VOUCHER_ID)).thenReturn(Optional.of(settlement));
+        when(expenseSettlementVoucherRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(advanceVoucherRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BigDecimal actual = new BigDecimal(actualExpense);
+        var approved = service.reconcileSettlement(new ReconcileSettlementRequest(VOUCHER_ID, actual, null));
+        assertThat(approved.differenceAmount()).isEqualByComparingTo(actual.subtract(voucher.getAdvanceAmount()));
+        if (actual.compareTo(voucher.getAdvanceAmount()) == 0) {
+            assertThat(approved.settlementStatus()).isEqualTo(ExpenseSettlementStatus.Settled);
+            assertThat(approved.advanceVoucherStatus()).isEqualTo(AdvanceVoucherStatus.DaTatToan);
+            assertThat(approved.settledAt()).isNotNull();
+        } else {
+            assertThat(approved.settlementStatus()).isEqualTo(ExpenseSettlementStatus.Valid);
+            assertThat(approved.advanceVoucherStatus()).isEqualTo(AdvanceVoucherStatus.ChoDoiSoat);
+            assertThat(approved.settledAt()).isNull();
+            var completed = service.confirmSettlementBalance(
+                    new ConfirmSettlementBalanceRequest(VOUCHER_ID, null, null, null));
+            assertThat(completed.settlementStatus()).isEqualTo(ExpenseSettlementStatus.Settled);
+            assertThat(completed.advanceVoucherStatus()).isEqualTo(AdvanceVoucherStatus.DaTatToan);
+            assertThat(completed.settledAt()).isNotNull();
+        }
+    }
+
+    @Test
+    void needsExplanation_RequiresNewReceiptBeforeReturningToReview() {
+        AdvanceVoucher voucher = createDisbursedVoucher();
+        voucher.setStatus(AdvanceVoucherStatus.ChoDoiSoat);
+        String oldReceipt = "https://example.com/old.jpg";
+        String newReceipt = "https://example.com/new.jpg";
+        var rejected = ExpenseSettlementVoucher.builder()
+                .settlementVoucherId(SETTLEMENT_ID)
+                .advanceVoucherId(VOUCHER_ID)
+                .status(ExpenseSettlementStatus.NeedsExplanation)
+                .invoiceAttachmentUrl(oldReceipt)
+                .rejectionReason("Ảnh mờ")
+                .build();
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(createTaskSummary()));
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(expenseSettlementVoucherRepository.findByAdvanceVoucherId(VOUCHER_ID)).thenReturn(Optional.of(rejected));
+
+        assertThatThrownBy(() -> service.reconcileSettlement(
+                new ReconcileSettlementRequest(VOUCHER_ID, voucher.getAdvanceAmount(), null)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("gửi lại chứng từ");
+        assertThatThrownBy(() -> service.submitReceipts(
+                new SubmitReceiptsRequest(VOUCHER_ID, voucher.getAdvanceAmount(), null, oldReceipt, List.of())))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("chứng từ mới");
+        verify(expenseSettlementVoucherRepository, never()).save(any());
+
+        when(expenseSettlementVoucherRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(advanceVoucherRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var submitted = service.submitReceipts(
+                new SubmitReceiptsRequest(VOUCHER_ID, voucher.getAdvanceAmount(), null,
+                        oldReceipt + ";" + newReceipt, List.of()));
+        assertThat(submitted.settlementStatus()).isEqualTo(ExpenseSettlementStatus.ChoDoiSoat);
+        assertThat(submitted.invoiceAttachmentUrl()).isEqualTo(newReceipt);
+        assertThat(submitted.rejectionReason()).isNull();
+    }
+
     @Test
     @DisplayName("US-54: Nộp chứng từ thành công bởi người nhận - Tính đúng differenceAmount (Chi thêm) và chuyển sang ChoDoiSoat")
     void submitReceipts_Success_ExpenseExceedsAdvance() {
         AdvanceVoucher voucher = createDisbursedVoucher();
         EventTaskSummaryDto task = createTaskSummary();
 
-        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
@@ -170,9 +254,11 @@ class SettlementServiceImplTest {
         when(eventQueryService.findEventSummary(EVENT_ID))
                 .thenReturn(Optional.of(new EventSummaryDto(EVENT_ID, CLAN_ID, "Lễ Giỗ Tổ", com.familyfund.event.api.dto.EventStatus.Ongoing, Instant.now())));
 
+        byte[] receiptBytes = {1, 2, 3};
         MockMultipartFile receiptFile = new MockMultipartFile(
-                "files", "receipt_invoice.jpg", "image/jpeg", "image-content".getBytes()
-        );
+                "files", "receipt_invoice.jpg", "image/jpeg", receiptBytes);
+        when(storageRegistry.isConfigured()).thenReturn(true);
+        when(storageRegistry.current()).thenReturn(storage);
 
         SubmitReceiptsRequest request = new SubmitReceiptsRequest(
                 VOUCHER_ID,
@@ -193,6 +279,8 @@ class SettlementServiceImplTest {
         assertThat(response.advanceVoucherStatus()).isEqualTo(AdvanceVoucherStatus.ChoDoiSoat);
         assertThat(response.settlementStatus()).isEqualTo(ExpenseSettlementStatus.ChoDoiSoat);
         assertThat(response.invoiceAttachmentUrl()).contains("CHUNG_TU_CHI");
+        verify(storage).put(eq("CHUNG_TU_CHI"), startsWith(CLAN_ID + "/" + VOUCHER_ID + "/"),
+                eq(receiptBytes), eq("image/jpeg"));
 
         // Verify voucher status transitioned to ChoDoiSoat
         assertThat(voucher.getStatus()).isEqualTo(AdvanceVoucherStatus.ChoDoiSoat);
@@ -208,12 +296,47 @@ class SettlementServiceImplTest {
     }
 
     @Test
+    void submitReceipts_DoesNotSaveWhenStorageIsUnavailable() {
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(createDisbursedVoucher()));
+        when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(createTaskSummary()));
+        when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(RECIPIENT_MEMBER_ID));
+        var file = new MockMultipartFile("files", "receipt.png", "image/png", new byte[]{1});
+        var request = new SubmitReceiptsRequest(VOUCHER_ID, BigDecimal.ONE, null, null, List.of(file));
+
+        assertThatThrownBy(() -> service.submitReceipts(request)).isInstanceOf(MediaException.class);
+        verify(expenseSettlementVoucherRepository, never()).save(any());
+    }
+
+    @Test
+    void downloadReceipt_OpensOnlyTheStoredObjectForTheCurrentClanAndVoucher() throws Exception {
+        String fileName = "12345678-0012-4abc-8000-0123456789ab.png";
+        String objectKey = CLAN_ID + "/" + VOUCHER_ID + "/" + fileName;
+        var settlement = ExpenseSettlementVoucher.builder()
+                .clanId(CLAN_ID).advanceVoucherId(VOUCHER_ID)
+                .invoiceAttachmentUrl("https://example.com/receipt.jpg, CHUNG_TU_CHI/" + objectKey)
+                .build();
+        when(expenseSettlementVoucherRepository.findBySettlementVoucherIdAndClanId(SETTLEMENT_ID, CLAN_ID))
+                .thenReturn(Optional.of(settlement));
+        when(storageRegistry.isConfigured()).thenReturn(true);
+        when(storageRegistry.current()).thenReturn(storage);
+        when(storage.open("CHUNG_TU_CHI", objectKey)).thenReturn(new ByteArrayInputStream(new byte[]{1, 2}));
+
+        var receipt = service.downloadReceipt(SETTLEMENT_ID, fileName);
+        assertThat(receipt.mimeType()).isEqualTo("image/png");
+        assertThat(receipt.stream().readAllBytes()).containsExactly(1, 2);
+
+        settlement.setInvoiceAttachmentUrl("CHUNG_TU_CHI/OTHER_CLAN/" + VOUCHER_ID + "/" + fileName);
+        assertThatThrownBy(() -> service.downloadReceipt(SETTLEMENT_ID, fileName)).isInstanceOf(MediaException.class);
+        verify(storage).open("CHUNG_TU_CHI", objectKey);
+    }
+
+    @Test
     @DisplayName("US-54: Nộp chứng từ thành công khi thực chi ít hơn tạm ứng - differenceAmount âm (Hoàn trả)")
     void submitReceipts_Success_ExpenseLessThanAdvance() {
         AdvanceVoucher voucher = createDisbursedVoucher();
         EventTaskSummaryDto task = createTaskSummary();
 
-        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
@@ -251,7 +374,7 @@ class SettlementServiceImplTest {
         voucher.setStatus(AdvanceVoucherStatus.QuaHan); // Trạng thái Quá hạn
         EventTaskSummaryDto task = createTaskSummary();
 
-        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
@@ -296,7 +419,7 @@ class SettlementServiceImplTest {
                 .status(ExpenseSettlementStatus.ChoDoiSoat)
                 .build();
 
-        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
@@ -329,7 +452,7 @@ class SettlementServiceImplTest {
         voucher.setStatus(AdvanceVoucherStatus.ChoGiaoTien); // Chưa giao tiền
         EventTaskSummaryDto task = createTaskSummary();
 
-        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
@@ -350,7 +473,7 @@ class SettlementServiceImplTest {
         voucher.setStatus(AdvanceVoucherStatus.DaTatToan); // Đã tất toán
         EventTaskSummaryDto task = createTaskSummary();
 
-        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
@@ -370,7 +493,7 @@ class SettlementServiceImplTest {
         AdvanceVoucher voucher = createDisbursedVoucher();
         EventTaskSummaryDto task = createTaskSummary();
 
-        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(true);
 
@@ -389,7 +512,7 @@ class SettlementServiceImplTest {
         AdvanceVoucher voucher = createDisbursedVoucher();
         EventTaskSummaryDto task = createTaskSummary();
 
-        when(advanceVoucherRepository.findById(VOUCHER_ID)).thenReturn(Optional.of(voucher));
+        when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);

@@ -2,7 +2,9 @@ package com.familyfund.event.internal.repository;
 
 import com.familyfund.event.api.dto.TaskStatus;
 import com.familyfund.event.internal.entity.EventTask;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -21,6 +23,10 @@ public interface EventTaskRepository extends JpaRepository<EventTask, String> {
     Optional<EventTask> findByTaskId(String taskId);
 
     Optional<EventTask> findByTaskIdAndEvent_ClanId(String taskId, String clanId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT task FROM EventTask task WHERE task.taskId = :taskId AND task.event.clanId = :clanId")
+    Optional<EventTask> findForUpdate(@Param("taskId") String taskId, @Param("clanId") String clanId);
 
     List<EventTask> findAllByEventIdOrderByDeadlineAsc(String eventId);
 
@@ -199,12 +205,16 @@ public interface EventTaskRepository extends JpaRepository<EventTask, String> {
                 et.task_name AS taskName,
                 av.recipient_member_id AS recipientMemberId,
                 av.advance_amount AS advanceAmount,
-                av.status AS status,
+                CASE WHEN esv.status = 'Valid' AND esv.difference_amount <> 0
+                     THEN 'ChoDoiSoat' ELSE av.status END AS status,
                 av.settlement_deadline AS settlementDeadline
             FROM advance_vouchers av
             JOIN event_tasks et ON av.task_id = et.task_id
+            LEFT JOIN expense_settlement_vouchers esv ON esv.advance_voucher_id = av.advance_voucher_id
             WHERE et.event_id = :eventId
-              AND av.status NOT IN ('DaTatToan', 'Settled', 'DaHuy', 'Cancelled')
+              AND av.status NOT IN ('DaHuy', 'Cancelled')
+              AND (av.status NOT IN ('DaTatToan', 'Settled')
+                   OR (esv.status = 'Valid' AND esv.difference_amount <> 0))
             ORDER BY av.created_at ASC
             """, nativeQuery = true)
     List<UnsettledAdvanceProjection> findUnsettledAdvancesByEventId(@Param("eventId") String eventId);
