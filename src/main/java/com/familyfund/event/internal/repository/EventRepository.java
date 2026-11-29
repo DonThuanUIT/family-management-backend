@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -42,4 +43,35 @@ public interface EventRepository extends JpaRepository<Event, String> {
     long sumActiveAttendeesByEventIdAndClanId(
             @Param("eventId") String eventId,
             @Param("clanId") String clanId);
+
+    /**
+     * Projection for US-14 transparency report: aggregated cash & in-kind contributions for an event.
+     */
+    interface EventContributionSummaryProjection {
+        BigDecimal getTotalCashAmount();
+        BigDecimal getCashDirectAmount();
+        BigDecimal getBankTransferAmount();
+        Integer getCashContributionCount();
+        BigDecimal getTotalInKindConvertedValue();
+        Integer getInKindContributionCount();
+    }
+
+    /**
+     * Aggregates total cash contributions (broken down by Cash vs BankTransfer) and total converted monetary value
+     * of non-returned in-kind contributions for a specific event (US-14).
+     */
+    @Query(value = """
+            SELECT
+                COALESCE(SUM(CASE WHEN c.contribution_type = 'Cash' THEN cc.amount ELSE 0 END), 0) AS totalCashAmount,
+                COALESCE(SUM(CASE WHEN c.contribution_type = 'Cash' AND cc.payment_method = 'Cash' THEN cc.amount ELSE 0 END), 0) AS cashDirectAmount,
+                COALESCE(SUM(CASE WHEN c.contribution_type = 'Cash' AND cc.payment_method = 'BankTransfer' THEN cc.amount ELSE 0 END), 0) AS bankTransferAmount,
+                CAST(COUNT(DISTINCT CASE WHEN c.contribution_type = 'Cash' THEN cc.contribution_id END) AS integer) AS cashContributionCount,
+                COALESCE(SUM(CASE WHEN c.contribution_type = 'InKind' AND (ikc.processing_status IS NULL OR ikc.processing_status <> 'Returned') THEN ikc.converted_monetary_value ELSE 0 END), 0) AS totalInKindConvertedValue,
+                CAST(COUNT(DISTINCT CASE WHEN c.contribution_type = 'InKind' AND (ikc.processing_status IS NULL OR ikc.processing_status <> 'Returned') THEN ikc.contribution_id END) AS integer) AS inKindContributionCount
+            FROM contributions c
+            LEFT JOIN cash_contributions cc ON cc.contribution_id = c.contribution_id
+            LEFT JOIN in_kind_contributions ikc ON ikc.contribution_id = c.contribution_id
+            WHERE c.event_id = :eventId
+            """, nativeQuery = true)
+    EventContributionSummaryProjection aggregateContributionsByEventId(@Param("eventId") String eventId);
 }

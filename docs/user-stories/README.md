@@ -44,6 +44,7 @@ Thư mục này lưu trữ toàn bộ các tài liệu đặc tả kỹ thuật 
 | **US-56** | **Xác Nhận Hoàn Ứng / Chi Bù & Đóng Quyết Toán 'Settled' (Task #198)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-56-settlement-balance-adjustment.md`](./US-56-settlement-balance-adjustment.md) |
 | **US-57** | **Quét Tự Động & Liệt Kê Tồn Đọng Trước Khi Khóa Sổ Sự Kiện (Task #201)** | `com.familyfund.event` & `finance` | ✅ **Đã hoàn thành (Backend)** | [`US-57-event-lock-precheck.md`](./US-57-event-lock-precheck.md) |
 | **US-13** | **Khóa Sổ Sự Kiện Sau Khi Toàn Bộ Thu Chi Hoàn Tất (Task #204)** | `com.familyfund.event` & `finance` | ✅ **Đã hoàn thành (Backend)** | [`US-13-close-event-surplus-transfer.md`](./US-13-close-event-surplus-transfer.md) |
+| **US-14** | **Báo Cáo Minh Bạch Thu Chi Sự Kiện Ở Chế Độ Read-Only** | `com.familyfund.event` | ✅ **Đã hoàn thành (Backend)** | [`US-14-event-transparency-report.md`](./US-14-event-transparency-report.md) |
 | **US-58** | **Kết Chuyển Toàn Bộ Tiền Thặng Dư Sự Kiện Vào Quỹ Chung (Task #207)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-13-close-event-surplus-transfer.md`](./US-13-close-event-surplus-transfer.md) |
 
 ---

@@ -24,6 +24,7 @@ import com.familyfund.event.internal.dto.response.EventLockPrecheckResponse;
 import com.familyfund.event.internal.dto.response.EventNotificationResponse;
 import com.familyfund.event.internal.dto.response.EventPersonnelResponse;
 import com.familyfund.event.internal.dto.response.EventResponse;
+import com.familyfund.event.internal.dto.response.EventTransparencyReportResponse;
 import com.familyfund.event.internal.dto.response.TaskBudgetBreakdownResponse;
 import com.familyfund.event.internal.entity.Event;
 import com.familyfund.event.internal.entity.EventNotification;
@@ -719,6 +720,125 @@ public class EventServiceImpl implements EventService {
     private static String lockLifecycleBlocker() {
         return "Sự kiện phải ở trạng thái Đã bế mạc trước khi khóa sổ."
                 + " Vào danh sách sự kiện và chọn Chuyển Bước để cập nhật trạng thái.";
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public EventTransparencyReportResponse getTransparencyReport(String eventId) {
+        String clanId = TenantContext.getClanId();
+        if (eventId == null || eventId.isBlank()) {
+            throw new BadRequestException("Mã sự kiện không được để trống");
+        }
+        String normalizedEventId = eventId.trim();
+
+        Event event = eventRepository.findByEventIdAndClanId(normalizedEventId, clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + normalizedEventId));
+
+        EventRepository.EventContributionSummaryProjection contributionSummary =
+                eventRepository.aggregateContributionsByEventId(normalizedEventId);
+
+        BigDecimal totalCashContribution = (contributionSummary != null && contributionSummary.getTotalCashAmount() != null)
+                ? contributionSummary.getTotalCashAmount() : BigDecimal.ZERO;
+        BigDecimal cashDirectAmount = (contributionSummary != null && contributionSummary.getCashDirectAmount() != null)
+                ? contributionSummary.getCashDirectAmount() : BigDecimal.ZERO;
+        BigDecimal bankTransferAmount = (contributionSummary != null && contributionSummary.getBankTransferAmount() != null)
+                ? contributionSummary.getBankTransferAmount() : BigDecimal.ZERO;
+        int cashContributionCount = (contributionSummary != null && contributionSummary.getCashContributionCount() != null)
+                ? contributionSummary.getCashContributionCount() : 0;
+
+        BigDecimal totalInKindConvertedValue = (contributionSummary != null && contributionSummary.getTotalInKindConvertedValue() != null)
+                ? contributionSummary.getTotalInKindConvertedValue() : BigDecimal.ZERO;
+        int inKindContributionCount = (contributionSummary != null && contributionSummary.getInKindContributionCount() != null)
+                ? contributionSummary.getInKindContributionCount() : 0;
+
+        BigDecimal totalRevenueValue = totalCashContribution.add(totalInKindConvertedValue);
+
+        List<EventTaskRepository.ActualExpenseDetailProjection> expenseRows = (eventTaskRepository != null)
+                ? eventTaskRepository.findActualExpenseDetailsByEventId(normalizedEventId)
+                : Collections.emptyList();
+
+        List<EventTransparencyReportResponse.ActualExpenseItem> actualExpenses = new ArrayList<>();
+        BigDecimal totalActualExpense = BigDecimal.ZERO;
+        for (EventTaskRepository.ActualExpenseDetailProjection row : expenseRows) {
+            BigDecimal actualAmt = row.getActualExpenseAmount() != null ? row.getActualExpenseAmount() : BigDecimal.ZERO;
+            BigDecimal advanceAmt = row.getAdvanceAmount() != null ? row.getAdvanceAmount() : BigDecimal.ZERO;
+            BigDecimal diffAmt = row.getDifferenceAmount() != null ? row.getDifferenceAmount() : actualAmt.subtract(advanceAmt);
+
+            actualExpenses.add(new EventTransparencyReportResponse.ActualExpenseItem(
+                    row.getSettlementVoucherId(),
+                    row.getAdvanceVoucherId(),
+                    row.getTaskId(),
+                    row.getTaskName(),
+                    row.getRecipientMemberId(),
+                    row.getRecipientMemberName(),
+                    advanceAmt,
+                    actualAmt,
+                    diffAmt,
+                    row.getStatus(),
+                    row.getExpenseNotes(),
+                    row.getInvoiceAttachmentUrl(),
+                    row.getSettledAt()
+            ));
+            totalActualExpense = totalActualExpense.add(actualAmt);
+        }
+
+        EventTaskRepository.PendingExpenseSummaryProjection pendingSummary = (eventTaskRepository != null)
+                ? eventTaskRepository.summarizePendingExpensesByEventId(normalizedEventId)
+                : null;
+
+        BigDecimal pendingExpenseAmount = (pendingSummary != null && pendingSummary.getPendingExpenseAmount() != null)
+                ? pendingSummary.getPendingExpenseAmount() : BigDecimal.ZERO;
+        int pendingExpenseCount = (pendingSummary != null && pendingSummary.getPendingExpenseCount() != null)
+                ? pendingSummary.getPendingExpenseCount() : 0;
+
+        BigDecimal surplusOrDeficit = totalCashContribution.subtract(totalActualExpense);
+        BigDecimal totalSurplusOrDeficit = totalRevenueValue.subtract(totalActualExpense);
+
+        String balanceStatus = resolveBalanceStatus(surplusOrDeficit);
+        String totalBalanceStatus = resolveBalanceStatus(totalSurplusOrDeficit);
+
+        return new EventTransparencyReportResponse(
+                event.getEventId(),
+                event.getEventName(),
+                event.getClanId(),
+                event.getStatus(),
+                event.getEventDatetime(),
+                event.getLocation(),
+                event.getEstimatedBudget() != null ? event.getEstimatedBudget() : BigDecimal.ZERO,
+                event.getClosedAt(),
+                true,
+                event.getStatus() == EventStatus.Closed,
+                totalCashContribution,
+                cashDirectAmount,
+                bankTransferAmount,
+                cashContributionCount,
+                totalInKindConvertedValue,
+                inKindContributionCount,
+                totalRevenueValue,
+                totalActualExpense,
+                actualExpenses.size(),
+                pendingExpenseAmount,
+                pendingExpenseCount,
+                surplusOrDeficit,
+                balanceStatus,
+                totalSurplusOrDeficit,
+                totalBalanceStatus,
+                surplusOrDeficit.compareTo(BigDecimal.ZERO) > 0,
+                surplusOrDeficit.compareTo(BigDecimal.ZERO) < 0,
+                actualExpenses,
+                Instant.now()
+        );
+    }
+
+    private String resolveBalanceStatus(BigDecimal balance) {
+        int cmp = balance.compareTo(BigDecimal.ZERO);
+        if (cmp > 0) {
+            return "SURPLUS";
+        }
+        if (cmp < 0) {
+            return "DEFICIT";
+        }
+        return "BALANCED";
     }
 
     private BigDecimal calculateUtilizationPercent(BigDecimal amount, BigDecimal estimatedBudget) {

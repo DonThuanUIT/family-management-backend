@@ -218,4 +218,74 @@ public interface EventTaskRepository extends JpaRepository<EventTask, String> {
             ORDER BY av.created_at ASC
             """, nativeQuery = true)
     List<UnsettledAdvanceProjection> findUnsettledAdvancesByEventId(@Param("eventId") String eventId);
+
+    /**
+     * Projection for US-14 transparency report: verified/settled actual expense details.
+     */
+    interface ActualExpenseDetailProjection {
+        String getSettlementVoucherId();
+        String getAdvanceVoucherId();
+        String getTaskId();
+        String getTaskName();
+        String getRecipientMemberId();
+        String getRecipientMemberName();
+        BigDecimal getAdvanceAmount();
+        BigDecimal getActualExpenseAmount();
+        BigDecimal getDifferenceAmount();
+        String getStatus();
+        String getExpenseNotes();
+        String getInvoiceAttachmentUrl();
+        Instant getSettledAt();
+    }
+
+    /**
+     * Retrieves verified/settled actual expense settlement vouchers for an event (US-14).
+     */
+    @Query(value = """
+            SELECT
+                esv.settlement_voucher_id AS settlementVoucherId,
+                av.advance_voucher_id AS advanceVoucherId,
+                et.task_id AS taskId,
+                et.task_name AS taskName,
+                av.recipient_member_id AS recipientMemberId,
+                m.full_name AS recipientMemberName,
+                av.advance_amount AS advanceAmount,
+                esv.actual_expense_amount AS actualExpenseAmount,
+                esv.difference_amount AS differenceAmount,
+                esv.status AS status,
+                esv.expense_notes AS expenseNotes,
+                esv.invoice_attachment_url AS invoiceAttachmentUrl,
+                COALESCE(esv.settled_at, esv.updated_at, esv.created_at) AS settledAt
+            FROM expense_settlement_vouchers esv
+            JOIN advance_vouchers av ON esv.advance_voucher_id = av.advance_voucher_id
+            JOIN event_tasks et ON av.task_id = et.task_id
+            LEFT JOIN members m ON av.recipient_member_id = m.member_id
+            WHERE et.event_id = :eventId
+              AND esv.status IN ('Valid', 'Settled', 'HopLe', 'DaTatToan')
+            ORDER BY COALESCE(esv.settled_at, esv.updated_at, esv.created_at) ASC, esv.settlement_voucher_id ASC
+            """, nativeQuery = true)
+    List<ActualExpenseDetailProjection> findActualExpenseDetailsByEventId(@Param("eventId") String eventId);
+
+    /**
+     * Projection for US-14 transparency report: unverified/pending expense vouchers awaiting review or explanation.
+     */
+    interface PendingExpenseSummaryProjection {
+        BigDecimal getPendingExpenseAmount();
+        Integer getPendingExpenseCount();
+    }
+
+    /**
+     * Summarizes unverified/pending expense vouchers for an event so members have visibility into pending settlements (US-14).
+     */
+    @Query(value = """
+            SELECT
+                COALESCE(SUM(esv.actual_expense_amount), 0) AS pendingExpenseAmount,
+                CAST(COUNT(esv.settlement_voucher_id) AS integer) AS pendingExpenseCount
+            FROM expense_settlement_vouchers esv
+            JOIN advance_vouchers av ON esv.advance_voucher_id = av.advance_voucher_id
+            JOIN event_tasks et ON av.task_id = et.task_id
+            WHERE et.event_id = :eventId
+              AND esv.status IN ('ChoDoiSoat', 'PendingReview', 'NeedsExplanation', 'CanGiaiTrinh')
+            """, nativeQuery = true)
+    PendingExpenseSummaryProjection summarizePendingExpensesByEventId(@Param("eventId") String eventId);
 }
