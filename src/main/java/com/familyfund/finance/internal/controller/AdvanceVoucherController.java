@@ -6,6 +6,7 @@ import com.familyfund.finance.api.dto.AdvanceVoucherStatus;
 import com.familyfund.finance.api.dto.OverdueScanSummary;
 import com.familyfund.finance.internal.dto.request.ConfirmDisbursementRequest;
 import com.familyfund.finance.internal.dto.request.CreateAdvanceVoucherRequest;
+import com.familyfund.finance.internal.dto.request.SendSettlementReminderRequest;
 import com.familyfund.finance.internal.dto.response.AdvanceVoucherResponse;
 import com.familyfund.finance.internal.service.AdvanceVoucherService;
 import jakarta.validation.Valid;
@@ -94,5 +95,14 @@ public class AdvanceVoucherController {
     public ResponseEntity<ApiResponse<OverdueScanSummary>> scanOverdueVouchers() {
         OverdueScanSummary summary = advanceVoucherOverdueService.scanAndProcessOverdueVouchers(Instant.now());
         return ResponseEntity.ok(ApiResponse.success(summary, "Quét và xử lý phiếu tạm ứng quá hạn thành công"));
+    }
+
+    @PostMapping("/{advanceVoucherId}/remind")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
+    public ResponseEntity<ApiResponse<Void>> sendSettlementReminder(
+            @PathVariable String advanceVoucherId,
+            @Valid @RequestBody(required = false) SendSettlementReminderRequest request) {
+        advanceVoucherService.sendSettlementReminder(advanceVoucherId, request == null ? null : request.customMessage());
+        return ResponseEntity.ok(ApiResponse.success(null, "Đã gửi đôn đốc thu hồi"));
     }
 }

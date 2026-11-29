@@ -56,6 +56,9 @@ public class UserAccount {
     @Column(name = "password_hash", length = 255, nullable = false)
     private String passwordHash;
 
+    @Column(name = "session_version", nullable = false)
+    private long sessionVersion;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "account_status", length = 25, nullable = false)
     @Builder.Default

@@ -38,6 +38,13 @@ Thư mục này lưu trữ toàn bộ các tài liệu đặc tả kỹ thuật 
 | **US-40** | **Cron Job Hằng Ngày Đối Chiếu Ngày Giỗ Âm Lịch & Gợi Ý Sự Kiện "Đám Giỗ"** | `com.familyfund.event` & `genealogy` | ✅ **Đã hoàn thành (Backend)** | [`US-40-daily-death-anniversary-reminder-and-event-suggestion.md`](./US-40-daily-death-anniversary-reminder-and-event-suggestion.md) |
 | **US-46** | **Quản Lý Phiếu Tạm Ứng Sự Kiện (BTC Lập Phiếu & Thủ Quỹ Xác Nhận Giao Tiền)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-46-event-advance-voucher-management.md`](./US-46-event-advance-voucher-management.md) |
 | **US-48** | **Background Job Quét Phiếu Tạm Ứng Quá Hạn & Cảnh Báo Đồng Thời (Người Nhận & BTC)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-48-advance-voucher-overdue-job.md`](./US-48-advance-voucher-overdue-job.md) |
+| **US-54** | **Nộp Chứng Từ, Hóa Đơn Chi Tiêu Thực Tế & Gửi Quyết Toán (Task #189)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-54-submit-receipts-settlement.md`](./US-54-submit-receipts-settlement.md) |
+| **US-12** | **Đối Soát Chứng Từ Thực Chi & Lập Phiếu Chi Quyết Toán (Task #192)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-12-reconcile-expense-settlement.md`](./US-12-reconcile-expense-settlement.md) |
+| **US-55** | **Từ Chối Chứng Từ/Hóa Đơn Không Hợp Lệ & Chặn Khóa Sổ Sự Kiện (Task #195)** | `com.familyfund.finance` & `event` | ✅ **Đã hoàn thành (Backend)** | [`US-55-reject-expense-receipts.md`](./US-55-reject-expense-receipts.md) |
+| **US-56** | **Xác Nhận Hoàn Ứng / Chi Bù & Đóng Quyết Toán 'Settled' (Task #198)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-56-settlement-balance-adjustment.md`](./US-56-settlement-balance-adjustment.md) |
+| **US-57** | **Quét Tự Động & Liệt Kê Tồn Đọng Trước Khi Khóa Sổ Sự Kiện (Task #201)** | `com.familyfund.event` & `finance` | ✅ **Đã hoàn thành (Backend)** | [`US-57-event-lock-precheck.md`](./US-57-event-lock-precheck.md) |
+| **US-13** | **Khóa Sổ Sự Kiện Sau Khi Toàn Bộ Thu Chi Hoàn Tất (Task #204)** | `com.familyfund.event` & `finance` | ✅ **Đã hoàn thành (Backend)** | [`US-13-close-event-surplus-transfer.md`](./US-13-close-event-surplus-transfer.md) |
+| **US-58** | **Kết Chuyển Toàn Bộ Tiền Thặng Dư Sự Kiện Vào Quỹ Chung (Task #207)** | `com.familyfund.finance` | ✅ **Đã hoàn thành (Backend)** | [`US-13-close-event-surplus-transfer.md`](./US-13-close-event-surplus-transfer.md) |
 
 ---
 

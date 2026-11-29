@@ -62,6 +62,11 @@ public class JwtTokenProvider {
             String fullName,
             Set<String> roles
     ) {
+        return generateAccessToken(accountId, clanId, memberId, fullName, roles, 0);
+    }
+
+    public String generateAccessToken(String accountId, String clanId, String memberId,
+                                      String fullName, Set<String> roles, long sessionVersion) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + accessTokenExpirationMs);
 
@@ -71,6 +76,7 @@ public class JwtTokenProvider {
                 .claim("memberId", memberId)
                 .claim("fullName", fullName)
                 .claim("roles", roles != null ? roles : Collections.emptySet())
+                .claim("sessionVersion", sessionVersion)
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(getSigningKey(), Jwts.SIG.HS256)
@@ -81,12 +87,17 @@ public class JwtTokenProvider {
      * Generates a signed Refresh Token with a longer validity period.
      */
     public String generateRefreshToken(String accountId) {
+        return generateRefreshToken(accountId, 0);
+    }
+
+    public String generateRefreshToken(String accountId, long sessionVersion) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + refreshTokenExpirationMs);
 
         return Jwts.builder()
                 .subject(accountId)
                 .claim("tokenType", "REFRESH")
+                .claim("sessionVersion", sessionVersion)
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(getSigningKey(), Jwts.SIG.HS256)
@@ -125,6 +136,15 @@ public class JwtTokenProvider {
 
     public String getAccountId(String token) {
         return getClaims(token).getSubject();
+    }
+
+    public boolean isRefreshToken(String token) {
+        return "REFRESH".equals(getClaims(token).get("tokenType", String.class));
+    }
+
+    public long getSessionVersion(String token) {
+        Object version = getClaims(token).get("sessionVersion");
+        return version instanceof Number number ? number.longValue() : 0;
     }
 
     public String getClanId(String token) {

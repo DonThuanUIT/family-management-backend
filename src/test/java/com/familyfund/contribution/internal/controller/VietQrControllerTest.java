@@ -38,6 +38,7 @@ class VietQrControllerTest {
 
     @BeforeEach
     void setUp() {
+        org.springframework.test.util.ReflectionTestUtils.setField(vietQrController, "webhookSecret", "test-secret");
         mockMvc = MockMvcBuilders
                 .standaloneSetup(vietQrController)
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -87,11 +88,20 @@ class VietQrControllerTest {
         when(vietQrService.processPaymentWebhook(any(VietQrWebhookPayload.class))).thenReturn(response);
 
         mockMvc.perform(post("/api/v1/contributions/vietqr/webhook")
+                        .header("X-VietQR-Webhook-Secret", "test-secret")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\": \"FFUND EVT01 MEM01\", \"transferAmount\": 500000, \"referenceCode\": \"FT26110912345\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.referenceCode").value("FT26110912345"))
                 .andExpect(jsonPath("$.data.receiptNumber").value("PT-20261109-00001"));
+    }
+
+    @Test
+    void receivePaymentWebhook_requiresGatewayCredential() throws Exception {
+        mockMvc.perform(post("/api/v1/contributions/vietqr/webhook")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        org.mockito.Mockito.verifyNoInteractions(vietQrService);
     }
 }

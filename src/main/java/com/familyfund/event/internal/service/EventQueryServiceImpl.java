@@ -107,6 +107,19 @@ public class EventQueryServiceImpl implements EventQueryService {
 
     @Override
     @Transactional(readOnly = true)
+    public Set<String> findTreasurerMemberIds(String eventId) {
+        if (eventId == null || eventId.isBlank()) {
+            return Set.of();
+        }
+        return eventPersonnelRepository.findAllByEventId(eventId.trim()).stream()
+                .filter(p -> p.getEventRole() == EventRole.EventTreasurer)
+                .map(EventPersonnel::getMemberId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public boolean hasEventRoleInClan(String clanId, String memberId, EventRole eventRole) {
         if (clanId == null || clanId.isBlank() || memberId == null || memberId.isBlank() || eventRole == null) {
             return false;

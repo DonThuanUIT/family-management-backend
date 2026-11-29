@@ -25,4 +25,7 @@ public interface CashContributionRepository extends JpaRepository<CashContributi
     List<Object[]> findUnreconciledBankTransfers(@Param("eventId") String eventId);
 
     Optional<CashContribution> findByBankTransactionCode(String bankTransactionCode);
+
+    @Query(value = "SELECT true FROM pg_advisory_xact_lock(hashtextextended(:code, 0))", nativeQuery = true)
+    boolean lockBankTransactionCode(@Param("code") String bankTransactionCode);
 }

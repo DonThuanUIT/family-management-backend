@@ -15,5 +15,7 @@ public interface AdvanceVoucherService {
 
     AdvanceVoucherResponse getAdvanceVoucherById(String advanceVoucherId);
 
+    void sendSettlementReminder(String advanceVoucherId, String customMessage);
+
     List<AdvanceVoucherResponse> searchAdvanceVouchers(String eventId, String taskId, String recipientMemberId, AdvanceVoucherStatus status);
 }

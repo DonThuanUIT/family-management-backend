@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -54,6 +55,7 @@ class MemberControllerIntegrationTest {
 
     private static final String CLAN = "CLAN_CTRL_IT";
     private static final String OTHER_CLAN = "CLAN_CTRL_IT_OTHER";
+    private static final String ACCOUNT_ID = "ACC_CTRL_IT";
     private static final String PATH = "/api/v1/branches/{branchId}/members";
 
     private static final String VALID_PAYLOAD = """
@@ -75,6 +77,8 @@ class MemberControllerIntegrationTest {
     private MemberRepository memberRepository;
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private FamilyBranch headedBranch;
     private FamilyBranch otherBranch;
@@ -115,7 +119,7 @@ class MemberControllerIntegrationTest {
         List<SimpleGrantedAuthority> authorities = Arrays.stream(roles)
                 .map(SimpleGrantedAuthority::new)
                 .toList();
-        return new UsernamePasswordAuthenticationToken(new Principal("ACC_CTRL_IT", memberId), "n/a", authorities);
+        return new UsernamePasswordAuthenticationToken(new Principal(ACCOUNT_ID, memberId), "n/a", authorities);
     }
 
     // ---------------------------------------------------------------- 201 Created
@@ -210,8 +214,13 @@ class MemberControllerIntegrationTest {
      * from the {@code memberId} claim, not from the test-only {@link Principal} used above.
      */
     private String accessToken(String memberId, String role) {
+        long sessionVersion = 1;
+        jdbcTemplate.update("""
+                INSERT INTO user_accounts (account_id, member_id, phone_number, password_hash, session_version)
+                VALUES (?, ?, ?, ?, ?)
+                """, ACCOUNT_ID, memberId, "0999000012", "unused-test-hash", sessionVersion);
         return jwtTokenProvider.generateAccessToken(
-                "ACC_CTRL_IT", CLAN, memberId, "Truong Chi Mot", Set.of(role));
+                ACCOUNT_ID, CLAN, memberId, "Truong Chi Mot", Set.of(role), sessionVersion);
     }
 
     // ---------------------------------------------------------------- 403 Forbidden

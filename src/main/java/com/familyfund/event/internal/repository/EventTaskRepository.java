@@ -2,7 +2,9 @@ package com.familyfund.event.internal.repository;
 
 import com.familyfund.event.api.dto.TaskStatus;
 import com.familyfund.event.internal.entity.EventTask;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -21,6 +23,10 @@ public interface EventTaskRepository extends JpaRepository<EventTask, String> {
     Optional<EventTask> findByTaskId(String taskId);
 
     Optional<EventTask> findByTaskIdAndEvent_ClanId(String taskId, String clanId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT task FROM EventTask task WHERE task.taskId = :taskId AND task.event.clanId = :clanId")
+    Optional<EventTask> findForUpdate(@Param("taskId") String taskId, @Param("clanId") String clanId);
 
     List<EventTask> findAllByEventIdOrderByDeadlineAsc(String eventId);
 
@@ -131,8 +137,8 @@ public interface EventTaskRepository extends JpaRepository<EventTask, String> {
                 COALESCE(SUM(av.advance_amount), 0) AS totalAdvanceAmount,
                 CAST(COUNT(DISTINCT esv.settlement_voucher_id) AS integer) AS settlementVoucherCount,
                 COALESCE(SUM(esv.actual_expense_amount), 0) AS totalActualExpenseAmount,
-                COALESCE(SUM(CASE WHEN esv.status IN ('Valid', 'Settled') THEN esv.actual_expense_amount ELSE 0 END), 0) AS verifiedActualExpenseAmount,
-                CAST(COUNT(DISTINCT CASE WHEN esv.status = 'NeedsExplanation' THEN esv.settlement_voucher_id END) AS integer) AS needsExplanationCount
+                COALESCE(SUM(CASE WHEN esv.status IN ('Valid', 'Settled', 'HopLe', 'DaTatToan') THEN esv.actual_expense_amount ELSE 0 END), 0) AS verifiedActualExpenseAmount,
+                CAST(COUNT(DISTINCT CASE WHEN esv.status IN ('NeedsExplanation', 'CanGiaiTrinh') THEN esv.settlement_voucher_id END) AS integer) AS needsExplanationCount
             FROM event_tasks et
             LEFT JOIN advance_vouchers av
                 ON av.task_id = et.task_id
@@ -143,4 +149,73 @@ public interface EventTaskRepository extends JpaRepository<EventTask, String> {
             ORDER BY et.deadline ASC, et.task_id ASC
             """, nativeQuery = true)
     List<TaskBudgetAggregateProjection> aggregateTaskBudgetsByEventId(@Param("eventId") String eventId);
+
+    /**
+     * Projection for US-57 lock precheck: settlement vouchers requiring explanation.
+     */
+    interface UnresolvedSettlementProjection {
+        String getSettlementVoucherId();
+        String getAdvanceVoucherId();
+        String getTaskId();
+        String getTaskName();
+        String getRecipientMemberId();
+        BigDecimal getActualExpenseAmount();
+        BigDecimal getDifferenceAmount();
+        String getStatus();
+        String getRejectionReason();
+    }
+
+    @Query(value = """
+            SELECT
+                esv.settlement_voucher_id AS settlementVoucherId,
+                av.advance_voucher_id AS advanceVoucherId,
+                et.task_id AS taskId,
+                et.task_name AS taskName,
+                av.recipient_member_id AS recipientMemberId,
+                esv.actual_expense_amount AS actualExpenseAmount,
+                esv.difference_amount AS differenceAmount,
+                esv.status AS status,
+                esv.rejection_reason AS rejectionReason
+            FROM expense_settlement_vouchers esv
+            JOIN advance_vouchers av ON esv.advance_voucher_id = av.advance_voucher_id
+            JOIN event_tasks et ON av.task_id = et.task_id
+            WHERE et.event_id = :eventId
+              AND esv.status IN ('NeedsExplanation', 'CanGiaiTrinh')
+            ORDER BY esv.created_at ASC
+            """, nativeQuery = true)
+    List<UnresolvedSettlementProjection> findUnresolvedSettlementsByEventId(@Param("eventId") String eventId);
+
+    /**
+     * Projection for US-57 lock precheck: advance vouchers not yet settled.
+     */
+    interface UnsettledAdvanceProjection {
+        String getAdvanceVoucherId();
+        String getTaskId();
+        String getTaskName();
+        String getRecipientMemberId();
+        BigDecimal getAdvanceAmount();
+        String getStatus();
+        Instant getSettlementDeadline();
+    }
+
+    @Query(value = """
+            SELECT
+                av.advance_voucher_id AS advanceVoucherId,
+                et.task_id AS taskId,
+                et.task_name AS taskName,
+                av.recipient_member_id AS recipientMemberId,
+                av.advance_amount AS advanceAmount,
+                CASE WHEN esv.status = 'Valid' AND esv.difference_amount <> 0
+                     THEN 'ChoDoiSoat' ELSE av.status END AS status,
+                av.settlement_deadline AS settlementDeadline
+            FROM advance_vouchers av
+            JOIN event_tasks et ON av.task_id = et.task_id
+            LEFT JOIN expense_settlement_vouchers esv ON esv.advance_voucher_id = av.advance_voucher_id
+            WHERE et.event_id = :eventId
+              AND av.status NOT IN ('DaHuy', 'Cancelled')
+              AND (av.status NOT IN ('DaTatToan', 'Settled')
+                   OR (esv.status = 'Valid' AND esv.difference_amount <> 0))
+            ORDER BY av.created_at ASC
+            """, nativeQuery = true)
+    List<UnsettledAdvanceProjection> findUnsettledAdvancesByEventId(@Param("eventId") String eventId);
 }

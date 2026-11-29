@@ -21,6 +21,9 @@ public interface CashContributionService {
      */
     ElectronicReceiptResponse recordCashContribution(RecordCashContributionRequest request);
 
+    ElectronicReceiptResponse recordVerifiedTransfer(RecordCashContributionRequest request,
+            String transactionCode, String proofUrl, String confirmedBy, String receiverAccountId);
+
     /**
      * Retrieves an existing electronic receipt by receipt number.
      *

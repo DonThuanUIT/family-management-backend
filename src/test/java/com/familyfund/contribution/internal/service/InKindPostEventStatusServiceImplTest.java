@@ -146,7 +146,7 @@ class InKindPostEventStatusServiceImplTest {
                 .processingStatus(InKindProcessingStatus.Pending)
                 .build();
 
-        when(inKindContributionRepository.findById("CTB_IK_01")).thenReturn(Optional.of(ikc));
+        when(inKindContributionRepository.findForLifecycleUpdate("CTB_IK_01")).thenReturn(Optional.of(ikc));
         when(contributionRepository.findById("CTB_IK_01")).thenReturn(Optional.of(c));
         when(eventQueryService.findEventSummary(eventId)).thenReturn(Optional.of(new EventSummaryDto(eventId, clanId, "Lễ", EventStatus.Draft, Instant.now())));
         when(currentUserProvider.hasAuthority(any())).thenReturn(false);

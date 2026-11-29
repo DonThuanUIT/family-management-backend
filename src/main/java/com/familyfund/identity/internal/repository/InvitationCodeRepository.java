@@ -41,4 +41,6 @@ public interface InvitationCodeRepository extends JpaRepository<InvitationCode, 
      * Lists all invitations created by a specific user account within a clan.
      */
     List<InvitationCode> findAllByClanIdAndCreatedByAccountIdOrderByCreatedAtDesc(String clanId, String createdByAccountId);
+
+    List<InvitationCode> findAllByClanIdOrderByCreatedAtDesc(String clanId);
 }

@@ -10,6 +10,8 @@ import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventStatus;
+import com.familyfund.event.api.dto.TaskStatus;
+import com.familyfund.event.api.event.EventClosedDomainEvent;
 import com.familyfund.event.api.event.EventOpenedDomainEvent;
 import com.familyfund.event.api.event.EventScheduleChangedDomainEvent;
 import com.familyfund.event.internal.dto.request.AssignPersonnelRequest;
@@ -18,6 +20,7 @@ import com.familyfund.event.internal.dto.request.UpdateEventRequest;
 import com.familyfund.event.internal.dto.request.UpdateEventStatusRequest;
 import com.familyfund.event.internal.dto.response.EventBudgetSummaryResponse;
 import com.familyfund.event.internal.dto.response.EventDetailResponse;
+import com.familyfund.event.internal.dto.response.EventLockPrecheckResponse;
 import com.familyfund.event.internal.dto.response.EventNotificationResponse;
 import com.familyfund.event.internal.dto.response.EventPersonnelResponse;
 import com.familyfund.event.internal.dto.response.EventResponse;
@@ -25,6 +28,7 @@ import com.familyfund.event.internal.dto.response.TaskBudgetBreakdownResponse;
 import com.familyfund.event.internal.entity.Event;
 import com.familyfund.event.internal.entity.EventNotification;
 import com.familyfund.event.internal.entity.EventPersonnel;
+import com.familyfund.event.internal.entity.EventTask;
 import com.familyfund.event.internal.mapper.EventMapper;
 import com.familyfund.event.internal.repository.EventNotificationRepository;
 import com.familyfund.event.internal.repository.EventPersonnelRepository;
@@ -220,6 +224,9 @@ public class EventServiceImpl implements EventService {
         EventStatus targetStatus = request.status();
 
         if (!currentStatus.canTransitionTo(targetStatus)) {
+            if (targetStatus == EventStatus.Closed && currentStatus != EventStatus.Closed) {
+                throw new BusinessRuleException(lockLifecycleBlocker());
+            }
             throw new BusinessRuleException(String.format(
                     "Không thể chuyển đổi trạng thái sự kiện từ '%s' sang '%s'", currentStatus, targetStatus));
         }
@@ -239,14 +246,41 @@ public class EventServiceImpl implements EventService {
         }
 
         if (targetStatus == EventStatus.Closed) {
+            // US-57 & US-55: Quét tự động kiểm tra điều kiện trước khi khóa sổ
+            EventLockPrecheckResponse precheck = getLockPrecheck(eventId);
+            if (!precheck.canClose()) {
+                throw new BusinessRuleException(precheck.summaryMessage());
+            }
+
             event.setClosedAt(Instant.now());
-            // Freeze all personnel permissions to read-only
+            // US-13: Khóa cứng quyền thêm/sửa nhân sự và thu chi: hạ quyền BTC/Thủ quỹ về Read-Only
             List<EventPersonnel> personnelList = eventPersonnelRepository.findAllByEventId(eventId);
             for (EventPersonnel p : personnelList) {
                 p.setIsReadOnly(true);
             }
             eventPersonnelRepository.saveAll(personnelList);
             log.info("Event {} marked as Closed, {} personnel permissions set to read-only", eventId, personnelList.size());
+
+            // US-13 & US-58: Bắn Domain Event để Module Finance xử lý kết chuyển thặng dư vào Sổ cái bất biến (IMMUTABLE_LEDGER)
+            EventBudgetSummaryResponse budget = getEventBudgetSummary(eventId);
+            BigDecimal totalBudget = (event.getEstimatedBudget() != null) ? event.getEstimatedBudget() : BigDecimal.ZERO;
+            BigDecimal actualExpense = (budget.verifiedActualExpenseAmount() != null)
+                    ? budget.verifiedActualExpenseAmount() : BigDecimal.ZERO;
+            BigDecimal surplus = totalBudget.subtract(actualExpense);
+
+            String approverAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
+
+            eventPublisher.publishEvent(new EventClosedDomainEvent(
+                    eventId,
+                    event.getClanId(),
+                    event.getEventName(),
+                    totalBudget,
+                    actualExpense,
+                    surplus,
+                    approverAccountId,
+                    Instant.now()
+            ));
+            log.info("Published EventClosedDomainEvent for event {} with surplus {}", eventId, surplus);
         }
 
         event.setStatus(targetStatus);
@@ -552,6 +586,141 @@ public class EventServiceImpl implements EventService {
         );
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public EventLockPrecheckResponse getLockPrecheck(String eventId) {
+        String clanId = TenantContext.getClanId();
+        String normalizedEventId = (eventId != null) ? eventId.trim() : "";
+
+        Event event = eventRepository.findByEventIdAndClanId(normalizedEventId, clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + normalizedEventId));
+
+        if (event.getStatus() == EventStatus.Closed) {
+            return new EventLockPrecheckResponse(
+                    event.getEventId(),
+                    event.getEventName(),
+                    event.getStatus(),
+                    false,
+                    "Sự kiện này đã được khóa sổ (Closed) trước đó.",
+                    0, List.of(),
+                    0, List.of(),
+                    0, List.of(),
+                    Instant.now()
+            );
+        }
+
+        // 1. Quét các khoản chi NeedsExplanation / CanGiaiTrinh (US-55)
+        List<EventTaskRepository.UnresolvedSettlementProjection> unresolvedSettlements =
+                eventTaskRepository != null ? eventTaskRepository.findUnresolvedSettlementsByEventId(normalizedEventId) : List.of();
+
+        List<EventLockPrecheckResponse.PendingSettlementItem> pendingSettlementItems = unresolvedSettlements.stream()
+                .map(p -> {
+                    String recipientName = p.getRecipientMemberId() != null
+                            ? genealogyQueryService.findMemberSummary(p.getRecipientMemberId()).map(MemberSummaryDto::fullName).orElse(p.getRecipientMemberId())
+                            : null;
+                    return new EventLockPrecheckResponse.PendingSettlementItem(
+                            p.getSettlementVoucherId(),
+                            p.getAdvanceVoucherId(),
+                            p.getTaskId(),
+                            p.getTaskName(),
+                            p.getRecipientMemberId(),
+                            recipientName,
+                            p.getActualExpenseAmount(),
+                            p.getDifferenceAmount(),
+                            p.getStatus(),
+                            p.getRejectionReason()
+                    );
+                })
+                .toList();
+
+        // 2. Quét các phiếu tạm ứng chưa tất toán (chưa DaTatToan / Settled)
+        List<EventTaskRepository.UnsettledAdvanceProjection> unsettledAdvances =
+                eventTaskRepository != null ? eventTaskRepository.findUnsettledAdvancesByEventId(normalizedEventId) : List.of();
+
+        List<EventLockPrecheckResponse.UnsettledAdvanceItem> unsettledAdvanceItems = unsettledAdvances.stream()
+                .map(p -> {
+                    String recipientName = p.getRecipientMemberId() != null
+                            ? genealogyQueryService.findMemberSummary(p.getRecipientMemberId()).map(MemberSummaryDto::fullName).orElse(p.getRecipientMemberId())
+                            : null;
+                    return new EventLockPrecheckResponse.UnsettledAdvanceItem(
+                            p.getAdvanceVoucherId(),
+                            p.getTaskId(),
+                            p.getTaskName(),
+                            p.getRecipientMemberId(),
+                            recipientName,
+                            p.getAdvanceAmount(),
+                            p.getStatus(),
+                            p.getSettlementDeadline()
+                    );
+                })
+                .toList();
+
+        // 3. Quét các công việc sự kiện chưa hoàn thành
+        List<EventTask> tasks = eventTaskRepository != null
+                ? eventTaskRepository.findAllByEvent_EventIdAndEvent_ClanIdOrderByDeadlineAsc(normalizedEventId, clanId)
+                : List.of();
+
+        List<EventLockPrecheckResponse.UncompletedTaskItem> uncompletedTaskItems = tasks.stream()
+                .filter(t -> t.getStatus() != TaskStatus.Completed)
+                .map(t -> {
+                    String assignedName = t.getAssignedMemberId() != null
+                            ? genealogyQueryService.findMemberSummary(t.getAssignedMemberId()).map(MemberSummaryDto::fullName).orElse(t.getAssignedMemberId())
+                            : null;
+                    return new EventLockPrecheckResponse.UncompletedTaskItem(
+                            t.getTaskId(),
+                            t.getTaskName(),
+                            t.getStatus(),
+                            t.getAssignedMemberId(),
+                            assignedName,
+                            t.getDeadline()
+                    );
+                })
+                .toList();
+
+        int needsExplanationCount = pendingSettlementItems.size();
+        int unsettledAdvanceCount = unsettledAdvanceItems.size();
+        int uncompletedTaskCount = uncompletedTaskItems.size();
+
+        List<String> blockers = new ArrayList<>();
+        if (!event.getStatus().canTransitionTo(EventStatus.Closed)) {
+            blockers.add(lockLifecycleBlocker());
+        }
+        if (needsExplanationCount > 0) {
+            blockers.add(String.format("Còn %d khoản chi cần giải trình (NeedsExplanation)", needsExplanationCount));
+        }
+        if (unsettledAdvanceCount > 0) {
+            blockers.add(String.format("Còn %d khoản tạm ứng chưa tất toán", unsettledAdvanceCount));
+        }
+        if (uncompletedTaskCount > 0) {
+            blockers.add(String.format("Còn %d công việc chưa hoàn thành", uncompletedTaskCount));
+        }
+
+        boolean canClose = blockers.isEmpty();
+        String summaryMessage = canClose
+                ? "Tất cả điều kiện đã thỏa mãn, sự kiện đủ điều kiện khóa sổ."
+                : "Không thể khóa sổ sự kiện do còn tồn đọng: " + String.join("; ", blockers);
+
+        return new EventLockPrecheckResponse(
+                event.getEventId(),
+                event.getEventName(),
+                event.getStatus(),
+                canClose,
+                summaryMessage,
+                needsExplanationCount,
+                pendingSettlementItems,
+                unsettledAdvanceCount,
+                unsettledAdvanceItems,
+                uncompletedTaskCount,
+                uncompletedTaskItems,
+                Instant.now()
+        );
+    }
+
+    private static String lockLifecycleBlocker() {
+        return "Sự kiện phải ở trạng thái Đã bế mạc trước khi khóa sổ."
+                + " Vào danh sách sự kiện và chọn Chuyển Bước để cập nhật trạng thái.";
+    }
+
     private BigDecimal calculateUtilizationPercent(BigDecimal amount, BigDecimal estimatedBudget) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             return new BigDecimal("0.00");
@@ -571,5 +740,14 @@ public class EventServiceImpl implements EventService {
             }
         }
         throw new IllegalStateException("Không thể sinh mã sự kiện duy nhất sau 5 lần thử");
+    }
+
+    private String formatCurrency(BigDecimal amount) {
+        if (amount == null) return "0";
+        java.text.DecimalFormatSymbols symbols = new java.text.DecimalFormatSymbols(Locale.of("vi", "VN"));
+        symbols.setGroupingSeparator('.');
+        symbols.setDecimalSeparator(',');
+        java.text.DecimalFormat formatter = new java.text.DecimalFormat("#,###", symbols);
+        return formatter.format(amount);
     }
 }

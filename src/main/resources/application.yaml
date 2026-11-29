@@ -20,6 +20,8 @@ spring:
     baseline-on-migrate: true
     baseline-version: 0
     validate-on-migrate: false
+    # US-54 migration V32 must also apply to databases already running V33–V36 from main.
+    out-of-order: true
     locations: classpath:db/migration
 
   jpa:
@@ -43,8 +45,8 @@ server:
 
 app:
   storage:
-    supabase-url: ${SUPABASE_URL:https://storage.example.invalid}
-    supabase-service-key: ${SUPABASE_SERVICE_ROLE_KEY:sb_secret_local_dev}
+    supabase-url: ${SUPABASE_URL:}
+    supabase-service-key: ${SUPABASE_SERVICE_ROLE_KEY:}
     bucket: ${APP_STORAGE_BUCKET:member-media}
     quota-bytes: ${APP_STORAGE_QUOTA_BYTES:524288000}
     max-attachments: ${APP_STORAGE_MAX_ATTACHMENTS:20}
@@ -63,6 +65,7 @@ app:
     account-number: ${VIETQR_ACCOUNT_NUMBER:1023456789}
     account-name: ${VIETQR_ACCOUNT_NAME:QUY DONG HO GIA TOC}
     template: ${VIETQR_TEMPLATE:compact2}
+    webhook-secret: ${VIETQR_WEBHOOK_SECRET:}
   task:
       deadline-warning:
         # US-08: background worker scanning unfinished tasks whose deadline is 24h away or less

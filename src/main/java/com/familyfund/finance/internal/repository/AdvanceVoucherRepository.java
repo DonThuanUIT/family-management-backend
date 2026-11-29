@@ -2,7 +2,9 @@ package com.familyfund.finance.internal.repository;
 
 import com.familyfund.finance.api.dto.AdvanceVoucherStatus;
 import com.familyfund.finance.internal.entity.AdvanceVoucher;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -12,6 +14,10 @@ import java.util.Optional;
 
 @Repository
 public interface AdvanceVoucherRepository extends JpaRepository<AdvanceVoucher, String> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT voucher FROM AdvanceVoucher voucher WHERE voucher.advanceVoucherId = :id")
+    Optional<AdvanceVoucher> findForSettlementUpdate(@Param("id") String advanceVoucherId);
 
     Optional<AdvanceVoucher> findByAdvanceVoucherIdAndClanId(String advanceVoucherId, String clanId);
 

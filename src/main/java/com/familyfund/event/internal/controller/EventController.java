@@ -1,12 +1,14 @@
 package com.familyfund.event.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
+import com.familyfund.event.api.dto.EventStatus;
 import com.familyfund.event.internal.dto.request.AssignPersonnelRequest;
 import com.familyfund.event.internal.dto.request.CreateEventRequest;
 import com.familyfund.event.internal.dto.request.UpdateEventRequest;
 import com.familyfund.event.internal.dto.request.UpdateEventStatusRequest;
 import com.familyfund.event.internal.dto.response.EventBudgetSummaryResponse;
 import com.familyfund.event.internal.dto.response.EventDetailResponse;
+import com.familyfund.event.internal.dto.response.EventLockPrecheckResponse;
 import com.familyfund.event.internal.dto.response.EventNotificationResponse;
 import com.familyfund.event.internal.dto.response.EventPersonnelResponse;
 import com.familyfund.event.internal.dto.response.EventResponse;
@@ -25,7 +27,7 @@ import java.util.List;
  * event notifications / schedule updates, and budget comparison / overrun warnings.
  */
 @RestController
-@RequestMapping("/api/v1/events")
+@RequestMapping({"/api/v1/events", "/api/events"})
 @RequiredArgsConstructor
 public class EventController {
 
@@ -84,6 +86,34 @@ public class EventController {
             @Valid @RequestBody UpdateEventStatusRequest request) {
         EventResponse response = eventService.updateEventStatus(eventId, request);
         return ResponseEntity.ok(ApiResponse.success(response, "Cập nhật trạng thái sự kiện thành công"));
+    }
+
+    /**
+     * API đóng và khóa sổ sự kiện (US-21, US-55).
+     * Bị chặn nếu còn khoản chi NeedsExplanation chưa giải trình hợp lệ.
+     */
+    @RequestMapping(path = "/{eventId}/close", method = {RequestMethod.PUT, RequestMethod.POST})
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer')")
+    public ResponseEntity<ApiResponse<EventResponse>> closeEvent(@PathVariable String eventId) {
+        UpdateEventStatusRequest request = new UpdateEventStatusRequest(EventStatus.Closed);
+        EventResponse response = eventService.updateEventStatus(eventId, request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Khóa sổ sự kiện thành công"));
+    }
+
+    /**
+     * API quét tự động kiểm tra điều kiện trước khi khóa sổ sự kiện (US-57).
+     * Chặn khóa sổ nếu còn khoản NeedsExplanation, còn tạm ứng chưa tất toán, hoặc công việc chưa xử lý;
+     * trả về danh sách chi tiết các khoản tồn đọng.
+     */
+    @GetMapping({
+            "/{eventId}/lock-precheck",
+            "/{eventId}/precheck-close",
+            "/{eventId}/close-precheck"
+    })
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer')")
+    public ResponseEntity<ApiResponse<EventLockPrecheckResponse>> getLockPrecheck(@PathVariable String eventId) {
+        EventLockPrecheckResponse response = eventService.getLockPrecheck(eventId);
+        return ResponseEntity.ok(ApiResponse.success(response, "Quét kiểm tra điều kiện khóa sổ thành công"));
     }
 
     /**

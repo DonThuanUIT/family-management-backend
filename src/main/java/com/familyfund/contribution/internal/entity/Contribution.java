@@ -31,7 +31,7 @@ public class Contribution {
     @Column(name = "payer_member_id", length = 20, nullable = false)
     private String payerMemberId;
 
-    @Column(name = "receiver_account_id", length = 20, nullable = false)
+    @Column(name = "receiver_account_id", length = 20)
     private String receiverAccountId;
 
     @CreationTimestamp

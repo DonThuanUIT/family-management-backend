@@ -60,6 +60,16 @@ public class TaskController {
         return ResponseEntity.ok(ApiResponse.success(response, "Phân công công việc thành công"));
     }
 
+    @PostMapping("/{taskId}/complete")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember')")
+    public ResponseEntity<ApiResponse<TaskResponse>> completeTask(
+            @PathVariable String eventId,
+            @PathVariable String taskId
+    ) {
+        TaskResponse response = taskService.completeTask(eventId, taskId);
+        return ResponseEntity.ok(ApiResponse.success(response, "Đã đánh dấu công việc hoàn thành"));
+    }
+
     /**
      * Lấy danh sách công việc của sự kiện kèm bộ lọc tuỳ chọn (trạng thái, người nhận, nhánh phụ trách).
      */

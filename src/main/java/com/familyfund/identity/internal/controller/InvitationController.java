@@ -65,6 +65,12 @@ public class InvitationController {
         return ResponseEntity.ok(ApiResponse.success(invites, "Lấy danh sách mã mời thành công"));
     }
 
+    @GetMapping("/manage")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
+    public ResponseEntity<ApiResponse<List<InviteCodeResponse>>> getManagedInvites() {
+        return ResponseEntity.ok(ApiResponse.success(invitationService.getManagedInvites()));
+    }
+
     /**
      * Retrieves invitation code details for preview (Public access for US-17 onboarding).
      */

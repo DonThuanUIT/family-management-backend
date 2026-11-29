@@ -297,6 +297,7 @@ class EventServiceImplTest {
             // Ongoing -> Ended
             eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.Ended));
             assertEquals(EventStatus.Ended, event.getStatus());
+            assertTrue(eventService.getLockPrecheck(EVENT_ID).canClose());
 
             // Ended -> Closed
             EventPersonnel personnel = EventPersonnel.builder()
@@ -312,6 +313,27 @@ class EventServiceImplTest {
             assertNotNull(event.getClosedAt());
             assertTrue(personnel.getIsReadOnly());
             verify(eventPersonnelRepository).saveAll(any());
+        }
+
+        @Test
+        void precheckAndCloseBothBlockOngoingEventWithNoOutstandingItems() {
+            Event event = Event.builder()
+                    .eventId(EVENT_ID)
+                    .clanId(CLAN_ID)
+                    .status(EventStatus.Ongoing)
+                    .build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+
+            var precheck = eventService.getLockPrecheck(EVENT_ID);
+            assertFalse(precheck.canClose());
+            assertEquals(0, precheck.needsExplanationCount());
+            assertEquals(0, precheck.unsettledAdvanceCount());
+            assertEquals(0, precheck.uncompletedTaskCount());
+
+            var error = assertThrows(BusinessRuleException.class, () ->
+                    eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.Closed)));
+            assertTrue(precheck.summaryMessage().contains(error.getMessage()));
+            assertEquals(EventStatus.Ongoing, event.getStatus());
         }
 
         @Test

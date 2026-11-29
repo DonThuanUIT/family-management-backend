@@ -46,6 +46,13 @@ public interface EventQueryService {
     Set<String> findOrganizerMemberIds(String eventId);
 
     /**
+     * Resolves member IDs of event treasurers (EventTreasurer) for a given event (US-54).
+     */
+    default Set<String> findTreasurerMemberIds(String eventId) {
+        return Set.of();
+    }
+
+    /**
      * Checks whether a member currently holds a specific contextual event role (e.g., {@code EventTreasurer})
      * in any event belonging to the specified clan (US-60).
      */

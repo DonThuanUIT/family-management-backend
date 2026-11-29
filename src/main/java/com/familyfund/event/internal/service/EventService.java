@@ -6,6 +6,7 @@ import com.familyfund.event.internal.dto.request.UpdateEventRequest;
 import com.familyfund.event.internal.dto.request.UpdateEventStatusRequest;
 import com.familyfund.event.internal.dto.response.EventBudgetSummaryResponse;
 import com.familyfund.event.internal.dto.response.EventDetailResponse;
+import com.familyfund.event.internal.dto.response.EventLockPrecheckResponse;
 import com.familyfund.event.internal.dto.response.EventNotificationResponse;
 import com.familyfund.event.internal.dto.response.EventPersonnelResponse;
 import com.familyfund.event.internal.dto.response.EventResponse;
@@ -41,4 +42,13 @@ public interface EventService {
      * @return {@link EventBudgetSummaryResponse} chứa báo cáo so sánh ngân sách và cờ cảnh báo
      */
     EventBudgetSummaryResponse getEventBudgetSummary(String eventId);
+
+    /**
+     * Quét tự động các điều kiện trước khi khóa sổ sự kiện: kiểm tra các khoản chi NeedsExplanation,
+     * tạm ứng chưa tất toán, và công việc chưa hoàn thành (US-57).
+     *
+     * @param eventId Mã sự kiện cần kiểm tra điều kiện khóa sổ
+     * @return {@link EventLockPrecheckResponse} báo cáo chi tiết tồn đọng
+     */
+    EventLockPrecheckResponse getLockPrecheck(String eventId);
 }

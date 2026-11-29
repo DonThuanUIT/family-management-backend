@@ -62,6 +62,8 @@ public interface InvitationService {
      */
     List<InviteCodeResponse> getActiveGeneralInvites();
 
+    List<InviteCodeResponse> getManagedInvites();
+
     /**
      * Retrieves details of a specific invitation code if valid and active (US-16, US-17).
      *

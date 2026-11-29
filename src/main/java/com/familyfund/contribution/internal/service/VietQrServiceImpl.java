@@ -1,284 +1,268 @@
 package com.familyfund.contribution.internal.service;
 
 import com.familyfund.contribution.api.dto.PaymentMethod;
-import com.familyfund.contribution.internal.dto.request.GenerateVietQrRequest;
-import com.familyfund.contribution.internal.dto.request.RecordCashContributionRequest;
-import com.familyfund.contribution.internal.dto.request.VietQrWebhookPayload;
-import com.familyfund.contribution.internal.dto.response.ElectronicReceiptResponse;
-import com.familyfund.contribution.internal.dto.response.VietQrResponse;
-import com.familyfund.contribution.internal.dto.response.WebhookPaymentResultResponse;
-import com.familyfund.contribution.internal.entity.CashContribution;
-import com.familyfund.contribution.internal.entity.PaymentWebhook;
+import com.familyfund.contribution.internal.dto.request.*;
+import com.familyfund.contribution.internal.dto.response.*;
 import com.familyfund.contribution.internal.repository.CashContributionRepository;
-import com.familyfund.contribution.internal.repository.PaymentWebhookRepository;
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.core.utils.BankBinDirectory;
+import com.familyfund.contribution.internal.util.MoneyToWordsConverter;
 import com.familyfund.event.api.EventQueryService;
+import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventStatus;
 import com.familyfund.event.api.dto.EventSummaryDto;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.api.dto.ClanBankingInfoDto;
 import com.familyfund.genealogy.api.dto.MemberSummaryDto;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
-import java.util.Optional;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class VietQrServiceImpl implements VietQrService {
-
-    private static final Pattern TRANSFER_CONTENT_PATTERN =
-            Pattern.compile("(?i)FFUND\\s+(\\S+)\\s+(\\S+)");
-
-    @Value("${app.vietqr.bank-bin:970436}")
-    private String bankBin;
-
-    @Value("${app.vietqr.account-number:1023456789}")
-    private String accountNumber;
-
-    @Value("${app.vietqr.account-name:QUY DONG HO GIA TOC}")
-    private String accountName;
+    private static final Pattern PAYMENT_REFERENCE = Pattern.compile("(?i)\\b(FFQ[A-F0-9]{24})\\b");
 
     @Value("${app.vietqr.template:compact2}")
     private String template;
 
     private final CashContributionService cashContributionService;
     private final CashContributionRepository cashContributionRepository;
-    private final PaymentWebhookRepository paymentWebhookRepository;
     private final EventQueryService eventQueryService;
     private final GenealogyQueryService genealogyQueryService;
     private final CurrentUserProvider currentUserProvider;
+    private final JdbcClient jdbc;
+    private final ObjectMapper objectMapper;
+
+    @Override
+    @Transactional
+    public VietQrResponse generateVietQr(GenerateVietQrRequest request) {
+        String owner = requireAccount();
+        EventSummaryDto event = requireOpenEvent(request.eventId(), TenantContext.getClanId());
+        String callerMember = currentUserProvider.currentMemberId()
+                .orElseThrow(() -> new AccessDeniedException("Tài khoản chưa liên kết hồ sơ thành viên"));
+        MemberSummaryDto member = requireMember(callerMember, event.clanId());
+        if (request.memberId() != null && !request.memberId().isBlank()
+                && !member.memberId().equals(request.memberId())) {
+            throw new AccessDeniedException("Chỉ có thể tạo VietQR bằng hồ sơ của bạn");
+        }
+        if (request.amount().stripTrailingZeros().scale() > 0 || request.amount().precision() - request.amount().scale() > 16) {
+            throw new BusinessRuleException("Số tiền đóng góp phải là số nguyên VND hợp lệ");
+        }
+        List<MemberAllocationRequest> allocations = request.allocations() == null ? List.of() : request.allocations();
+        verifyAllocations(allocations, request.amount(), event.clanId());
+        ClanBankingInfoDto banking = genealogyQueryService.getClanBankingInfo(event.clanId())
+                .filter(info -> info.bankBin() != null && info.bankBin().matches("[0-9]{6}")
+                        && info.bankAccountNumber() != null && !info.bankAccountNumber().isBlank()
+                        && info.bankAccountName() != null && !info.bankAccountName().isBlank())
+                .orElseThrow(() -> new BusinessRuleException("Dòng họ chưa cấu hình tài khoản nhận VietQR"));
+        String accountNumber = banking.bankAccountNumber().trim();
+        String accountName = banking.bankAccountName().trim();
+        String qrTemplate = banking.qrTemplate() == null || banking.qrTemplate().isBlank() ? template : banking.qrTemplate();
+        String paymentId = "FFQ" + UUID.randomUUID().toString().replace("-", "").substring(0, 24).toUpperCase(Locale.ROOT);
+        jdbc.sql("""
+                INSERT INTO vietqr_contribution_payments
+                    (payment_id, clan_id, event_id, payer_member_id, requested_by, amount, bank_account_number, allocations_json)
+                VALUES (:id, :clan, :event, :payer, :owner, :amount, :account, :allocations)
+                """)
+                .param("id", paymentId).param("clan", event.clanId()).param("event", event.eventId())
+                .param("payer", member.memberId()).param("owner", owner).param("amount", request.amount())
+                .param("account", accountNumber).param("allocations", objectMapper.writeValueAsString(allocations))
+                .update();
+        long amount = request.amount().longValueExact();
+        String url = String.format("https://img.vietqr.io/image/%s-%s-%s.png?amount=%d&addInfo=%s&accountName=%s",
+                banking.bankBin(), accountNumber, qrTemplate, amount, paymentId,
+                URLEncoder.encode(accountName, StandardCharsets.UTF_8));
+        String payload = String.format("vietqr://transfer?bin=%s&acc=%s&amt=%d&desc=%s",
+                banking.bankBin(), accountNumber, amount, paymentId);
+        return new VietQrResponse(url, payload, banking.bankBin(), BankBinDirectory.lookupBankName(banking.bankBin()),
+                accountNumber, accountName, request.amount(), paymentId, event.eventId(), event.eventName(),
+                member.memberId(), member.fullName(), paymentId);
+    }
 
     @Override
     @Transactional(readOnly = true)
-    public VietQrResponse generateVietQr(GenerateVietQrRequest request) {
-        final String targetMemberId = (request.memberId() != null && !request.memberId().isBlank())
-                ? request.memberId()
-                : currentUserProvider.currentMemberId()
-                .orElseThrow(() -> new BusinessRuleException("Member ID is required to generate personalized VietQR"));
-
-        // 1. Verify Event
-        EventSummaryDto eventSummary = eventQueryService.findEventSummary(request.eventId())
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found with ID: " + request.eventId()));
-
-        if (eventSummary.status() == EventStatus.Closed) {
-            throw new BusinessRuleException("Cannot generate VietQR contribution for a closed event");
+    public ElectronicReceiptResponse getPaymentReceipt(String paymentId) {
+        Payment payment = findPayment(paymentId, false);
+        if (!payment.clanId().equals(TenantContext.getClanId()) || !payment.owner().equals(requireAccount())) {
+            throw missingPayment(paymentId);
         }
-
-        // 2. Verify Member
-        MemberSummaryDto member = genealogyQueryService.findMemberSummary(targetMemberId)
-                .orElseThrow(() -> new ResourceNotFoundException("Member not found with ID: " + targetMemberId));
-
-        // 3. Build standardized transfer description: FFUND {eventId} {memberId}
-        String transferContent = String.format("FFUND %s %s", request.eventId().trim(), targetMemberId.trim());
-
-        // 4. Resolve Clan beneficiary banking info (multi-tenancy) with fallback to application config
-        String targetBankBin = bankBin;
-        String targetAccountNumber = accountNumber;
-        String targetAccountName = accountName;
-        String targetTemplate = template;
-
-        Optional<ClanBankingInfoDto> clanBankingOpt = genealogyQueryService.getClanBankingInfo(eventSummary.clanId());
-        if (clanBankingOpt.isPresent()) {
-            ClanBankingInfoDto clanBanking = clanBankingOpt.get();
-            if (clanBanking.bankBin() != null && !clanBanking.bankBin().isBlank()) {
-                targetBankBin = clanBanking.bankBin().trim();
-            }
-            if (clanBanking.bankAccountNumber() != null && !clanBanking.bankAccountNumber().isBlank()) {
-                targetAccountNumber = clanBanking.bankAccountNumber().trim();
-            }
-            if (clanBanking.bankAccountName() != null && !clanBanking.bankAccountName().isBlank()) {
-                targetAccountName = clanBanking.bankAccountName().trim();
-            }
-            if (clanBanking.qrTemplate() != null && !clanBanking.qrTemplate().isBlank()) {
-                targetTemplate = clanBanking.qrTemplate().trim();
-            }
-        }
-
-        // 5. Construct QuickLink VietQR image URL
-        String encodedContent = URLEncoder.encode(transferContent, StandardCharsets.UTF_8);
-        String encodedAccountName = URLEncoder.encode(targetAccountName, StandardCharsets.UTF_8);
-        long amountValue = request.amount().longValue();
-
-        String qrCodeUrl = String.format(
-                "https://img.vietqr.io/image/%s-%s-%s.png?amount=%d&addInfo=%s&accountName=%s",
-                targetBankBin, targetAccountNumber, targetTemplate, amountValue, encodedContent, encodedAccountName
-        );
-
-        // 6. Construct EMVCo Payload representation
-        String qrPayload = String.format("vietqr://transfer?bin=%s&acc=%s&amt=%d&desc=%s",
-                targetBankBin, targetAccountNumber, amountValue, encodedContent);
-
-        return new VietQrResponse(
-                qrCodeUrl,
-                qrPayload,
-                targetBankBin,
-                BankBinDirectory.lookupBankName(targetBankBin),
-                targetAccountNumber,
-                targetAccountName,
-                request.amount(),
-                transferContent,
-                eventSummary.eventId(),
-                eventSummary.eventName(),
-                member.memberId(),
-                member.fullName()
-        );
+        return payment.contributionId() == null ? null : receipt(payment);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(readOnly = true)
+    public List<UnreconciledContributionResponse> getPendingPayments(String eventId) {
+        EventSummaryDto event = requireOpenEvent(eventId, TenantContext.getClanId());
+        requireTreasurer(eventId, event.clanId());
+        return jdbc.sql("""
+                SELECT * FROM vietqr_contribution_payments
+                WHERE clan_id = :clan AND event_id = :event AND contribution_id IS NULL
+                ORDER BY created_at DESC
+                """).param("clan", event.clanId()).param("event", eventId)
+                .query((row, index) -> mapPayment(row)).list().stream()
+                .map(payment -> new UnreconciledContributionResponse(payment.id(), payment.id(), event.eventId(),
+                        event.eventName(), payment.memberId(),
+                        requireMember(payment.memberId(), event.clanId()).fullName(),
+                        payment.amount(), MoneyToWordsConverter.toVietnameseWords(payment.amount()),
+                        payment.createdAt(), null, null, false))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public ElectronicReceiptResponse confirmPayment(String paymentId, ReconcileContributionRequest request) {
+        Payment payment = findPayment(paymentId, true);
+        EventSummaryDto event = requireOpenEvent(payment.eventId(), TenantContext.getClanId());
+        requireTreasurer(event.eventId(), event.clanId());
+        String accountId = requireAccount();
+        return complete(payment, request.bankTransactionCode().strip(), request.transferProofUrl(), accountId, accountId);
+    }
+
+    @Override
+    @Transactional
     public WebhookPaymentResultResponse processPaymentWebhook(VietQrWebhookPayload payload) {
-        log.info("Processing inbound payment webhook: refCode={}, amount={}, content={}",
-                payload.referenceCode(), payload.transferAmount(), payload.content());
-
-        String refCode = payload.referenceCode();
-        if (refCode == null || refCode.isBlank()) {
-            refCode = payload.code() != null ? payload.code() : "TXN_" + UUID.randomUUID().toString().substring(0, 8);
+        String bankCode = payload.referenceCode() == null ? "" : payload.referenceCode().strip();
+        var matcher = PAYMENT_REFERENCE.matcher(payload.content() == null ? "" : payload.content());
+        if (bankCode.isEmpty() || bankCode.length() > 100 || !"in".equalsIgnoreCase(payload.transferType())
+                || !matcher.find()) {
+            return rejected(bankCode);
+        }
+        String paymentId = matcher.group(1).toUpperCase(Locale.ROOT);
+        if (matcher.find()) return rejected(bankCode);
+        Payment payment = jdbc.sql("SELECT * FROM vietqr_contribution_payments WHERE payment_id = :id FOR UPDATE")
+                .param("id", paymentId).query((row, index) -> mapPayment(row)).optional().orElse(null);
+        if (payment == null || payload.transferAmount() == null
+                || payment.amount().compareTo(payload.transferAmount()) != 0
+                || !payment.bankAccount().equals(payload.accountNumber() == null ? "" : payload.accountNumber().strip())) {
+            return rejected(bankCode);
         }
 
-        // 1. Idempotency Check
-        Optional<PaymentWebhook> existingWebhook = paymentWebhookRepository.findByReferenceCode(refCode);
-        if (existingWebhook.isPresent()) {
-            PaymentWebhook existing = existingWebhook.get();
-            log.info("Duplicate webhook received for refCode: {}, returning existing contribution {}",
-                    refCode, existing.getContributionId());
-            ElectronicReceiptResponse existingReceipt = null;
-            if (existing.getContributionId() != null) {
-                Optional<CashContribution> cashOpt = cashContributionRepository.findById(existing.getContributionId());
-                if (cashOpt.isPresent() && cashOpt.get().getReceiptNumber() != null) {
-                    try {
-                        existingReceipt = cashContributionService.getReceiptByReceiptNumber(cashOpt.get().getReceiptNumber());
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-            return new WebhookPaymentResultResponse(
-                    true,
-                    "Webhook transaction already processed (idempotent)",
-                    refCode,
-                    existing.getContributionId(),
-                    existingReceipt != null ? existingReceipt.receiptNumber() : null,
-                    existingReceipt
-            );
-        }
-
-        BigDecimal amount = payload.transferAmount();
-        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
-            recordWebhookLog(refCode, payload, "Failed", null);
-            return new WebhookPaymentResultResponse(false, "Invalid transaction amount", refCode, null, null);
-        }
-
-        // 2. Parse transfer content for standard format: FFUND {eventId} {memberId}
-        String content = payload.content();
-        if (content == null || content.isBlank()) {
-            recordWebhookLog(refCode, payload, "Ignored", null);
-            return new WebhookPaymentResultResponse(false, "Transfer content is empty", refCode, null, null);
-        }
-
-        Matcher matcher = TRANSFER_CONTENT_PATTERN.matcher(content);
-        if (!matcher.find()) {
-            recordWebhookLog(refCode, payload, "Ignored", null);
-            return new WebhookPaymentResultResponse(
-                    false,
-                    "Transfer content does not match standard pattern 'FFUND {eventId} {memberId}'",
-                    refCode,
-                    null,
-                    null
-            );
-        }
-
-        String eventId = matcher.group(1);
-        String memberId = matcher.group(2);
-
-        // 3. Verify event and member
-        EventSummaryDto eventSummary = eventQueryService.findEventSummary(eventId).orElse(null);
-        if (eventSummary == null) {
-            recordWebhookLog(refCode, payload, "Failed", null);
-            return new WebhookPaymentResultResponse(false, "Event not found: " + eventId, refCode, null, null);
-        }
-
-        MemberSummaryDto member = genealogyQueryService.findMemberSummary(memberId).orElse(null);
-        if (member == null) {
-            recordWebhookLog(refCode, payload, "Failed", null);
-            return new WebhookPaymentResultResponse(false, "Member not found: " + memberId, refCode, null, null);
-        }
-
-        // 4. Automatically record cash contribution as BankTransfer
-        String originalClanId = TenantContext.getClanId();
+        String originalClan = TenantContext.getClanId();
         try {
-            TenantContext.setClanId(eventSummary.clanId());
-
-            RecordCashContributionRequest contributionRequest = new RecordCashContributionRequest(
-                    eventId,
-                    memberId,
-                    amount,
-                    PaymentMethod.BankTransfer,
-                    payload.allocations() != null && !payload.allocations().isEmpty() ? payload.allocations() : null
-            );
-
-            ElectronicReceiptResponse receipt = cashContributionService.recordCashContribution(contributionRequest);
-
-            // 5. Update bank reconciliation details on cash contribution
-            Optional<CashContribution> cashOpt = cashContributionRepository.findById(receipt.contributionId());
-            if (cashOpt.isPresent()) {
-                CashContribution cash = cashOpt.get();
-                cash.setBankTransactionCode(refCode);
-                cash.setIsReconciled(true);
-                cash.setReconciledAt(Instant.now());
-                cash.setReconciledBy("VietQR-Webhook");
-                cashContributionRepository.save(cash);
-            }
-
-            // 6. Record processed webhook log
-            recordWebhookLog(refCode, payload, "Processed", receipt.contributionId());
-
-            return new WebhookPaymentResultResponse(
-                    true,
-                    "Payment verified, cash contribution recorded and electronic receipt issued successfully",
-                    refCode,
-                    receipt.contributionId(),
-                    receipt.receiptNumber(),
-                    receipt
-            );
+            TenantContext.setClanId(payment.clanId());
+            ElectronicReceiptResponse receipt = complete(payment, bankCode, null, "VietQR-Webhook", null);
+            return new WebhookPaymentResultResponse(true, "Đã xác nhận chuyển khoản VietQR", bankCode,
+                    receipt.contributionId(), receipt.receiptNumber(), receipt);
         } finally {
-            if (originalClanId != null) {
-                TenantContext.setClanId(originalClanId);
-            } else {
-                TenantContext.clear();
-            }
+            TenantContext.setClanId(originalClan);
         }
     }
 
-    private void recordWebhookLog(String refCode, VietQrWebhookPayload payload, String status, String contributionId) {
-        PaymentWebhook webhook = PaymentWebhook.builder()
-                .webhookId("WH_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16))
-                .referenceCode(refCode)
-                .gateway(payload.gateway() != null ? payload.gateway() : "VietQR")
-                .amount(payload.transferAmount() != null ? payload.transferAmount() : BigDecimal.ZERO)
-                .transferContent(payload.content())
-                .status(status)
-                .contributionId(contributionId)
-                .build();
-
-        paymentWebhookRepository.save(webhook);
+    private ElectronicReceiptResponse complete(Payment payment, String bankCode, String proof, String confirmedBy,
+                                               String receiver) {
+        if (payment.contributionId() != null) {
+            if (bankCode.equals(payment.bankCode())) return receipt(payment);
+            throw new BusinessRuleException("Lượt VietQR đã được xác nhận bằng giao dịch khác");
+        }
+        cashContributionRepository.lockBankTransactionCode(bankCode);
+        if (cashContributionRepository.findByBankTransactionCode(bankCode).isPresent()) {
+            throw new BusinessRuleException("Giao dịch ngân hàng đã được ghi nhận");
+        }
+        var allocations = objectMapper.readValue(payment.allocations(), MemberAllocationRequest[].class);
+        ElectronicReceiptResponse receipt = cashContributionService.recordVerifiedTransfer(
+                new RecordCashContributionRequest(payment.eventId(), payment.memberId(), payment.amount(),
+                        PaymentMethod.BankTransfer, List.of(allocations)),
+                bankCode, proof, confirmedBy, receiver);
+        jdbc.sql("""
+                UPDATE vietqr_contribution_payments SET contribution_id = :contribution, bank_transaction_code = :code
+                WHERE payment_id = :id
+                """).param("contribution", receipt.contributionId()).param("code", bankCode).param("id", payment.id()).update();
+        return receipt;
     }
 
-    private String lookupBankName(String bin) {
-        return BankBinDirectory.lookupBankName(bin);
+    private ElectronicReceiptResponse receipt(Payment payment) {
+        var cash = cashContributionRepository.findById(payment.contributionId()).orElseThrow(() -> missingPayment(payment.id()));
+        return cashContributionService.getReceiptByReceiptNumber(cash.getReceiptNumber());
     }
+
+    private void verifyAllocations(List<MemberAllocationRequest> allocations, BigDecimal amount, String clanId) {
+        if (allocations.isEmpty()) return;
+        Set<String> members = new HashSet<>();
+        BigDecimal total = BigDecimal.ZERO;
+        for (var allocation : allocations) {
+            if (!members.add(allocation.memberId()) || allocation.amount().signum() <= 0
+                    || allocation.amount().stripTrailingZeros().scale() > 0) {
+                throw new BusinessRuleException("Phân bổ đóng góp phải dùng số nguyên VND và không trùng thành viên");
+            }
+            requireMember(allocation.memberId(), clanId);
+            total = total.add(allocation.amount());
+        }
+        if (amount.compareTo(total) != 0) {
+            throw new BusinessRuleException("Tổng phân bổ phải bằng số tiền chuyển khoản");
+        }
+    }
+
+    private MemberSummaryDto requireMember(String id, String clanId) {
+        return genealogyQueryService.findMemberSummary(id).filter(member -> clanId.equals(member.clanId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thành viên trong dòng họ"));
+    }
+
+    private EventSummaryDto requireOpenEvent(String id, String clanId) {
+        EventSummaryDto event = eventQueryService.findEventSummary(id).filter(item -> clanId.equals(item.clanId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện trong dòng họ"));
+        if (event.status() == EventStatus.Closed) throw new BusinessRuleException("Sự kiện đã khóa sổ");
+        return event;
+    }
+
+    private void requireTreasurer(String eventId, String clanId) {
+        String memberId = currentUserProvider.currentMemberId()
+                .orElseThrow(() -> new AccessDeniedException("Tài khoản chưa liên kết hồ sơ thành viên"));
+        requireMember(memberId, clanId);
+        if (currentUserProvider.hasAuthority(SystemRoles.ADMIN) || currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) return;
+        Set<EventRole> roles = eventQueryService.getMemberRolesInEvent(eventId, memberId);
+        if (!roles.contains(EventRole.EventTreasurer) && !roles.contains(EventRole.HeadOfOrganizer)) {
+            throw new AccessDeniedException("Bạn không có quyền đối soát sự kiện này");
+        }
+    }
+
+    private String requireAccount() {
+        return currentUserProvider.currentAccountId()
+                .orElseThrow(() -> new AccessDeniedException("Vui lòng đăng nhập"));
+    }
+
+    private Payment findPayment(String id, boolean lock) {
+        String sql = "SELECT * FROM vietqr_contribution_payments WHERE payment_id = :id";
+        return jdbc.sql(lock ? sql + " FOR UPDATE" : sql).param("id", id)
+                .query((row, index) -> mapPayment(row)).optional().orElseThrow(() -> missingPayment(id));
+    }
+
+    private Payment mapPayment(ResultSet row) throws SQLException {
+        return new Payment(row.getString("payment_id"), row.getString("clan_id"), row.getString("event_id"),
+                row.getString("payer_member_id"), row.getString("requested_by"), row.getBigDecimal("amount"),
+                row.getString("bank_account_number"), row.getString("allocations_json"), row.getTimestamp("created_at").toInstant(),
+                row.getString("contribution_id"), row.getString("bank_transaction_code"));
+    }
+
+    private ResourceNotFoundException missingPayment(String id) {
+        return new ResourceNotFoundException("Lượt VietQR", "paymentId", id);
+    }
+
+    private WebhookPaymentResultResponse rejected(String bankCode) {
+        return new WebhookPaymentResultResponse(false, "Giao dịch không khớp lượt VietQR", bankCode, null, null);
+    }
+
+    private record Payment(String id, String clanId, String eventId, String memberId, String owner, BigDecimal amount,
+            String bankAccount, String allocations, Instant createdAt, String contributionId, String bankCode) {}
 }

@@ -149,11 +149,8 @@ class TaskWorkflowIntegrationTest {
             return t;
         });
 
-        when(eventTaskRepository.findByTaskIdAndEvent_ClanId(any(), eq(CLAN_ID)))
-                .thenAnswer(invocation -> {
-                    String tId = invocation.getArgument(0);
-                    return Optional.ofNullable(taskStore.get(tId));
-                });
+        when(eventTaskRepository.findForUpdate(any(), eq(CLAN_ID)))
+                .thenAnswer(invocation -> Optional.ofNullable(taskStore.get(invocation.getArgument(0))));
     }
 
     @AfterEach
@@ -250,6 +247,8 @@ class TaskWorkflowIntegrationTest {
         when(eventRepository.existsByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(true);
         when(genealogyQueryService.getBranchName(CLAN_ID, BRANCH_ID)).thenReturn(Optional.of("Chi Trưởng"));
 
+        when(eventTaskRepository.findByTaskIdAndEvent_ClanId(generatedTaskId, CLAN_ID))
+                .thenAnswer(invocation -> Optional.ofNullable(taskStore.get(generatedTaskId)));
         TaskResponse detailResponse = taskService.getTaskDetail(EVENT_ID, generatedTaskId);
         assertEquals("Nguyễn Trường An", detailResponse.assignedMemberName());
         assertEquals("Chi Trưởng", detailResponse.assignedBranchName());

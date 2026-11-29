@@ -417,7 +417,7 @@ class InKindContributionServiceImplTest {
 
         EventSummaryDto eventSummary = new EventSummaryDto(EVENT_ID, CLAN_ID, "Giỗ Tổ 2026", EventStatus.Ongoing, Instant.now());
 
-        when(inKindContributionRepository.findById(contributionId)).thenReturn(Optional.of(inKind));
+        when(inKindContributionRepository.findForLifecycleUpdate(contributionId)).thenReturn(Optional.of(inKind));
         when(contributionRepository.findById(contributionId)).thenReturn(Optional.of(contribution));
         when(eventQueryService.findEventSummary(EVENT_ID)).thenReturn(Optional.of(eventSummary));
 
@@ -458,7 +458,7 @@ class InKindContributionServiceImplTest {
 
         EventSummaryDto eventSummary = new EventSummaryDto(EVENT_ID, CLAN_ID, "Giỗ Tổ 2026", EventStatus.Ended, Instant.now());
 
-        when(inKindContributionRepository.findById(contributionId)).thenReturn(Optional.of(inKind));
+        when(inKindContributionRepository.findForLifecycleUpdate(contributionId)).thenReturn(Optional.of(inKind));
         when(contributionRepository.findById(contributionId)).thenReturn(Optional.of(contribution));
         when(eventQueryService.findEventSummary(EVENT_ID)).thenReturn(Optional.of(eventSummary));
         when(clanAssetRepository.findByOriginContributionId(contributionId)).thenReturn(List.of());
@@ -504,7 +504,7 @@ class InKindContributionServiceImplTest {
 
         EventSummaryDto closedEvent = new EventSummaryDto(EVENT_ID, CLAN_ID, "Giỗ Tổ 2026", EventStatus.Closed, Instant.now());
 
-        when(inKindContributionRepository.findById(contributionId)).thenReturn(Optional.of(inKind));
+        when(inKindContributionRepository.findForLifecycleUpdate(contributionId)).thenReturn(Optional.of(inKind));
         when(contributionRepository.findById(contributionId)).thenReturn(Optional.of(contribution));
         when(eventQueryService.findEventSummary(EVENT_ID)).thenReturn(Optional.of(closedEvent));
 
@@ -533,7 +533,7 @@ class InKindContributionServiceImplTest {
 
         EventSummaryDto eventSummary = new EventSummaryDto(EVENT_ID, CLAN_ID, "Giỗ Tổ 2026", EventStatus.Ongoing, Instant.now());
 
-        when(inKindContributionRepository.findById(contributionId)).thenReturn(Optional.of(inKind));
+        when(inKindContributionRepository.findForLifecycleUpdate(contributionId)).thenReturn(Optional.of(inKind));
         when(contributionRepository.findById(contributionId)).thenReturn(Optional.of(contribution));
         when(eventQueryService.findEventSummary(EVENT_ID)).thenReturn(Optional.of(eventSummary));
 

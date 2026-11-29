@@ -207,6 +207,51 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
 
     // ------------------------------------------------------------------------- Helpers & Validation
 
+    @Override
+    @Transactional
+    public void sendSettlementReminder(String voucherId, String customMessage) {
+        String clanId = TenantContext.getClanId();
+        AdvanceVoucher voucher = advanceVoucherRepository.findForSettlementUpdate(voucherId)
+                .filter(candidate -> clanId.equals(candidate.getClanId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Phiếu tạm ứng", "advanceVoucherId", voucherId));
+        EventTaskSummaryDto task = eventQueryService.findTaskSummary(voucher.getTaskId())
+                .filter(candidate -> clanId.equals(candidate.clanId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Công việc", "taskId", voucher.getTaskId()));
+        if (!isAuthorizedBranchHead(voucher)) {
+            validateBtcAuthorization(task.eventId(), clanId);
+        }
+        if (voucher.getStatus() != AdvanceVoucherStatus.QuaHan || eventQueryService.isEventClosed(task.eventId())) {
+            throw new BusinessRuleException("Chỉ có thể đôn đốc phiếu quá hạn của sự kiện chưa khóa sổ");
+        }
+
+        AccountSummaryDto recipient = identityRoleCommandService.findAccountByMemberId(voucher.getRecipientMemberId())
+                .orElseThrow(() -> new BusinessRuleException("Người nhận tạm ứng chưa có tài khoản để nhận thông báo"));
+        String content = customMessage == null || customMessage.isBlank()
+                ? "Phiếu tạm ứng " + voucherId + " cho công việc “" + task.taskName()
+                    + "” đã quá hạn. Vui lòng nộp chứng từ hoặc hoàn lại tiền tạm ứng."
+                : customMessage.strip();
+        notificationService.notify(NotificationCommand.builder()
+                .clanId(clanId)
+                .recipientAccountId(recipient.accountId())
+                .category(NotificationCategory.Finance)
+                .title("Đôn đốc quyết toán phiếu " + voucherId)
+                .content(content)
+                .referenceType("ADVANCE_VOUCHER")
+                .referenceId(voucherId)
+                .build());
+    }
+
+    private boolean isAuthorizedBranchHead(AdvanceVoucher voucher) {
+        if (!currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)) return false;
+        String ownBranch = currentUserProvider.currentMemberId()
+                .flatMap(genealogyQueryService::findMemberSummary)
+                .filter(member -> voucher.getClanId().equals(member.clanId()))
+                .map(MemberSummaryDto::branchId).orElse(null);
+        return ownBranch != null && genealogyQueryService.findMemberSummary(voucher.getRecipientMemberId())
+                .filter(member -> voucher.getClanId().equals(member.clanId()))
+                .map(MemberSummaryDto::branchId).filter(ownBranch::equals).isPresent();
+    }
+
     private void validateBtcAuthorization(String eventId, String clanId) {
         if (currentUserProvider.hasAuthority(SystemRoles.ADMIN)) {
             return;

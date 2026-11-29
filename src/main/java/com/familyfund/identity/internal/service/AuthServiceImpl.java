@@ -58,13 +58,17 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public AuthTokenResponse refreshToken(RefreshTokenRequest request) {
         String token = request.refreshToken().trim();
-        if (!jwtTokenProvider.validateToken(token)) {
+        if (!jwtTokenProvider.validateToken(token) || !jwtTokenProvider.isRefreshToken(token)) {
             throw new BadRequestException("Refresh token không hợp lệ hoặc đã hết hạn");
         }
 
         String accountId = jwtTokenProvider.getAccountId(token);
         UserAccount userAccount = userAccountRepository.findById(accountId)
                 .orElseThrow(() -> new BadRequestException("Tài khoản không tồn tại"));
+
+        if (userAccount.getSessionVersion() != jwtTokenProvider.getSessionVersion(token)) {
+            throw new BadRequestException("Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.");
+        }
 
         if (userAccount.getAccountStatus() != AccountStatus.Active) {
             throw new BadRequestException("Tài khoản không hoạt động");
@@ -87,17 +91,15 @@ public class AuthServiceImpl implements AuthService {
                 .map(SystemRole::getRoleId)
                 .collect(Collectors.toSet());
 
-        String accessToken = jwtTokenProvider.generateAccessToken(
-                userAccount.getAccountId(),
-                clanId,
-                memberId,
-                fullName,
-                roles
-        );
+        long version = userAccount.getSessionVersion();
+        String accessToken = version == 0
+                ? jwtTokenProvider.generateAccessToken(userAccount.getAccountId(), clanId, memberId, fullName, roles)
+                : jwtTokenProvider.generateAccessToken(userAccount.getAccountId(), clanId, memberId, fullName, roles, version);
 
         String refreshToken = existingRefreshToken != null
                 ? existingRefreshToken
-                : jwtTokenProvider.generateRefreshToken(userAccount.getAccountId());
+                : (version == 0 ? jwtTokenProvider.generateRefreshToken(userAccount.getAccountId())
+                        : jwtTokenProvider.generateRefreshToken(userAccount.getAccountId(), version));
 
         log.info("Issued JWT tokens for account [{}], clan [{}], roles {}",
                 userAccount.getAccountId(), clanId, roles);

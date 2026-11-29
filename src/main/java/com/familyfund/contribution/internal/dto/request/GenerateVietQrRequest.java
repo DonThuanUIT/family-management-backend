@@ -4,8 +4,10 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.Valid;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * Request payload to generate a dynamic VietQR payment code for clan contributions (US-53 Task #186).
@@ -21,6 +23,10 @@ public record GenerateVietQrRequest(
         BigDecimal amount,
 
         @Size(max = 255, message = "Note cannot exceed 255 characters")
-        String note
+        String note,
+        @Size(max = 100) List<@Valid @NotNull MemberAllocationRequest> allocations
 ) {
+    public GenerateVietQrRequest(String eventId, String memberId, BigDecimal amount, String note) {
+        this(eventId, memberId, amount, note, null);
+    }
 }

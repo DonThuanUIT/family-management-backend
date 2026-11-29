@@ -1,5 +1,6 @@
 package com.familyfund.finance.internal.repository;
 
+import com.familyfund.finance.api.dto.LedgerTransactionType;
 import com.familyfund.finance.internal.entity.ImmutableLedger;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -34,6 +35,9 @@ public interface ImmutableLedgerRepository
     Integer acquireClanLedgerLock(@Param("clanId") String clanId);
 
     Optional<ImmutableLedger> findFirstByClanIdOrderByCreatedAtDescTransactionIdDesc(String clanId);
+
+    Optional<ImmutableLedger> findFirstByClanIdAndEventIdAndTransactionTypeOrderByCreatedAtDescTransactionIdDesc(
+            String clanId, String eventId, LedgerTransactionType transactionType);
 
     Optional<ImmutableLedger> findByDisbursementRequestId(String disbursementRequestId);
 
