@@ -2,7 +2,6 @@ package com.familyfund.identity.internal.service;
 
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.security.CurrentUserProvider;
-import com.familyfund.core.security.SessionVersionVerifier;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.api.GenealogyQueryService;
@@ -26,11 +25,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
-public class PasswordRecoveryService implements SessionVersionVerifier {
+public class PasswordRecoveryService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Duration VALIDITY = Duration.ofMinutes(15);
 
@@ -44,11 +42,6 @@ public class PasswordRecoveryService implements SessionVersionVerifier {
         @Override public String toString() { return "IssuedCode[expiresAt=" + expiresAt + "]"; }
     }
     private record RecoveryAccount(String accountId, long sessionVersion) {}
-
-    @Override
-    public boolean matches(String accountId, long tokenVersion) {
-        return accounts.findSessionVersion(accountId).filter(version -> version == tokenVersion).isPresent();
-    }
 
     @Transactional
     public IssuedCode issue(String identifier) {
