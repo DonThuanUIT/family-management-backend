@@ -89,6 +89,10 @@ jobs:
           validate-wrappers: true
       - name: Prepare wrapper
         run: chmod +x ./gradlew
+      - name: Record local Docker runtime versions
+        run: |
+          docker --context default version --format 'Docker server {{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}'
+          docker --context default compose version
       - name: Migration verification on a fresh disposable database
         if: matrix.group == 'schema'
         run: python -B scripts/test-db.py run --suite migration --image "$CI_POSTGRES_IMAGE"
