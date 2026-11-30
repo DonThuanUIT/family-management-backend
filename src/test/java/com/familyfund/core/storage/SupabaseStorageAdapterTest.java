@@ -1,5 +1,7 @@
 package com.familyfund.core.storage;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -10,6 +12,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @SuppressWarnings("unchecked")
+@Tag("unit")
 class SupabaseStorageAdapterTest {
     HttpClient client;
     StorageProperties properties;

@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
@@ -55,6 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@Tag("integration")
 class AdvanceVoucherIntegrationTest {
 
     private static final String CLAN_ID = "CLN_US46_IT";

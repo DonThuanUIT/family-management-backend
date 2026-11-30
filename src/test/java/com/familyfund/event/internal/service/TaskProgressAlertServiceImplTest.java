@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.dto.TaskStatus;
 import com.familyfund.event.internal.entity.EventTask;
 import com.familyfund.event.internal.repository.EventTaskRepository;
@@ -31,6 +33,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("TaskProgressAlertServiceImpl Unit Tests")
+@Tag("unit")
 class TaskProgressAlertServiceImplTest {
 
     @Mock

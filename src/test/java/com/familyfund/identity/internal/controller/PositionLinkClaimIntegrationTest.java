@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
@@ -62,6 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@Tag("integration")
 class PositionLinkClaimIntegrationTest {
 
     private static final String CLAN = "CLAN_PL_CLAIM_IT";

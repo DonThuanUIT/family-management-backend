@@ -1,5 +1,7 @@
 package com.familyfund.identity.api.dto;
 
+import org.junit.jupiter.api.Tag;
+
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -15,6 +17,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@Tag("unit")
 class CreateGeneralInviteRequestTest {
 
     private static Validator validator;

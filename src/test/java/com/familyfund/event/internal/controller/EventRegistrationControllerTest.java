@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.core.exception.ResourceNotFoundException;
@@ -43,6 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("EventRegistrationController WebMvc Tests")
+@Tag("unit")
 class EventRegistrationControllerTest {
 
     private static final String EVENT_ID = "EVT_TEST_01";

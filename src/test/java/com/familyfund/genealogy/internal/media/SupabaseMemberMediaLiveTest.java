@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.media;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.core.storage.SupabaseStorageAdapter;
 import com.familyfund.core.tenant.TenantContext;
@@ -32,6 +34,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 @EnabledIfEnvironmentVariable(named="SUPABASE_LIVE_TEST",matches="true")
 @SpringBootTest
 @AutoConfigureMockMvc
+@Tag("external")
 class SupabaseMemberMediaLiveTest {
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) {
         registry.add("app.storage.supabase-url",()->System.getenv("SUPABASE_URL"));

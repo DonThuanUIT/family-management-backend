@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.event.api.DeathAnniversaryService;
@@ -37,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Web-layer tests of {@link DeathAnniversaryController} (US-40): the read endpoints and the manual scan trigger.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class DeathAnniversaryControllerTest {
 
     private static final String PATH = "/api/v1/events/death-anniversaries";

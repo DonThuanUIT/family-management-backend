@@ -1,5 +1,7 @@
 package com.familyfund.notification.internal.util;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -11,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Unit tests of {@link NotificationKeyGenerator}: prefix, length bound of the VARCHAR(20) columns and uniqueness.
  */
+@Tag("unit")
 class NotificationKeyGeneratorTest {
 
     private final NotificationKeyGenerator generator = new NotificationKeyGenerator();

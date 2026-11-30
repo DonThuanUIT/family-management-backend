@@ -1,5 +1,7 @@
 package com.familyfund;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.core.tenant.TenantFilter;
 import jakarta.persistence.EntityManager;
@@ -28,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@Tag("integration")
 class EventBudgetSummaryIntegrationTest {
 
     private static final String CLAN_ID = "CLAN_US37";

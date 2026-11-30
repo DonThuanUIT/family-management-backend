@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.DuplicateResourceException;
 import com.familyfund.core.security.CurrentUserProvider;
@@ -71,6 +73,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("RegistrationWorkflowIntegrationTest")
+@Tag("unit")
 class RegistrationWorkflowIntegrationTest {
 
     private static final String CLAN_ID = "CLAN_NGUYEN_01";

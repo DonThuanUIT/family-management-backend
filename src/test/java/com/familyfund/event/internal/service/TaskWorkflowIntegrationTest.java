@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.tenant.TenantContext;
@@ -59,6 +61,7 @@ import static org.mockito.Mockito.when;
  * Notification DB Persistence -> Delivery Dispatch.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class TaskWorkflowIntegrationTest {
 
     private static final String CLAN_ID = "CLAN_NGUYEN_01";

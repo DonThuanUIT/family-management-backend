@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.identity.internal.dto.request.ChangePasswordRequest;
 import com.familyfund.identity.internal.dto.request.UpdateContactProfileRequest;
@@ -30,6 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ProfileControllerTest {
 
     private MockMvc mockMvc;

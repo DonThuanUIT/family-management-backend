@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.anniversary;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.dto.DeathAnniversaryDto;
 import com.familyfund.event.internal.util.AnniversaryKeyGenerator;
 import com.familyfund.genealogy.api.dto.DeceasedMemberDto;
@@ -23,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Unit tests of {@link DeathAnniversaryCalculator} (US-40) with the REAL US-27 lunar converter: milestone detection,
  * day counting, the "Đám giỗ" suggestion payload and the skip rules.
  */
+@Tag("unit")
 class DeathAnniversaryCalculatorTest {
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");

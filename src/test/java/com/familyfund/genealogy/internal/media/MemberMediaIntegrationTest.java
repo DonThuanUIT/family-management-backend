@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.media;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.*;
 import com.familyfund.core.storage.*;
 import com.familyfund.core.tenant.TenantContext;
@@ -29,6 +31,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 /** Real committed transactions and isolated fixtures; no shared demo profile is modified. */
 @SpringBootTest
 @AutoConfigureMockMvc
+@Tag("integration")
 class MemberMediaIntegrationTest {
     @Autowired MemberMediaService service;
     @Autowired JdbcTemplate jdbc;

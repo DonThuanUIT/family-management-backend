@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.util;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import java.time.LocalDate;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("US-27: Vietnamese Lunar Calendar Converter Unit Tests")
+@Tag("unit")
 class VietnameseLunarCalendarConverterTest {
 
     private VietnameseLunarCalendarConverter converter;

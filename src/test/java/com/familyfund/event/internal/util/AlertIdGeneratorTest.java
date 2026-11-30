@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.util;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("AlertIdGenerator Test")
+@Tag("unit")
 class AlertIdGeneratorTest {
 
     private static final Pattern ALERT_ID_PATTERN = Pattern.compile("^PWA[0-9A-Z]{14}$");

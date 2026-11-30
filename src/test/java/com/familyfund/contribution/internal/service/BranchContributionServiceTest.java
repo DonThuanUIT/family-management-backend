@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.internal.dto.response.BranchRecursiveContributionResponse;
 import com.familyfund.contribution.internal.repository.ContributionMemberDetailRepository;
 import com.familyfund.contribution.internal.repository.ContributionMemberDetailRepository.BranchDirectContributionProjection;
@@ -36,6 +38,7 @@ import static org.mockito.Mockito.when;
  * Unit Tests cho {@link BranchContributionServiceImpl} kiểm thử tầng Service của US-11.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class BranchContributionServiceTest {
 
     private static final String CLAN_ID = "CLAN_DEFAULT";

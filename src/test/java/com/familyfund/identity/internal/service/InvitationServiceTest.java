@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.InviteCodeException;
 import com.familyfund.core.exception.ResourceNotFoundException;
@@ -40,6 +42,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class InvitationServiceTest {
 
     private static final String TEST_CLAN_ID = "CLAN_01";

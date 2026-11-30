@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.internal.dto.request.ReconcileContributionRequest;
 import com.familyfund.contribution.internal.dto.response.ReconcileContributionResponse;
 import com.familyfund.contribution.internal.dto.response.UnreconciledContributionResponse;
@@ -31,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ReconcileCashContributionControllerTest {
 
     private MockMvc mockMvc;

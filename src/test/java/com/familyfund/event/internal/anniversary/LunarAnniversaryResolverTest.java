@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.anniversary;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.genealogy.api.dto.LunarDateDto;
 import com.familyfund.genealogy.internal.util.VietnameseLunarCalendarConverter;
 import com.familyfund.genealogy.internal.util.VietnameseLunarDate;
@@ -15,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Unit tests of {@link LunarAnniversaryResolver} (US-40): parsing the stored {@code "dd/MM Can Chi"} string and
  * resolving it back to a solar date with the real US-27 converter.
  */
+@Tag("unit")
 class LunarAnniversaryResolverTest {
 
     private final LunarAnniversaryResolver resolver = new LunarAnniversaryResolver();

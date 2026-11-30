@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.mapper;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.dto.TaskStatus;
 import com.familyfund.event.internal.dto.response.TaskResponse;
 import com.familyfund.event.internal.entity.EventTask;
@@ -15,6 +17,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("TaskMapper MapStruct Test")
+@Tag("unit")
 class TaskMapperTest {
 
     private TaskMapper taskMapper;

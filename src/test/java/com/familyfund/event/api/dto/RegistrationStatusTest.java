@@ -1,11 +1,14 @@
 package com.familyfund.event.api.dto;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("RegistrationStatus Enum Test")
+@Tag("unit")
 class RegistrationStatusTest {
 
     @Test

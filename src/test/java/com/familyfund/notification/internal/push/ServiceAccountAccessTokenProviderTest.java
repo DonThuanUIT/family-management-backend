@@ -1,5 +1,7 @@
 package com.familyfund.notification.internal.push;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * building the RS256 JWT assertion and caching the exchanged access token. A throwaway RSA key is generated per
  * test, so no real credential is involved.
  */
+@Tag("unit")
 class ServiceAccountAccessTokenProviderTest {
 
     private static final String CLIENT_EMAIL = "familyfund-push@familyfund-test.iam.gserviceaccount.com";

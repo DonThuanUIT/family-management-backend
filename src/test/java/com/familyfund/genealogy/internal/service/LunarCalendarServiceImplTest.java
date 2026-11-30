@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.genealogy.api.dto.LunarDateDto;
 import com.familyfund.genealogy.internal.util.VietnameseLunarCalendarConverter;
 import org.junit.jupiter.api.DisplayName;
@@ -13,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Unit tests of {@link LunarCalendarServiceImpl} (US-40): the api port must behave exactly like the US-27 converter it
  * delegates to, including the null and Can Chi handling.
  */
+@Tag("unit")
 class LunarCalendarServiceImplTest {
 
     private final VietnameseLunarCalendarConverter converter = new VietnameseLunarCalendarConverter();

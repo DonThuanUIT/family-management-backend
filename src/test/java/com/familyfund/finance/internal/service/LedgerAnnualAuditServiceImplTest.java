@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.DuplicateResourceException;
 import com.familyfund.core.exception.LedgerImmutabilityViolationException;
@@ -59,6 +61,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class LedgerAnnualAuditServiceImplTest {
 
     private static final String CLAN_ID = "CLN_TEST";

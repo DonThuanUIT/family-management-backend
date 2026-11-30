@@ -1,5 +1,7 @@
 package com.familyfund.core.tenant;
 
+import org.junit.jupiter.api.Tag;
+
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+@Tag("unit")
 class TenantFilterTest {
 
     private TenantFilter tenantFilter;

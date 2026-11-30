@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.genealogy.internal.dto.request.ConfirmMemberImportRequest;
 import com.familyfund.genealogy.internal.dto.response.ImportMemberPreviewRow;
@@ -33,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("US-31: MemberImportController MockMvc Tests")
+@Tag("unit")
 class MemberImportControllerTest {
 
     private MockMvc mockMvc;

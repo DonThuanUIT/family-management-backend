@@ -1,5 +1,7 @@
 package com.familyfund.identity.api.dto;
 
+import org.junit.jupiter.api.Tag;
+
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -24,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * of the payload: registering with a position link code joins an existing placeholder profile, it does not create or
  * rewrite one.</p>
  */
+@Tag("unit")
 class ClaimPositionRequestTest {
 
     private static Validator validator;

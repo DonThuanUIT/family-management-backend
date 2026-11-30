@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.media;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.storage.MediaException;
 import org.apache.pdfbox.pdmodel.*;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionJavaScript;
@@ -10,6 +12,7 @@ import java.awt.image.BufferedImage;
 import java.io.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("unit")
 class MediaFileValidatorTest {
     private final MediaFileValidator validator = new MediaFileValidator();
     static MockMultipartFile png(int width,int height) throws IOException {

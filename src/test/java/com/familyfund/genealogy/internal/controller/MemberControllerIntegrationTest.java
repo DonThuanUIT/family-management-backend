@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.core.security.JwtTokenProvider;
 import com.familyfund.core.security.SystemRoles;
@@ -51,6 +53,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@Tag("integration")
 class MemberControllerIntegrationTest {
 
     private static final String CLAN = "CLAN_CTRL_IT";

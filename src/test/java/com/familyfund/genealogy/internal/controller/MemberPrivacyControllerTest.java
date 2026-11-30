@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.genealogy.internal.dto.request.UpdateMemberPrivacySettingRequest;
 import com.familyfund.genealogy.internal.dto.response.MemberPrivacySettingResponse;
@@ -28,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("US-25: MemberPrivacyController Unit Tests")
+@Tag("unit")
 class MemberPrivacyControllerTest {
 
     private MockMvc mockMvc;

@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.internal.dto.request.GenerateVietQrRequest;
 import com.familyfund.contribution.internal.dto.request.MemberAllocationRequest;
 import com.familyfund.contribution.internal.dto.request.VietQrWebhookPayload;
@@ -33,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class VietQrServiceImplTest {
     @Mock private CashContributionService cash;
     @Mock private CashContributionRepository receipts;

@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.internal.dto.request.UpdateRootBranchRequest;
@@ -29,6 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class GenealogyRootBranchTest {
 
     @Mock

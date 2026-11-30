@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.util;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -9,6 +11,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@Tag("unit")
 class JoinRequestIdGeneratorTest {
 
     private final JoinRequestIdGenerator generator = new JoinRequestIdGenerator();

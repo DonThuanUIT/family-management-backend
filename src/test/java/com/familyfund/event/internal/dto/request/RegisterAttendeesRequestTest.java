@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.dto.request;
 
+import org.junit.jupiter.api.Tag;
+
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -14,6 +16,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("RegisterAttendeesRequest Bean Validation Test")
+@Tag("unit")
 class RegisterAttendeesRequestTest {
 
     private static Validator validator;

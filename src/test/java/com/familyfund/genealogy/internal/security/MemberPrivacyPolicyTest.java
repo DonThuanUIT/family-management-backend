@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.security;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.genealogy.internal.dto.response.FieldVisibility;
 import com.familyfund.genealogy.internal.dto.response.MemberFieldVisibility;
 import com.familyfund.genealogy.internal.dto.response.MemberResponse;
@@ -15,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 @DisplayName("US-25: MemberPrivacyPolicy Unit Tests (Hybrid Privacy)")
+@Tag("unit")
 class MemberPrivacyPolicyTest {
 
     private MemberPrivacyPolicy policy;

@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.DuplicateResourceException;
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.core.exception.ResourceNotFoundException;
@@ -40,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Method security and the real filter chain are covered by the integration test.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class PositionLinkControllerTest {
 
     private static final String PATH = "/api/v1/branches/{branchId}/virtual-members";

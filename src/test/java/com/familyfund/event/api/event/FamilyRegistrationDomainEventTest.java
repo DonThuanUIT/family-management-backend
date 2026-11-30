@@ -1,5 +1,7 @@
 package com.familyfund.event.api.event;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -8,6 +10,7 @@ import java.time.Instant;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("Family Registration Domain Events Test")
+@Tag("unit")
 class FamilyRegistrationDomainEventTest {
 
     @Test

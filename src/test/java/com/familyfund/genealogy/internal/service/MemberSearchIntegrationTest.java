@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.internal.controller.MemberController;
 import com.familyfund.genealogy.internal.dto.request.MemberSearchCriteria;
@@ -28,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 @Transactional
+@Tag("integration")
 class MemberSearchIntegrationTest {
 
     private static final String CLAN_A = "CLAN_SEARCH_A";

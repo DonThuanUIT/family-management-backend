@@ -1,5 +1,7 @@
 package com.familyfund;
 
+import org.junit.jupiter.api.Tag;
+
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.MethodOrderer;
@@ -16,9 +18,12 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 @SpringBootTest
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@Tag("migration")
 class DatabaseMigrationTest {
 
     @Autowired
@@ -31,13 +36,28 @@ class DatabaseMigrationTest {
         Flyway flyway = Flyway.configure()
                 .dataSource(dataSource)
                 .locations("classpath:db/migration")
-                .baselineOnMigrate(true)
-                .baselineVersion("0")
-                .validateOnMigrate(false)
+                .baselineOnMigrate(false)
+                .validateOnMigrate(true)
+                .cleanDisabled(true)
                 .load();
 
-        flyway.repair();
         MigrateResult result = flyway.migrate();
+        flyway.validate();
+        assertEquals(38, flyway.info().applied().length, "All V1-V38 migrations must be applied");
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement();
+             var extensions = statement.executeQuery("SELECT count(*) FROM pg_extension WHERE extname IN ('uuid-ossp','pgcrypto','unaccent')")) {
+            assertTrue(extensions.next());
+            assertEquals(3, extensions.getInt(1), "Required PostgreSQL extensions must exist");
+        } catch (java.sql.SQLException ex) {
+            fail("Could not verify required extensions");
+        }
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement();
+             var probe = statement.executeQuery("SELECT to_regclass('public.ci01_probe')")) {
+            assertTrue(probe.next());
+            assertNull(probe.getString(1), "A previous smoke run's committed probe must not exist in this fresh run");
+        } catch (java.sql.SQLException ex) {
+            fail("Could not verify fresh database isolation");
+        }
         org.slf4j.LoggerFactory.getLogger(DatabaseMigrationTest.class).info(
                 "FLYWAY MIGRATION RESULT: initial={}, target={}, executed={}, success={}",
                 result.initialSchemaVersion, result.targetSchemaVersion, result.migrationsExecuted, result.success

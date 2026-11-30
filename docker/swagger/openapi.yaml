@@ -1192,11 +1192,23 @@ paths:
               schema:
                 $ref: '#/components/schemas/AdvanceVoucherEnvelope'
         '400':
-          $ref: '#/components/schemas/ErrorResponse'
+          description: Error response from GlobalExceptionHandler
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
-          $ref: '#/components/schemas/ErrorResponse'
+          description: Error response from GlobalExceptionHandler
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          $ref: '#/components/schemas/ErrorResponse'
+          description: Error response from GlobalExceptionHandler
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     get:
       summary: Danh sách phiếu tạm ứng có bộ lọc (US-46)
       description: Tra cứu danh sách phiếu tạm ứng trong dòng họ, hỗ trợ lọc theo eventId, taskId, recipientMemberId, status.
@@ -1265,7 +1277,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/AdvanceVoucherEnvelope'
         '404':
-          $ref: '#/components/schemas/ErrorResponse'
+          description: Error response from GlobalExceptionHandler
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /advances/{id}/disburse:
     post:
@@ -1315,7 +1331,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
-          $ref: '#/components/schemas/ErrorResponse'
+          description: Error response from GlobalExceptionHandler
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /advances/scan-overdue:
     post:
@@ -6503,3 +6523,686 @@ components:
         generatedAt:
           type: string
           format: date-time
+
+    # CI-02A: schemas restored from production DTO contracts.
+    CreateEventItemBenchmarkRequest:
+      type: "object"
+      required:
+        - "itemName"
+        - "unit"
+        - "unitPrice"
+      properties:
+        itemName:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        unit:
+          type: "string"
+          maxLength: 20
+          minLength: 1
+        unitPrice:
+          type: "number"
+          minimum: 0
+        note:
+          type: "string"
+          nullable: true
+          maxLength: 255
+
+    MemberAllocationRequest:
+      type: "object"
+      required:
+        - "memberId"
+        - "amount"
+      properties:
+        memberId:
+          type: "string"
+          minLength: 1
+        amount:
+          type: "number"
+          minimum: 0.01
+
+    RecordInKindContributionRequest:
+      type: "object"
+      required:
+        - "eventId"
+        - "payerMemberId"
+        - "itemName"
+        - "quantity"
+        - "unit"
+        - "conversionMethod"
+        - "convertedMonetaryValue"
+      properties:
+        eventId:
+          type: "string"
+          maxLength: 20
+          minLength: 1
+        payerMemberId:
+          type: "string"
+          maxLength: 20
+          minLength: 1
+        itemName:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        quantity:
+          type: "number"
+          minimum: 0.01
+        unit:
+          type: "string"
+          maxLength: 20
+          minLength: 1
+        estimatedValue:
+          type: "number"
+          nullable: true
+        conversionMethod:
+          type: "string"
+          enum:
+            - "BtcBenchmark"
+            - "Invoice"
+            - "Agreement"
+        convertedMonetaryValue:
+          type: "number"
+          minimum: 0
+        benchmarkId:
+          type: "string"
+          nullable: true
+        invoiceReference:
+          type: "string"
+          nullable: true
+        allocations:
+          type: "array"
+          nullable: true
+          items:
+            $ref: "#/components/schemas/MemberAllocationRequest"
+
+    ProcessInKindLifecycleRequest:
+      type: "object"
+      required:
+        - "targetStatus"
+      properties:
+        targetStatus:
+          type: "string"
+          enum:
+            - "Pending"
+            - "Consumed"
+            - "Returned"
+            - "AddedToCommonAssets"
+        note:
+          type: "string"
+          nullable: true
+          maxLength: 255
+        assetName:
+          type: "string"
+          nullable: true
+          maxLength: 100
+        quantity:
+          type: "integer"
+          nullable: true
+          format: "int32"
+        unit:
+          type: "string"
+          nullable: true
+          maxLength: 20
+        assessedValue:
+          type: "number"
+          nullable: true
+        storageLocation:
+          type: "string"
+          nullable: true
+          maxLength: 255
+
+    RequestCancelRegistrationRequest:
+      type: "object"
+      required:
+        - "cancellationReason"
+      properties:
+        cancellationReason:
+          type: "string"
+          maxLength: 255
+          minLength: 1
+
+    RequestModifyRegistrationRequest:
+      type: "object"
+      required:
+        - "proposedTotalAttendees"
+        - "modificationReason"
+      properties:
+        proposedTotalAttendees:
+          type: "integer"
+          format: "int32"
+          minimum: 1
+        proposedVegetarianMeals:
+          type: "integer"
+          nullable: true
+          format: "int32"
+          minimum: 0
+          default: 0
+        proposedSavoryMeals:
+          type: "integer"
+          nullable: true
+          format: "int32"
+          minimum: 0
+          default: 0
+        proposedDietaryRequirements:
+          type: "string"
+          nullable: true
+          maxLength: 255
+        proposedTransportationNotes:
+          type: "string"
+          nullable: true
+          maxLength: 255
+        modificationReason:
+          type: "string"
+          maxLength: 255
+          minLength: 1
+
+    ReviewRegistrationRequest:
+      type: "object"
+      required:
+        - "approved"
+      properties:
+        approved:
+          type: "boolean"
+        rejectionReason:
+          type: "string"
+          nullable: true
+          maxLength: 500
+
+    ClanAssetResponse:
+      type: "object"
+      properties:
+        assetId:
+          type: "string"
+          nullable: true
+        assetName:
+          type: "string"
+          nullable: true
+        quantity:
+          type: "integer"
+          nullable: true
+          format: "int32"
+        unit:
+          type: "string"
+          nullable: true
+        assessedValue:
+          type: "number"
+          nullable: true
+        storageLocation:
+          type: "string"
+          nullable: true
+        originContributionId:
+          type: "string"
+          nullable: true
+        clanId:
+          type: "string"
+          nullable: true
+        currentCondition:
+          type: "string"
+          nullable: true
+        lastAuditedAt:
+          type: "string"
+          nullable: true
+          format: "date-time"
+        lastAuditedBy:
+          type: "string"
+          nullable: true
+        createdAt:
+          type: "string"
+          nullable: true
+          format: "date-time"
+
+    ClanAssetSummaryResponse:
+      type: "object"
+      properties:
+        content:
+          type: "array"
+          nullable: true
+          items:
+            $ref: "#/components/schemas/ClanAssetResponse"
+        totalElements:
+          type: "integer"
+          format: "int64"
+        totalPages:
+          type: "integer"
+          format: "int32"
+        pageNumber:
+          type: "integer"
+          format: "int32"
+        pageSize:
+          type: "integer"
+          format: "int32"
+        totalItemCount:
+          type: "integer"
+          nullable: true
+          format: "int64"
+        totalAssessedValue:
+          type: "number"
+          nullable: true
+
+    EventItemBenchmarkResponse:
+      type: "object"
+      properties:
+        benchmarkId:
+          type: "string"
+          nullable: true
+        eventId:
+          type: "string"
+          nullable: true
+        clanId:
+          type: "string"
+          nullable: true
+        itemName:
+          type: "string"
+          nullable: true
+        unit:
+          type: "string"
+          nullable: true
+        unitPrice:
+          type: "number"
+          nullable: true
+        note:
+          type: "string"
+          nullable: true
+        createdAt:
+          type: "string"
+          nullable: true
+          format: "date-time"
+
+    MemberAllocationResponse:
+      type: "object"
+      properties:
+        memberId:
+          type: "string"
+          nullable: true
+        memberName:
+          type: "string"
+          nullable: true
+        recordedAmount:
+          type: "number"
+          nullable: true
+
+    InKindElectronicReceiptResponse:
+      type: "object"
+      properties:
+        contributionId:
+          type: "string"
+          nullable: true
+        receiptNumber:
+          type: "string"
+          nullable: true
+        eventId:
+          type: "string"
+          nullable: true
+        eventName:
+          type: "string"
+          nullable: true
+        payerMemberId:
+          type: "string"
+          nullable: true
+        payerMemberName:
+          type: "string"
+          nullable: true
+        receiverAccountId:
+          type: "string"
+          nullable: true
+        itemName:
+          type: "string"
+          nullable: true
+        quantity:
+          type: "number"
+          nullable: true
+        unit:
+          type: "string"
+          nullable: true
+        conversionMethod:
+          type: "string"
+          nullable: true
+          enum:
+            - "BtcBenchmark"
+            - "Invoice"
+            - "Agreement"
+            - null
+        convertedMonetaryValue:
+          type: "number"
+          nullable: true
+        convertedMonetaryValueInWords:
+          type: "string"
+          nullable: true
+        processingStatus:
+          type: "string"
+          nullable: true
+          enum:
+            - "Pending"
+            - "Consumed"
+            - "Returned"
+            - "AddedToCommonAssets"
+            - null
+        contributionDate:
+          type: "string"
+          nullable: true
+          format: "date-time"
+        allocations:
+          type: "array"
+          nullable: true
+          items:
+            $ref: "#/components/schemas/MemberAllocationResponse"
+
+    InKindContributionDetailResponse:
+      type: "object"
+      properties:
+        contributionId:
+          type: "string"
+          nullable: true
+        receiptNumber:
+          type: "string"
+          nullable: true
+        eventId:
+          type: "string"
+          nullable: true
+        eventName:
+          type: "string"
+          nullable: true
+        payerMemberId:
+          type: "string"
+          nullable: true
+        payerMemberName:
+          type: "string"
+          nullable: true
+        receiverAccountId:
+          type: "string"
+          nullable: true
+        itemName:
+          type: "string"
+          nullable: true
+        quantity:
+          type: "number"
+          nullable: true
+        unit:
+          type: "string"
+          nullable: true
+        conversionMethod:
+          type: "string"
+          nullable: true
+          enum:
+            - "BtcBenchmark"
+            - "Invoice"
+            - "Agreement"
+            - null
+        convertedMonetaryValue:
+          type: "number"
+          nullable: true
+        convertedMonetaryValueInWords:
+          type: "string"
+          nullable: true
+        processingStatus:
+          type: "string"
+          nullable: true
+          enum:
+            - "Pending"
+            - "Consumed"
+            - "Returned"
+            - "AddedToCommonAssets"
+            - null
+        contributionDate:
+          type: "string"
+          nullable: true
+          format: "date-time"
+        allocations:
+          type: "array"
+          nullable: true
+          items:
+            $ref: "#/components/schemas/MemberAllocationResponse"
+        estimatedValue:
+          type: "number"
+          nullable: true
+
+    ProcessInKindLifecycleResponse:
+      type: "object"
+      properties:
+        contributionId:
+          type: "string"
+          nullable: true
+        receiptNumber:
+          type: "string"
+          nullable: true
+        itemName:
+          type: "string"
+          nullable: true
+        processingStatus:
+          type: "string"
+          nullable: true
+          enum:
+            - "Pending"
+            - "Consumed"
+            - "Returned"
+            - "AddedToCommonAssets"
+            - null
+        note:
+          type: "string"
+          nullable: true
+        asset:
+          oneOf:
+            - $ref: "#/components/schemas/ClanAssetResponse"
+            - type: "object"
+              nullable: true
+              enum:
+                - null
+
+    RegistrationResponse:
+      type: "object"
+      properties:
+        registrationId:
+          type: "string"
+          nullable: true
+        eventId:
+          type: "string"
+          nullable: true
+        representativeMemberId:
+          type: "string"
+          nullable: true
+        representativeMemberName:
+          type: "string"
+          nullable: true
+        totalAttendees:
+          type: "integer"
+          format: "int32"
+        vegetarianMeals:
+          type: "integer"
+          format: "int32"
+        savoryMeals:
+          type: "integer"
+          format: "int32"
+        dietaryRequirements:
+          type: "string"
+          nullable: true
+        transportationNotes:
+          type: "string"
+          nullable: true
+        registrationDate:
+          type: "string"
+          nullable: true
+          format: "date-time"
+        status:
+          type: "string"
+          nullable: true
+          enum:
+            - "Confirmed"
+            - "PendingModification"
+            - "PendingCancellation"
+            - "Cancelled"
+            - null
+        proposedTotalAttendees:
+          type: "integer"
+          nullable: true
+          format: "int32"
+        proposedVegetarianMeals:
+          type: "integer"
+          nullable: true
+          format: "int32"
+        proposedSavoryMeals:
+          type: "integer"
+          nullable: true
+          format: "int32"
+        proposedDietaryRequirements:
+          type: "string"
+          nullable: true
+        proposedTransportationNotes:
+          type: "string"
+          nullable: true
+        modificationReason:
+          type: "string"
+          nullable: true
+        reviewedByAccountId:
+          type: "string"
+          nullable: true
+        reviewedAt:
+          type: "string"
+          nullable: true
+          format: "date-time"
+        rejectionReason:
+          type: "string"
+          nullable: true
+        updatedAt:
+          type: "string"
+          nullable: true
+          format: "date-time"
+        attendingMembers:
+          type: "array"
+          nullable: true
+          items:
+            $ref: "#/components/schemas/RegistrationMemberDetailResponse"
+
+    RegistrationMemberDetailResponse:
+      type: "object"
+      properties:
+        memberId:
+          type: "string"
+          nullable: true
+        fullName:
+          type: "string"
+          nullable: true
+        isCheckedIn:
+          type: "boolean"
+          nullable: true
+
+    RegistrationSummaryResponse:
+      type: "object"
+      properties:
+        eventId:
+          type: "string"
+          nullable: true
+        totalRegistrations:
+          type: "integer"
+          format: "int64"
+        totalAttendees:
+          type: "integer"
+          format: "int64"
+        totalVegetarianMeals:
+          type: "integer"
+          format: "int64"
+        totalSavoryMeals:
+          type: "integer"
+          format: "int64"
+
+    ApiResponseClanAsset:
+      type: "object"
+      required:
+        - "success"
+        - "timestamp"
+      properties:
+        success:
+          type: "boolean"
+        message:
+          type: "string"
+        data:
+          $ref: "#/components/schemas/ClanAssetResponse"
+        timestamp:
+          type: "string"
+          format: "date-time"
+
+    ApiResponseEventItemBenchmark:
+      type: "object"
+      required:
+        - "success"
+        - "timestamp"
+      properties:
+        success:
+          type: "boolean"
+        message:
+          type: "string"
+        data:
+          $ref: "#/components/schemas/EventItemBenchmarkResponse"
+        timestamp:
+          type: "string"
+          format: "date-time"
+
+    ApiResponseInKindContributionDetail:
+      type: "object"
+      required:
+        - "success"
+        - "timestamp"
+      properties:
+        success:
+          type: "boolean"
+        message:
+          type: "string"
+        data:
+          $ref: "#/components/schemas/InKindContributionDetailResponse"
+        timestamp:
+          type: "string"
+          format: "date-time"
+
+    ApiResponseInKindReceipt:
+      type: "object"
+      required:
+        - "success"
+        - "timestamp"
+      properties:
+        success:
+          type: "boolean"
+        message:
+          type: "string"
+        data:
+          $ref: "#/components/schemas/InKindElectronicReceiptResponse"
+        timestamp:
+          type: "string"
+          format: "date-time"
+
+    ApiResponseProcessInKindLifecycle:
+      type: "object"
+      required:
+        - "success"
+        - "timestamp"
+      properties:
+        success:
+          type: "boolean"
+        message:
+          type: "string"
+        data:
+          $ref: "#/components/schemas/ProcessInKindLifecycleResponse"
+        timestamp:
+          type: "string"
+          format: "date-time"
+
+    ErrorResponse:
+      type: "object"
+      required:
+        - "success"
+        - "timestamp"
+      properties:
+        success:
+          type: "boolean"
+          enum:
+            - false
+        message:
+          type: "string"
+        code:
+          type: "string"
+        errors:
+          type: "object"
+          description: "GlobalExceptionHandler validation errors: field name to message. Omitted when null."
+          additionalProperties:
+            type: "string"
+        timestamp:
+          type: "string"
+          format: "date-time"

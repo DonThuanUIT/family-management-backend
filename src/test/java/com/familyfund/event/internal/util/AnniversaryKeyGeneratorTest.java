@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.util;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -11,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Unit tests of {@link AnniversaryKeyGenerator} (US-40): prefixes, the VARCHAR(20) bound and uniqueness.
  */
+@Tag("unit")
 class AnniversaryKeyGeneratorTest {
 
     private final AnniversaryKeyGenerator generator = new AnniversaryKeyGenerator();

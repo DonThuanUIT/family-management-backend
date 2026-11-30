@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventStatus;
@@ -45,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @Transactional
+@Tag("integration")
 class AdvanceVoucherOverdueIntegrationTest {
 
     private static final String CLAN_ID = "CLN_US48_IT";

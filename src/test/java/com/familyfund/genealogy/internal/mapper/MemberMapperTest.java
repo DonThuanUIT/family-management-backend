@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.mapper;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.genealogy.internal.dto.response.MemberResponse;
 import com.familyfund.genealogy.internal.entity.FamilyBranch;
 import com.familyfund.genealogy.internal.entity.Member;
@@ -16,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * Verifies that Member -> MemberResponse resolves branchId/branchName/clanId
  * through the members.branch_id -> family_branches relation (US-03).
  */
+@Tag("unit")
 class MemberMapperTest {
 
     private final MemberMapper mapper = Mappers.getMapper(MemberMapper.class);

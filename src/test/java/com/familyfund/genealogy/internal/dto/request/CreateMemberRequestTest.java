@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.dto.request;
 
+import org.junit.jupiter.api.Tag;
+
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -21,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * `branch_id` is intentionally absent from the payload: it travels in the request path
  * (POST /api/v1/branches/{branchId}/members) and is validated by MemberServiceImpl.
  */
+@Tag("unit")
 class CreateMemberRequestTest {
 
     private static Validator validator;

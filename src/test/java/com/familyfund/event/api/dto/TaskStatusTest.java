@@ -1,5 +1,7 @@
 package com.familyfund.event.api.dto;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -8,6 +10,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("TaskStatus Enum & Transition Rules Test")
+@Tag("unit")
 class TaskStatusTest {
 
     @Test

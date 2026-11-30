@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.internal.dto.request.CreateEventItemBenchmarkRequest;
 import com.familyfund.contribution.internal.dto.response.EventItemBenchmarkResponse;
 import com.familyfund.contribution.internal.service.EventItemBenchmarkService;
@@ -28,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class EventItemBenchmarkControllerTest {
 
     private MockMvc mockMvc;
