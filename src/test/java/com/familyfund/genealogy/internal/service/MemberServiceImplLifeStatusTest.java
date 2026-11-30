@@ -122,7 +122,8 @@ class MemberServiceImplLifeStatusTest {
                 memberPrivacyPolicy,
                 genealogyQueryService,
                 lunarCalendarConverter,
-                eventPublisher
+                eventPublisher,
+                org.mockito.Mockito.mock(com.familyfund.genealogy.internal.security.MemberDemographicsAuthorization.class)
         );
     }
 

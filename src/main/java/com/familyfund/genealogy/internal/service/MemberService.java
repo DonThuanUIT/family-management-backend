@@ -3,6 +3,7 @@ package com.familyfund.genealogy.internal.service;
 import com.familyfund.genealogy.internal.dto.request.CreateMemberRequest;
 import com.familyfund.genealogy.internal.dto.request.MemberSearchCriteria;
 import com.familyfund.genealogy.internal.dto.request.UpdateLifeStatusRequest;
+import com.familyfund.genealogy.internal.dto.request.UpdateMemberDemographicsRequest;
 import com.familyfund.genealogy.internal.dto.response.MemberResponse;
 
 import java.util.List;
@@ -11,6 +12,8 @@ import java.util.List;
  * Application service for genealogy member profiles (table `members`).
  */
 public interface MemberService {
+
+    MemberResponse updateDemographics(String memberId, UpdateMemberDemographicsRequest request);
 
     MemberResponse getMember(String memberId);
 

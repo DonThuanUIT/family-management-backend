@@ -3,6 +3,7 @@ package com.familyfund.genealogy.internal.repository;
 import com.familyfund.genealogy.internal.entity.Member;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
@@ -12,6 +13,25 @@ import java.util.Optional;
 
 @Repository
 public interface MemberRepository extends JpaRepository<Member, String> {
+
+    @Query("""
+            SELECT COUNT(m) > 0 FROM Member m WHERE m.branch.clanId = :clanId
+              AND m.memberId <> :memberId AND LOWER(m.fullName) = LOWER(:fullName)
+              AND m.gender = :gender AND m.generation = :generation
+              AND (m.dateOfBirth = :dateOfBirth OR (m.dateOfBirth IS NULL AND :dateOfBirth IS NULL))
+            """)
+    boolean existsDuplicateDemographics(String clanId, String memberId, String fullName,
+                                       String gender, Integer generation, LocalDate dateOfBirth);
+
+    // Explicit column allowlist avoids flushing stale values of unrelated entity attributes.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Member m SET m.fullName = :fullName, m.dateOfBirth = :dateOfBirth,
+              m.gender = :gender, m.generation = :generation
+            WHERE m.memberId = :memberId AND m.branch.clanId = :clanId AND m.branch.branchId = :branchId
+            """)
+    int updateDemographics(String clanId, String memberId, String branchId, String fullName,
+                           LocalDate dateOfBirth, String gender, Integer generation);
 
     /**
      * Every member whose life status is {@code Deceased} and who carries a lunar anniversary string — the input of
