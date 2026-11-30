@@ -12,6 +12,8 @@ import com.familyfund.genealogy.api.event.MemberLifeStatusChangedEvent;
 import com.familyfund.genealogy.internal.dto.request.CreateMemberRequest;
 import com.familyfund.genealogy.internal.dto.request.MemberSearchCriteria;
 import com.familyfund.genealogy.internal.dto.request.UpdateLifeStatusRequest;
+import com.familyfund.genealogy.internal.dto.request.UpdateMemberDemographicsRequest;
+import com.familyfund.genealogy.internal.security.MemberDemographicsAuthorization;
 import com.familyfund.genealogy.internal.dto.response.MemberResponse;
 import com.familyfund.genealogy.internal.entity.FamilyBranch;
 import com.familyfund.genealogy.internal.entity.Member;
@@ -61,6 +63,39 @@ public class MemberServiceImpl implements MemberService {
     private final GenealogyQueryService genealogyQueryService;
     private final VietnameseLunarCalendarConverter lunarCalendarConverter;
     private final ApplicationEventPublisher eventPublisher;
+    private final MemberDemographicsAuthorization demographicsAuthorization;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MemberResponse updateDemographics(String memberId, UpdateMemberDemographicsRequest request) {
+        String clanId = demographicsAuthorization.requireAuthenticatedTenant();
+        // Same lock order as create/import: clan first, then read/check/write the member.
+        clanRepository.findByIdForUpdate(clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy dòng họ"));
+        Member member = memberRepository.findByBranch_ClanIdAndMemberId(clanId, memberId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thành viên"));
+        String branchId = member.getBranch().getBranchId();
+        demographicsAuthorization.requireBranchScope(clanId, branchId);
+        if (request.generation() < member.getBranch().getGenerationLevel()) {
+            throw new InvalidGenerationException("Đời thành viên không được nhỏ hơn đời của nhánh");
+        }
+        if (request.dateOfBirth() != null && member.getDeathDate() != null
+                && request.dateOfBirth().isAfter(member.getDeathDate())) {
+            throw new BadRequestException("Ngày sinh không được sau ngày mất");
+        }
+        String name = request.fullName().trim();
+        if (memberRepository.existsDuplicateDemographics(clanId, memberId, name,
+                request.gender(), request.generation(), request.dateOfBirth())) {
+            throw new DuplicateResourceException("Thông tin nhân khẩu trùng với thành viên khác");
+        }
+        if (memberRepository.updateDemographics(clanId, memberId, branchId, name,
+                request.dateOfBirth(), request.gender(), request.generation()) != 1) {
+            throw new DuplicateResourceException("Thông tin thành viên đã thay đổi, vui lòng tải lại");
+        }
+        Member updated = memberRepository.findByBranch_ClanIdAndMemberId(clanId, memberId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thành viên"));
+        return toFilteredResponses(List.of(updated), clanId).getFirst();
+    }
 
     @Override
     @Transactional(readOnly = true)

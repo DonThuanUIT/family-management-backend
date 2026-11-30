@@ -235,6 +235,53 @@ paths:
         '200':
           description: Danh sách thành viên
 
+  /members/{memberId}/demographics:
+    put:
+      operationId: updateMemberDemographics
+      summary: Chỉnh sửa nhân khẩu thành viên (US-26-AC04)
+      description: |
+        CLAN_HEAD chỉ trong tenant từ access token đã xác thực. BRANCH_HEAD chỉ nhánh
+        trực tiếp đại diện bằng member ID, không nhánh con. ADMIN đơn thuần/MEMBER không được phép.
+        Tenant header/query không cấp quyền; mâu thuẫn với token bị từ chối (403).
+        Chỉ thay bốn trường, không đổi nhánh/cấu trúc cây/cascade. Duplicate theo tên
+        không phân biệt hoa thường, giới tính, đời và DOB trong tenant, loại trừ chính member.
+      tags: [Clan & Family Tree]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMemberDemographicsRequest'
+      responses:
+        '200':
+          description: Cập nhật thành công; giữ privacy filtering hiện có
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseMember'
+        '400':
+          description: Missing/unknown field, sai kiểu JSON hoặc validation thất bại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseError'
+        '401':
+          description: Chưa xác thực hoặc access token không hợp lệ
+        '403':
+          description: Sai vai trò/phạm vi nhánh hoặc thiếu/mâu thuẫn tenant identity
+        '404':
+          description: Thành viên không tồn tại trong tenant đã xác thực
+        '409':
+          description: Trùng hồ sơ khác hoặc thành viên đã chuyển nhánh trong khi cập nhật
+
   /members/{memberId}/life-status:
     put:
       summary: Cập nhật tình trạng sống / đã mất, ngày mất và tính ngày giỗ âm lịch (US-27)
@@ -4108,6 +4155,30 @@ components:
           maxLength: 255
           description: Nơi an táng, phần mộ hoặc nghĩa trang yên nghỉ
           example: 'Khu lăng mộ tổ họ Nguyễn, xã Đông Kết, Khoái Châu, Hưng Yên'
+
+    UpdateMemberDemographicsRequest:
+      type: object
+      additionalProperties: false
+      required: [fullName, dateOfBirth, gender, generation]
+      properties:
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Trim trước validation, không được chỉ có khoảng trắng
+        dateOfBirth:
+          type: string
+          format: date
+          nullable: true
+          description: ISO yyyy-MM-dd hoặc null để xóa; không tương lai hoặc sau ngày mất hiện có
+        gender:
+          type: string
+          enum: [Male, Female, Other]
+        generation:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Không nhận chuỗi/số thập phân; không nhỏ hơn đời nhánh hiện tại
 
     CreateMemberRequest:
       type: object
