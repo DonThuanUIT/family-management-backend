@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.repository;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.identity.internal.entity.AccountRole;
 import com.familyfund.identity.internal.entity.AccountRoleId;
 import com.familyfund.identity.internal.entity.AccountStatus;
@@ -31,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @Transactional
+@Tag("integration")
 class IdentityRepositoryTest {
 
     @Autowired

@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.api.dto.ContributionType;
 import com.familyfund.contribution.api.dto.PaymentMethod;
 import com.familyfund.contribution.internal.dto.request.ReconcileContributionRequest;
@@ -45,6 +47,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ReconcileCashContributionServiceImplTest {
 
     @Mock

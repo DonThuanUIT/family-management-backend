@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.LedgerImmutabilityViolationException;
 import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.core.security.SystemRoles;
@@ -73,6 +75,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@Tag("integration")
 class LedgerAnnualAuditIntegrationTest {
 
     private static final String CLAN_ID = "CLN_AUD_IT";

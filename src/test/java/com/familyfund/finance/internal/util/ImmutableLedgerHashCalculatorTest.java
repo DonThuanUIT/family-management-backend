@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal.util;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.finance.api.dto.LedgerTransactionType;
 import com.familyfund.finance.internal.entity.ImmutableLedger;
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@Tag("unit")
 class ImmutableLedgerHashCalculatorTest {
 
     private final ImmutableLedgerHashCalculator calculator = new ImmutableLedgerHashCalculator();

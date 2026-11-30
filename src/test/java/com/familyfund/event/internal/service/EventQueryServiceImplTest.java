@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventStatus;
 import com.familyfund.event.api.dto.EventSummaryDto;
@@ -30,6 +32,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("EventQueryServiceImpl Unit Tests")
+@Tag("unit")
 class EventQueryServiceImplTest {
 
     private static final String EVENT_ID = "EVT_TEST_01";

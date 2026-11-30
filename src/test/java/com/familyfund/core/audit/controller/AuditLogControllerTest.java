@@ -1,5 +1,7 @@
 package com.familyfund.core.audit.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.audit.dto.AuditLogPageResponse;
 import com.familyfund.core.audit.dto.SystemAuditLogResponse;
 import com.familyfund.core.audit.model.AuditAction;
@@ -28,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class AuditLogControllerTest {
 
     private MockMvc mockMvc;

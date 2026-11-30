@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.identity.internal.entity.AccountStatus;
 import com.familyfund.identity.internal.entity.UserAccount;
 import com.familyfund.identity.internal.repository.UserAccountRepository;
@@ -18,6 +20,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class AccountPasswordVerificationServiceImplTest {
 
     @Mock

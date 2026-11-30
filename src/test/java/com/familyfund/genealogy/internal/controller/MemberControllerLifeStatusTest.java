@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.genealogy.internal.dto.request.UpdateLifeStatusRequest;
@@ -30,6 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("US-27: MemberController Life Status Controller Tests")
+@Tag("unit")
 class MemberControllerLifeStatusTest {
 
     private MockMvc mockMvc;

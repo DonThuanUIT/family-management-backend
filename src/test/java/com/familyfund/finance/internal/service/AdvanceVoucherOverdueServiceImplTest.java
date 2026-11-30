@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.finance.api.dto.AdvanceVoucherStatus;
 import com.familyfund.finance.api.dto.OverdueScanSummary;
 import com.familyfund.finance.internal.dto.OverdueProcessingResult;
@@ -25,6 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class AdvanceVoucherOverdueServiceImplTest {
 
     @Mock

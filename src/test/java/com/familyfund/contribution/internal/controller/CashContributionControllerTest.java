@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.api.dto.PaymentMethod;
 import com.familyfund.contribution.internal.dto.request.MemberAllocationRequest;
 import com.familyfund.contribution.internal.dto.request.RecordCashContributionRequest;
@@ -33,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class CashContributionControllerTest {
 
     private MockMvc mockMvc;

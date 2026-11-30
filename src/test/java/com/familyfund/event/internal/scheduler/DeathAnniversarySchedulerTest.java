@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.scheduler;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.DeathAnniversaryService;
 import com.familyfund.event.internal.anniversary.DeathAnniversaryProperties;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +25,7 @@ import static org.mockito.Mockito.when;
  * failure escape into the scheduler thread.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class DeathAnniversarySchedulerTest {
 
     @Mock

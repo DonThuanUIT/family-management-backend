@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.genealogy.api.dto.ClanBootstrapCommand;
 import com.familyfund.genealogy.api.dto.ClanBootstrapResult;
 import com.familyfund.genealogy.internal.entity.Clan;
@@ -30,6 +32,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class GenealogyBootstrapServiceImplTest {
 
     @Mock

@@ -1,5 +1,7 @@
 package com.familyfund.notification.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.notification.api.NotificationCategory;
@@ -44,6 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * pagination defaults, category filters and Bean Validation.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class NotificationControllerTest {
 
     private static final String PATH = "/api/v1/notifications";

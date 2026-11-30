@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.finance.api.dto.CommonFundExpenseCategory;
@@ -30,6 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ImmutableLedgerQueryControllerTest {
 
     private MockMvc mockMvc;

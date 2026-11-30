@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.DuplicateResourceException;
 import com.familyfund.core.exception.InvalidGenerationException;
@@ -58,6 +60,7 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
+@Tag("unit")
 class MemberServiceImplTest {
 
     private static final String CLAN = "CLAN_DEFAULT";

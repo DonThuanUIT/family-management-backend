@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.api.dto.InKindProcessingStatus;
 import com.familyfund.contribution.internal.dto.request.ProcessInKindLifecycleRequest;
 import com.familyfund.contribution.internal.dto.response.EventPendingInKindCheckResponse;
@@ -40,6 +42,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class InKindPostEventStatusServiceImplTest {
 
     @Mock

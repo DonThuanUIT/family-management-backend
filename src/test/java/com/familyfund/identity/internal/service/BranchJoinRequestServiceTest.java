@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
@@ -69,6 +71,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class BranchJoinRequestServiceTest {
 
     private static final String CLAN_ID = "CLAN_01";

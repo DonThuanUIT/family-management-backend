@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.genealogy.api.GenealogyQueryService;
@@ -28,6 +30,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class IdentityRoleCommandServiceImplTest {
 
     private static final String CLAN_ID = "CLAN_TEST";

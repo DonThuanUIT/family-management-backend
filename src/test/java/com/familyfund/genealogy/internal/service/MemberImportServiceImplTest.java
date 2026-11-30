@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
@@ -46,6 +48,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("US-31: MemberImportServiceImpl Unit Tests")
+@Tag("unit")
 class MemberImportServiceImplTest {
 
     private static final String CLAN_ID = "CLAN_01";

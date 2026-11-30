@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.DuplicateResourceException;
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.core.exception.ResourceNotFoundException;
@@ -35,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@link MemberControllerIntegrationTest}.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class MemberControllerTest {
 
     private static final String BRANCH_ID = "BR_CHILD_1";

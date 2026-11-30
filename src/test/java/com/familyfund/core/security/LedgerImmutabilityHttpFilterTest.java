@@ -1,5 +1,7 @@
 package com.familyfund.core.security;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.LedgerImmutabilityViolationException;
 import com.familyfund.core.tenant.TenantContext;
 import jakarta.servlet.FilterChain;
@@ -24,6 +26,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+@Tag("unit")
 class LedgerImmutabilityHttpFilterTest {
 
     private final LedgerImmutabilityHttpFilter filter = new LedgerImmutabilityHttpFilter();

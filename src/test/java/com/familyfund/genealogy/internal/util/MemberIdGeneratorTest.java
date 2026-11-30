@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.util;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Guards the member_id contract used in US-03: MEM prefix, never above 20 characters, no duplicates.
  */
+@Tag("unit")
 class MemberIdGeneratorTest {
 
     private final MemberIdGenerator generator = new MemberIdGenerator();

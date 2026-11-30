@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.anniversary;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.dto.DeathAnniversaryDto;
 import com.familyfund.event.api.event.DeathAnniversaryReminderIssuedDomainEvent;
 import com.familyfund.event.internal.entity.DeathAnniversaryReminder;
@@ -41,6 +43,7 @@ import static org.mockito.Mockito.when;
  * and the published domain event.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class DeathAnniversaryIssuerTest {
 
     private static final String CLAN = "CLAN_GIO_IT";

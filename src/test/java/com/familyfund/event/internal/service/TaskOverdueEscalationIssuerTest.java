@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.dto.EventStatus;
 import com.familyfund.event.api.dto.TaskAlertLevel;
 import com.familyfund.event.api.dto.TaskStatus;
@@ -51,6 +53,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("TaskOverdueEscalationIssuer Unit Tests")
+@Tag("unit")
 class TaskOverdueEscalationIssuerTest {
 
     private static final String CLAN_ID = "CLAN_TEST";

@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.util;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("TaskIdGenerator Test")
+@Tag("unit")
 class TaskIdGeneratorTest {
 
     private static final Pattern TASK_ID_PATTERN = Pattern.compile("^TSK[0-9A-Z]{14}$");

@@ -1,5 +1,7 @@
 package com.familyfund;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.audit.model.AuditAction;
 import com.familyfund.core.audit.model.AuditEntityType;
 import com.familyfund.core.tenant.TenantContext;
@@ -38,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@Tag("integration")
 class SystemAuditLogE2EIntegrationTest {
 
     private static final String CLAN_ID = "CLAN_DEFAULT";

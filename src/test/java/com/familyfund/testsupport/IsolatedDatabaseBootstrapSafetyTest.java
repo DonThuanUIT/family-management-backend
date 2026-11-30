@@ -1,5 +1,7 @@
 package com.familyfund.testsupport;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -15,6 +17,7 @@ import java.sql.SQLException;
 import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("unit")
 class IsolatedDatabaseBootstrapSafetyTest {
     private static final AtomicInteger connections = new AtomicInteger();
     private static final AtomicInteger datasourceConstructions = new AtomicInteger();

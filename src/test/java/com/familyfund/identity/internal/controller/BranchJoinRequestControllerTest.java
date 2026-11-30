@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.identity.api.BranchJoinRequestService;
 import com.familyfund.identity.api.dto.JoinRequestResponse;
@@ -38,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class BranchJoinRequestControllerTest {
 
     private MockMvc mockMvc;

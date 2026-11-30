@@ -1,7 +1,13 @@
 import copy
 import importlib.util
 import json
+import io
 import os
+import tempfile
+import subprocess
+import sys
+import threading
+from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -97,7 +103,7 @@ class DisposablePolicyTest(unittest.TestCase):
         self.assertFalse({"DB_PASSWORD", "SUPABASE_LIVE_TEST", "SPRING_APPLICATION_JSON", "JAVA_TOOL_OPTIONS"} & child.keys())
 
     def test_missing_docker_never_falls_back_to_shared_database(self):
-        with patch.object(launcher.shutil, "which", return_value=None), patch.object(launcher, "run_gradle") as gradle:
+        with tempfile.TemporaryDirectory() as temp, patch.object(launcher, "ROOT", Path(temp)), patch.object(launcher.shutil, "which", return_value=None), patch.object(launcher, "run_gradle") as gradle:
             with self.assertRaises(launcher.SafetyError):
                 launcher.run_local("smoke")
             gradle.assert_not_called()
@@ -114,11 +120,176 @@ class DisposablePolicyTest(unittest.TestCase):
                 launcher.validate_local_context("docker")
 
     def test_credential_in_gradle_output_is_withheld(self):
-        result = launcher.subprocess.CompletedProcess([], 0, stdout="unexpected " + self.password, stderr="")
-        with patch.object(launcher.subprocess, "run", return_value=result), patch("builtins.print") as output:
+        for code in [0, 9]:
+            result = launcher.subprocess.CompletedProcess([], code, stdout="unexpected " + self.password, stderr="")
+            with self.subTest(exitCode=code), patch.object(launcher, "capture", return_value=result), patch("builtins.print") as output:
+                with self.assertRaises(launcher.SafetyError):
+                    launcher.run_gradle(Path("synthetic.json"), "docker", self.password, "smoke")
+                output.assert_not_called()
+
+    def test_invalid_database_suite_never_starts_gradle(self):
+        with patch.object(launcher, "capture") as process:
             with self.assertRaises(launcher.SafetyError):
-                launcher.run_gradle(Path("synthetic.json"), "docker", self.password, "smoke")
-            output.assert_not_called()
+                launcher.run_gradle(Path("synthetic.json"), "docker", self.password, "external")
+            process.assert_not_called()
+
+    def test_service_run_rejects_forged_target_before_gradle(self):
+        self.container["Config"]["Labels"][launcher.LABEL + "run"] = "other-run"
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = Path(temp) / "manifest.json"
+            manifest.write_text(json.dumps(self.manifest), encoding="utf-8")
+            with patch.object(launcher, "ROOT", Path(temp)), patch.object(launcher, "validate_local_context"), patch.object(launcher, "inspect", return_value=self.container), patch.object(launcher, "run_gradle") as gradle:
+                with self.assertRaises(launcher.SafetyError):
+                    launcher.run_verified(manifest, "docker", self.password, "integration")
+                gradle.assert_not_called()
+
+    def test_success_without_fresh_results_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps(self.manifest), encoding="utf-8")
+            with patch.object(launcher, "ROOT", root), patch.object(launcher, "validate_local_context"), patch.object(launcher, "inspect", return_value=self.container), patch.object(launcher, "run_gradle", return_value=0), patch("builtins.print"):
+                with self.assertRaises(launcher.SafetyError):
+                    launcher.run_verified(manifest, "docker", self.password, "smoke")
+
+    def test_artifact_export_preserves_failure_but_removes_private_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            reports = root / "build/test-results/unit"
+            reports.mkdir(parents=True)
+            (reports / "TEST-fixture.xml").write_text('<testsuite tests="1" failures="1"><testcase name="case"><failure type="AssertionError" message="private">private stack</failure></testcase><system-out>private output</system-out></testsuite>', encoding="utf-8")
+            with patch.object(launcher, "ROOT", root), patch("builtins.print"):
+                launcher.prepare_artifacts("quality")
+            content = (root / "build/ci-artifacts/quality/tests/unit/TEST-fixture.xml").read_text()
+            self.assertNotIn("private", content)
+            self.assertIn('failures="1"', content)
+            self.assertIn('type="AssertionError"', content)
+
+    def test_artifact_export_refuses_password_and_token(self):
+        for secret in [self.password, "eyJhbGciOiJIUzI1NiJ9.payload.signature"]:
+            with self.subTest(kind="synthetic-canary"), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                report = root / "build/reports/ci-inventory/inventory.json"
+                report.parent.mkdir(parents=True)
+                report.write_text(secret, encoding="utf-8")
+                with patch.object(launcher, "ROOT", root), patch.dict(os.environ, FM_TEST_PASSWORD=self.password):
+                    with self.assertRaises(launcher.SafetyError):
+                        launcher.prepare_artifacts("quality")
+                self.assertFalse((root / "build/ci-artifacts").exists())
+
+    def test_ci_requires_explicit_approved_digest_before_docker(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(launcher,"ROOT",Path(temp)), patch.dict(os.environ, CI="true"), patch.object(launcher.shutil, "which") as docker:
+            for image in [None, launcher.IMAGE, "postgres:16", "pgvector/pgvector@sha256:" + "0" * 64]:
+                with self.subTest(image=image), self.assertRaises(launcher.SafetyError):
+                    launcher.run_local("smoke", image)
+            docker.assert_not_called()
+            image = next(iter(launcher.APPROVED_IMAGES))
+            self.assertEqual(image, launcher.select_image(image))
+
+    def test_github_actions_also_requires_digest_without_ci_flag(self):
+        with patch.dict(os.environ, CI="false", GITHUB_ACTIONS="true"):
+            with self.assertRaises(launcher.SafetyError):
+                launcher.select_image()
+
+    def test_accepted_local_default_image_policy_is_preserved(self):
+        with patch.dict(os.environ, CI="false", GITHUB_ACTIONS="false"):
+            self.assertEqual(launcher.IMAGE, launcher.select_image())
+
+    def test_actual_image_reference_and_id_must_match_selection(self):
+        selected = next(iter(launcher.APPROVED_IMAGES))
+        with tempfile.TemporaryDirectory() as temp, patch.object(launcher, "inspect", return_value=self.container), patch.object(launcher, "command", return_value="sha256:" + "e" * 64):
+            with self.assertRaises(launcher.SafetyError):
+                launcher.emit_manifest("docker", self.manifest["containerId"], self.manifest["runId"], self.password, Path(temp)/"run.json", expected_image=selected)
+            self.container["Config"]["Image"] = selected
+            with self.assertRaises(launcher.SafetyError):
+                launcher.emit_manifest("docker", self.manifest["containerId"], self.manifest["runId"], self.password, Path(temp)/"run.json", expected_image=selected)
+
+    def test_docker_failure_and_timeout_output_are_never_echoed(self):
+        for outcome in [subprocess.CompletedProcess([], 9, self.password, self.password),
+                        subprocess.TimeoutExpired([self.password], 1, output=self.password)]:
+            output = io.StringIO()
+            with self.subTest(kind=type(outcome).__name__), patch.object(launcher, "capture", side_effect=outcome if isinstance(outcome, Exception) else None, return_value=outcome), redirect_stdout(output), redirect_stderr(output):
+                with self.assertRaises((launcher.SafetyError, subprocess.TimeoutExpired)):
+                    launcher.command(["docker", "inspect"])
+            self.assertNotIn(self.password, output.getvalue())
+
+    def test_entrypoint_withholds_all_exception_diagnostics(self):
+        for error in [launcher.SafetyError(self.password), RuntimeError(self.password),
+                      subprocess.TimeoutExpired([self.password], 1, output=self.password),
+                      subprocess.CalledProcessError(9, [self.password], output=self.password)]:
+            output = io.StringIO()
+            with self.subTest(kind=type(error).__name__), patch.object(sys, "argv", ["test-db.py", "run", "--suite", "smoke"]), patch.object(launcher, "run_local", side_effect=error), redirect_stdout(output), redirect_stderr(output):
+                self.assertEqual(2, launcher.main())
+            self.assertNotIn(self.password, output.getvalue())
+            self.assertNotIn("Traceback", output.getvalue())
+
+    def test_subprocess_timeout_stops_its_process_tree_without_printing(self):
+        # Real child process, no Docker or external network.
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(output), self.assertRaises(subprocess.TimeoutExpired):
+            launcher.capture([sys.executable, "-c", "import time; print('synthetic-timeout-canary',flush=True); time.sleep(30)"], env=launcher.child_environment(), timeout=0.2)
+        self.assertEqual("", output.getvalue())
+
+    def test_reports_with_credentials_block_separate_artifact_process(self):
+        for relative in ["build/test-results/smoke/TEST-fixture.xml", "build/reports/tests/smoke/index.html", "build/reports/jacoco/smoke/coverage.xml"]:
+            with self.subTest(path=relative), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp); manifest=root/"run.json"
+                manifest.write_text(json.dumps(self.manifest), encoding="utf8")
+                def gradle(*args):
+                    target=root/relative;target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(self.password.encode("utf-16-le" if "jacoco" in relative else "utf8"))
+                    return 1
+                with patch.object(launcher,"ROOT",root), patch.object(launcher,"validate_local_context"), patch.object(launcher,"inspect",return_value=self.container), patch.object(launcher,"run_gradle",side_effect=gradle), patch("builtins.print"):
+                    with self.assertRaises(launcher.SafetyError):
+                        launcher.run_verified(manifest,"docker",self.password,"smoke")
+                    self.assertEqual("BLOCKED",json.loads((root/"build/reports/ci-runs/smoke-artifact-status.json").read_text())["status"])
+                    with self.assertRaises((launcher.SafetyError,FileNotFoundError)):
+                        launcher.prepare_artifacts("schema")
+
+    def test_failed_test_result_is_audited_but_exit_is_preserved(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);manifest=root/"run.json";manifest.write_text(json.dumps(self.manifest),encoding="utf8")
+            def gradle(*args):
+                path=root/"build/test-results/integration/TEST-fixture.xml";path.parent.mkdir(parents=True)
+                path.write_text('<testsuite tests="1" failures="1"><testcase name="fixture"><failure type="AssertionError">synthetic failure</failure></testcase></testsuite>',encoding="utf8")
+                return 7
+            with patch.object(launcher,"ROOT",root), patch.object(launcher,"validate_local_context"), patch.object(launcher,"inspect",return_value=self.container), patch.object(launcher,"run_gradle",side_effect=gradle), patch("builtins.print"):
+                self.assertEqual(7,launcher.run_verified(manifest,"docker",self.password,"integration"))
+                launcher.prepare_artifacts("regression")
+                report=root/"build/test-results/integration/TEST-fixture.xml"
+                report.write_text('tampered '+self.password,encoding="utf8")
+                # Move only this fixture's export inside its verified temporary directory.
+                source=(root/"build/ci-artifacts/regression").resolve();target=(root/"previous-export").resolve()
+                self.assertTrue(source.is_relative_to(root.resolve()) and target.is_relative_to(root.resolve()))
+                source.rename(target)
+                with self.assertRaises(launcher.SafetyError):
+                    launcher.prepare_artifacts("regression")
+
+    def test_signal_handler_returns_failure_without_exception_text(self):
+        def interrupt(*args):
+            launcher.signal.raise_signal(launcher.signal.SIGTERM)
+        output=io.StringIO()
+        with patch.object(sys,"argv",["test-db.py","run","--suite","smoke"]), patch.object(launcher,"run_local",side_effect=interrupt), redirect_stdout(output),redirect_stderr(output):
+            self.assertEqual(128+launcher.signal.SIGTERM,launcher.main())
+        self.assertNotIn("Traceback",output.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "POSIX process-group signal semantics")
+    def test_posix_signal_during_capture_reaps_owned_child(self):
+        children=[];original=launcher.subprocess.Popen
+        def spawn(*args,**kwargs):
+            child=original(*args,**kwargs);children.append(child);return child
+        timer=threading.Timer(.2,lambda:os.kill(os.getpid(),launcher.signal.SIGTERM))
+        try:
+            with launcher.termination_signals(), patch.object(launcher.subprocess,"Popen",side_effect=spawn):
+                timer.start()
+                with self.assertRaises(launcher.RunInterrupted):
+                    launcher.capture([sys.executable,"-c","import time; time.sleep(30)"],env=launcher.child_environment(),timeout=10)
+            self.assertEqual(1,len(children))
+            self.assertIsNotNone(children[0].returncode)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(children[0].pid,0)
+        finally:
+            timer.cancel();timer.join()
 
 
 if __name__ == "__main__":

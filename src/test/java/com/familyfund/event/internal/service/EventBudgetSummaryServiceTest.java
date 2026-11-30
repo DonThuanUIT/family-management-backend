@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.tenant.TenantContext;
@@ -39,6 +41,7 @@ import static org.mockito.Mockito.when;
  * Unit Tests cho tính năng tổng hợp ngân sách sự kiện và cảnh báo vượt dự toán (US-37).
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class EventBudgetSummaryServiceTest {
 
     private static final String CLAN_ID = "CLAN_DEFAULT";

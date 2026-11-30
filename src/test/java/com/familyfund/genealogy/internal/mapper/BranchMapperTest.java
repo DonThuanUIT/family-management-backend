@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.mapper;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.genealogy.internal.dto.response.BranchDetailResponse;
 import com.familyfund.genealogy.internal.dto.response.BranchTreeNodeResponse;
 import com.familyfund.genealogy.internal.entity.FamilyBranch;
@@ -13,6 +15,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("unit")
 class BranchMapperTest {
 
     private final BranchMapper branchMapper = Mappers.getMapper(BranchMapper.class);

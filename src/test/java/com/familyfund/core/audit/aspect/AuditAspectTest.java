@@ -1,5 +1,7 @@
 package com.familyfund.core.audit.aspect;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.audit.annotation.Audited;
 import com.familyfund.core.audit.model.AuditAction;
 import com.familyfund.core.audit.model.AuditEntityType;
@@ -25,6 +27,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class AuditAspectTest {
 
     @Mock

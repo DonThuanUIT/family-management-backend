@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.storage.FileStorage;
@@ -50,6 +52,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class LedgerEvidenceServiceImplTest {
 
     @Mock

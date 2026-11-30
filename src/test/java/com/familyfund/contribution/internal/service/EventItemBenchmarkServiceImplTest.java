@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.internal.dto.request.CreateEventItemBenchmarkRequest;
 import com.familyfund.contribution.internal.dto.response.EventItemBenchmarkResponse;
 import com.familyfund.contribution.internal.entity.EventItemBenchmark;
@@ -31,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class EventItemBenchmarkServiceImplTest {
 
     @Mock

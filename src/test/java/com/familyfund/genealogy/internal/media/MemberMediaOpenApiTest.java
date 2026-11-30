@@ -1,11 +1,14 @@
 package com.familyfund.genealogy.internal.media;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 import java.nio.file.*;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("unit")
 class MemberMediaOpenApiTest {
     @Test void openApiParsesAndUs32SchemaReferencesResolve() throws Exception {
         try(var input=Files.newInputStream(Path.of("docker/swagger/openapi.yaml"))) {

@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.entity;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Unit Test kiểm thử trực tiếp giải thuật đệ quy {@code tinhTongDongGopDeQuy(maSuKien)}
  * trên lớp thực thể {@link FamilyBranch} ({@code NhanhGiaDinh}) - US-11.
  */
+@Tag("unit")
 class FamilyBranchRecursiveContributionTest {
 
     @Test

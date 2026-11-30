@@ -1,5 +1,7 @@
 package com.familyfund.core.security;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.tenant.TenantContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -30,6 +32,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class JwtAuthenticationFilterTest {
 
     @Mock

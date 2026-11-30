@@ -1,5 +1,7 @@
 package com.familyfund.core.storage;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import javax.imageio.ImageIO;
@@ -11,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Opt-in only. Creates and removes disposable objects; never prints environment secrets. */
 @EnabledIfEnvironmentVariable(named="SUPABASE_LIVE_TEST",matches="true")
+@Tag("external")
 class SupabaseStorageLiveTest {
     @Test void realAdapterRoundTripAndNoActiveLocalFiles() throws Exception {
         var properties=new StorageProperties();

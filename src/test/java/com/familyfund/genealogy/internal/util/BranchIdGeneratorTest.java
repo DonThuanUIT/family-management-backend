@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.util;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -9,6 +11,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@Tag("unit")
 class BranchIdGeneratorTest {
 
     private final BranchIdGenerator generator = new BranchIdGenerator();

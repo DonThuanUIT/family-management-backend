@@ -1,6 +1,6 @@
 # CI-01 — PostgreSQL test cô lập
 
-Chỉ áp dụng test infrastructure. Không đổi production datasource, Flyway, tenant/security hoặc nghiệp vụ. CI-02–06 chưa triển khai.
+Chỉ áp dụng test infrastructure. Không đổi production datasource, Flyway, tenant/security hoặc nghiệp vụ. CI-02/R2 bổ sung routing và workflow theo [backend CI](backend-ci.md); runtime GitHub chưa xác minh. CI-03–06 ngoài phạm vi.
 
 ## Entry points và điều kiện
 
@@ -45,13 +45,13 @@ Profile duy nhất: `isolated-test` (Gradle thiết lập).
 - `FM_TEST_DOCKER`: executable Docker do launcher xác định; không truyền tùy ý service credentials.
 - JSON version=1 gồm runId, containerId đầy đủ, imageId sha256, host=127.0.0.1, port, database, username=fmtest. Database khớp `fmtest_[a-z0-9_]{8,40}`, runId khớp `[a-z0-9][a-z0-9_-]{7,47}`. Tên này chỉ là bổ sung; không phải bằng chứng isolation.
 
-CI-02 tạo service với image digest của pgvector/pg16 đã xác minh, label `com.familyfund.ci01.purpose=isolated-postgres`, label `com.familyfund.ci01.run=<runId>`, tmpfs `/var/lib/postgresql/data`, health check và port publish trên loopback. Không dùng service binding 0.0.0.0 vì guard sẽ từ chối. Các giá trị run/database có thể chứa GitHub run ID/attempt; credential chỉ là dữ liệu tổng hợp.
+CI-02/R3 theo AD-05/R3 dùng launcher CI-01 trong workflow steps, không service pre-startup. Mỗi invocation có image digest pgvector/pg16 đã duyệt, label `com.familyfund.ci01.purpose=isolated-postgres`, label `com.familyfund.ci01.run=<runId>`, tmpfs, health check, dynamic loopback port và random synthetic credentials riêng. CI path bắt buộc `run --suite <suite> --image <approved-digest>`; không nhận mutable/unapproved images. Local default không --image giữ accepted policy pull pg16 rồi resolve digest. Actual image reference/ID phải khớp selection trước manifest; safety predicates/Java guard giữ nguyên.
 
-Sau health check, gọi `python scripts/test-db.py verify-service --container-id <job-service-id> --run-id <runId> --manifest <temporary-path>`. Bước sau export FM_TEST_MANIFEST/FM_TEST_PASSWORD/FM_TEST_DOCKER cho Gradle. Không upload manifest cùng environment dumps/inspect JSON.
+Launcher sau health check tạo manifest không password, truyền contract trực tiếp cho child Gradle, không GitHub output/environment dump. `verify-service`/`run-verified` giữ như adapter legacy để tương thích, không dùng trong workflow R3. Không upload manifest/environment/inspect JSON.
 
 Guard Java kiểm tra cấu hình Spring hiệu lực rồi gọi helper `check` để inspect container độc lập, không chỉ tin manifest do process khai báo. Helper kiểm tra socket local, ID/image digest reference, labels, running/health, tmpfs/no persistent mounts, port bindings và POSTGRES_DB/USER/PASSWORD. Không mở JDBC trong bước kiểm tra này. Sai/mất container hoặc override cấu hình phải fail closed.
 
-Integration suite trong CI-02 phải dùng đúng contract này; không cần viết lại safety layer. Khả năng chạy service CI chưa được xác nhận cho tới khi workflow thực chạy. Python/Docker phải có trên runner.
+Integration suite trong CI-02 dùng đúng contract này; không viết lại safety layer. GitHub launcher compatibility/log safety/cleanup chưa được xác nhận tới khi workflow thực chạy. Python/Docker/Compose cần có trên runner.
 
 ## Migration và fixtures
 
@@ -63,6 +63,18 @@ Migration suite còn kiểm tra bảng probe đã commit ở smoke run trước 
 
 ## Evidence và giới hạn
 
-Negative tests dùng fake connection canary, không thử unsafe database thật. Báo số datasource/Flyway constructions và JDBC attempts; expected 0. Python policy unit tests không thay runtime lifecycle proof. Docker/migration/smoke chưa chạy đạt thì CI-01 giữ PARTIAL. Test inventory/phân loại đầy đủ, coverage và workflows thuộc CI-02.
+Negative tests dùng fake connection canary, không thử unsafe database thật. Báo số datasource/Flyway constructions và JDBC attempts; expected 0. Python policy unit tests không thay runtime lifecycle proof. CI-01 đã ACCEPTED sau local Docker recovery, gồm migration/smoke/independent runs và cleanup. Inventory/coverage/workflow thuộc CI-02; không suy ra tenant isolation hoặc GitHub runtime từ CI-01.
 
 Không upload .env, Docker inspect JSON (có Config.Env), credentials, token, PII hoặc dump. Helper capture và che lỗi subprocess; metadata/report chỉ lưu thông tin tổng hợp cần kiểm chứng. VERIFIED và ACCEPTED là hai gate riêng.
+
+## CI-02/R2 delta — lịch sử
+
+Launcher `run --suite integration` và `run-verified --suite migration|smoke|integration --manifest <path>` dùng primary JUnit tags; không thay safety predicate/Java guard. `run-verified` không sở hữu teardown của Actions service; job runner chịu lifecycle đó. Local `run` vẫn tạo và cleanup đúng container/network của invocation. Schema job chạy migration trước smoke trên cùng DB mới; integration job có DB riêng.
+
+Fresh run evidence chuyển sang `build/reports/ci-runs/run-<runId>-<suite>.json`, test XML sang `build/test-results/<suite>/`. Helper kiểm tra exact synthetic password trong captured Gradle output/fresh XML; success nhưng không có fresh tests bị từ chối. `prepare-artifacts` chỉ export reports đã loại raw output và credential-audit; không publish raw manifests/inspect JSON. Chi tiết tại [backend CI](backend-ci.md).
+
+## CI-02/R3 hiện hành
+
+Migration, smoke và integration mỗi nhóm là một `run` riêng với DB/container/network/nonce/password độc lập. `run-verified` vẫn là internal execution path của launcher; wrapper `run` sở hữu finally cleanup. Subprocess capture không echo Docker/Compose/Gradle errors hoặc Python exception details; timeout/signal dừng đúng process tree rồi cleanup đúng owned resources, kiểm tra absence. SIGINT/SIGTERM local có cơ chế cleanup có giới hạn; OS hard kill/runner termination hoặc GitHub cancellation chưa được chứng minh.
+
+Artifact status khởi đầu BLOCKED. Chỉ sau credential scan fresh JUnit XML/test HTML/coverage reports, marker mới PASS kèm SHA256 source files; artifact process riêng refuse thiếu/BLOCKED marker hoặc file thay đổi. Không lưu password để truyền giữa steps. Test failure an toàn vẫn giữ exit/counts failure, cleanup success không đổi thành PASS. Giữ reports/coverage riêng từng suite, không ghi đè giữa migration và smoke. Xem [backend CI](backend-ci.md) về SVC-LOG-01 mitigation và giới hạn CP6.

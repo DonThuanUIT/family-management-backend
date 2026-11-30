@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.anniversary;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.dto.DeathAnniversaryDto;
@@ -38,6 +40,7 @@ import static org.mockito.Mockito.when;
  * upcoming-anniversary read side (window, suggestion suppression, ordering) and the reminder history.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class DeathAnniversaryServiceImplTest {
 
     private static final String CLAN = "CLAN_GIO_SVC";

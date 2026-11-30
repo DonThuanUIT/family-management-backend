@@ -1,5 +1,7 @@
 package com.familyfund;
 
+import org.junit.jupiter.api.Tag;
+
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.MethodOrderer;
@@ -21,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 @SpringBootTest
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@Tag("migration")
 class DatabaseMigrationTest {
 
     @Autowired

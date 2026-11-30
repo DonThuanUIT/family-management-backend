@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.notification;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.event.TaskAssignedDomainEvent;
 import com.familyfund.event.internal.entity.EventNotification;
 import com.familyfund.event.internal.repository.EventNotificationRepository;
@@ -28,6 +30,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class TaskNotificationListenerTest {
 
     private static final String EVENT_ID = "EVT_TEST_001";

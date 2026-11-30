@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.validator;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BranchCycleException;
 import com.familyfund.genealogy.internal.entity.FamilyBranch;
 import com.familyfund.genealogy.internal.repository.FamilyBranchRepository;
@@ -17,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class GenealogyValidatorTest {
 
     @Mock

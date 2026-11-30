@@ -1,5 +1,7 @@
 package com.familyfund.notification.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.core.tenant.TenantFilter;
@@ -50,6 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@Tag("integration")
 class NotificationControllerIntegrationTest {
 
     private static final String CLAN = "CLAN_NTF_IT";

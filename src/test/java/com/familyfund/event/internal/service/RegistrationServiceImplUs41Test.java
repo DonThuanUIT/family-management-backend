@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.tenant.TenantContext;
@@ -39,6 +41,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("US-41: RegistrationServiceImpl Update & Cancel Before Close Tests")
+@Tag("unit")
 class RegistrationServiceImplUs41Test {
 
     private static final String CLAN_ID = "CLAN_01";

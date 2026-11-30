@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.api.dto.PaymentMethod;
 import com.familyfund.contribution.internal.dto.request.MemberAllocationRequest;
 import com.familyfund.contribution.internal.dto.request.RecordCashContributionRequest;
@@ -41,6 +43,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class CashContributionServiceImplTest {
 
     @Mock

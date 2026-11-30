@@ -1,10 +1,13 @@
 package com.familyfund;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.docs.Documenter;
 
+@Tag("unit")
 class ArchitectureTest {
 
     private final ApplicationModules modules = ApplicationModules.of(FamilyfundApiApplication.class);

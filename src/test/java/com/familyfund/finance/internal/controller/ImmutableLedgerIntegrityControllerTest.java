@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.finance.internal.dto.response.LedgerIntegrityReportResponse;
 import com.familyfund.finance.internal.service.ImmutableLedgerIntegrityService;
@@ -22,6 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ImmutableLedgerIntegrityControllerTest {
 
     private MockMvc mockMvc;

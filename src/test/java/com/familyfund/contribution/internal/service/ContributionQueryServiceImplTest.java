@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.api.dto.ContributionType;
 import com.familyfund.contribution.api.dto.MemberContributionDetailDto;
 import com.familyfund.contribution.internal.entity.Contribution;
@@ -23,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ContributionQueryServiceImplTest {
 
     @Mock

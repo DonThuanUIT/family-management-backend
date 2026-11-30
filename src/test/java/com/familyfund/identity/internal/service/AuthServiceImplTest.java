@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.security.JwtTokenProvider;
 import com.familyfund.genealogy.api.GenealogyQueryService;
@@ -32,6 +34,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class AuthServiceImplTest {
 
     @Mock

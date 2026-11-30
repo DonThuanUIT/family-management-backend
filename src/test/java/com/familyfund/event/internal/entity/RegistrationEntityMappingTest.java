@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.entity;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.dto.RegistrationStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,6 +12,7 @@ import java.util.ArrayList;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("Registration Entity & Composite Key Mapping Test")
+@Tag("unit")
 class RegistrationEntityMappingTest {
 
     @Test

@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.notification;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.identity.api.event.JoinRequestReviewedDomainEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class JoinRequestNotificationListenerTest {
 
     private static final Instant REVIEWED_AT = Instant.parse("2026-11-04T10:00:00Z");

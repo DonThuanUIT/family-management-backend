@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.scheduler;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.internal.service.TaskProgressAlertService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,6 +19,7 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("TaskDeadlineScheduler Unit Tests")
+@Tag("unit")
 class TaskDeadlineSchedulerTest {
 
     @Mock

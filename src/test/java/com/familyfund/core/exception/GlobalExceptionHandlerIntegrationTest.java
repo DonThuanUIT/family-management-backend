@@ -1,5 +1,7 @@
 package com.familyfund.core.exception;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.core.security.SystemRoles;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@Tag("integration")
 class GlobalExceptionHandlerIntegrationTest {
 
     private static final String PATH = "/api/v1/branches/BR_ANY/members";

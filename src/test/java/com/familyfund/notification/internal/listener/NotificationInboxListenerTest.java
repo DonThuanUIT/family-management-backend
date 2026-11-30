@@ -1,5 +1,7 @@
 package com.familyfund.notification.internal.listener;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.dto.AssignableRoleCode;
 import com.familyfund.event.api.dto.RoleActionType;
 import com.familyfund.event.api.event.DeathAnniversaryReminderIssuedDomainEvent;
@@ -41,6 +43,7 @@ import static org.mockito.Mockito.when;
  * {@code event::api} domain event.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class NotificationInboxListenerTest {
 
     private static final String CLAN = "CLAN_NTF_LST";

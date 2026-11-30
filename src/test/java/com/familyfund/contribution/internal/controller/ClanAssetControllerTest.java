@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.internal.dto.response.ClanAssetResponse;
 import com.familyfund.contribution.internal.dto.response.ClanAssetSummaryResponse;
 import com.familyfund.contribution.internal.service.ClanAssetService;
@@ -28,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ClanAssetControllerTest {
 
     private MockMvc mockMvc;

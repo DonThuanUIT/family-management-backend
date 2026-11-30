@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.event.api.dto.RegistrationStatus;
@@ -28,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("US-41: RegistrationController MockMvc Tests")
+@Tag("unit")
 class RegistrationControllerUs41Test {
 
     private MockMvc mockMvc;

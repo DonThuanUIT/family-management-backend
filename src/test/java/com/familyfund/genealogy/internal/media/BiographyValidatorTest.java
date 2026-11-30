@@ -1,10 +1,13 @@
 package com.familyfund.genealogy.internal.media;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.storage.MediaException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("unit")
 class BiographyValidatorTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final BiographyValidator validator = new BiographyValidator(mapper);

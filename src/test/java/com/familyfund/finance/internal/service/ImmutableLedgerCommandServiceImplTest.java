@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.finance.api.dto.LedgerTransactionType;
 import com.familyfund.finance.internal.entity.ImmutableLedger;
@@ -22,6 +24,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ImmutableLedgerCommandServiceImplTest {
 
     @Mock

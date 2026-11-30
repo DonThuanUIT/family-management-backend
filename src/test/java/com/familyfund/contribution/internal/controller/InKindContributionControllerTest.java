@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.api.dto.ConversionMethod;
 import com.familyfund.contribution.api.dto.InKindProcessingStatus;
 import com.familyfund.contribution.internal.dto.response.InKindContributionDetailResponse;
@@ -34,6 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class InKindContributionControllerTest {
 
     private MockMvc mockMvc;

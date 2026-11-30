@@ -1,5 +1,7 @@
 package com.familyfund.notification.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
@@ -50,6 +52,7 @@ import static org.mockito.Mockito.when;
  * path (list / unread counter / mark as read) and device-token registration.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class NotificationServiceImplTest {
 
     private static final String CLAN = "CLAN_NTF_01";

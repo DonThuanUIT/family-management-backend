@@ -1,5 +1,7 @@
 package com.familyfund.finance.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.finance.api.dto.LedgerTransactionType;
@@ -26,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ImmutableLedgerIntegrityServiceImplTest {
 
     private static final String CLAN_ID = "CLN_INTEGRITY";

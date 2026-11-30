@@ -1,5 +1,7 @@
 package com.familyfund;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.tenant.TenantFilter;
 import com.familyfund.event.api.dto.AssignableRoleCode;
 import com.familyfund.event.api.dto.RoleScopeType;
@@ -45,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@Tag("integration")
 class RoleManagementE2EIntegrationTest {
 
     private static final String CLAN_ID = "CLAN_DEFAULT";

@@ -1,71 +1,156 @@
 name: Family Management Backend CI
 
 on:
-  push:
-    branches:
-      - main
-      - develop
   pull_request:
-    branches:
-      - main
-      - develop
+    branches: [main]
+  push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  build-and-test:
-    name: Build, Test & Package
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_DB: familyfund_test
-          POSTGRES_USER: test_user
-          POSTGRES_PASSWORD: test_password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U test_user -d familyfund_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/familyfund_test
-      DB_USER: test_user
-      DB_PASSWORD: test_password
-      APP_INVITE_BASE_URL: http://localhost:3000/join
-
+  quality:
+    name: Backend quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Validate Gradle Wrapper
-        uses: gradle/actions/wrapper-validation@v4
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          distribution: 'temurin'
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
           java-version: '25'
-          cache: 'gradle'
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x ./gradlew
-
-      - name: Build, Test and Package (Gradle)
-        run: ./gradlew build --no-daemon
-
-      - name: Upload Test Report Artifact
-        if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          name: test-reports
-          path: build/reports/tests/test/
-          if-no-files-found: ignore
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4 (dereferenced commit)
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
+          # setup-gradle validates wrapper checksums by default.
+          validate-wrappers: true
+      - name: Prepare wrapper
+        run: chmod +x ./gradlew
+      - name: Python safety and merge gate regression
+        run: python -B -m unittest discover -s scripts/tests -v
+      - name: Verify complete JUnit inventory and actual tag routes
+        run: ./gradlew verifyTestInventory --no-daemon --console=plain
+      - name: Unit tests including Java safety, with coverage
+        run: ./gradlew test -PciSuite=unit --no-daemon --console=plain
+      - name: Application build
+        if: ${{ !cancelled() }}
+        run: ./gradlew bootJar --no-daemon --console=plain
+      - name: Prepare safe report artifacts
+        id: audit
+        if: always()
+        run: python -B scripts/test-db.py prepare-artifacts --group quality
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ always() && steps.audit.outcome == 'success' }}
+        with:
+          name: backend-quality-reports
+          path: build/ci-artifacts/quality/
+          if-no-files-found: error
           retention-days: 7
+
+  integration:
+    name: Backend database (${{ matrix.group }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [schema, regression]
+    env:
+      CI_POSTGRES_IMAGE: pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
+          validate-wrappers: true
+      - name: Prepare wrapper
+        run: chmod +x ./gradlew
+      - name: Migration verification on a fresh disposable database
+        if: matrix.group == 'schema'
+        run: python -B scripts/test-db.py run --suite migration --image "$CI_POSTGRES_IMAGE"
+      - name: Persistence and rollback smoke on another disposable database
+        if: ${{ !cancelled() && matrix.group == 'schema' }}
+        run: python -B scripts/test-db.py run --suite smoke --image "$CI_POSTGRES_IMAGE"
+      - name: Existing integration, security and concurrency regression
+        if: matrix.group == 'regression'
+        run: python -B scripts/test-db.py run --suite integration --image "$CI_POSTGRES_IMAGE"
+      - name: Prepare safe report artifacts
+        id: audit
+        if: always()
+        env:
+          REPORT_GROUP: ${{ matrix.group }}
+        run: python -B scripts/test-db.py prepare-artifacts --group "$REPORT_GROUP"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ always() && steps.audit.outcome == 'success' }}
+        with:
+          name: backend-database-${{ matrix.group }}-reports
+          path: build/ci-artifacts/${{ matrix.group }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  contract:
+    name: Backend OpenAPI contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Full specification validation and dereferenced bundle
+        run: bash ci/validate-openapi.sh
+      - name: Prepare safe report artifacts
+        id: audit
+        if: always()
+        run: python -B scripts/test-db.py prepare-artifacts --group contract
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ always() && steps.audit.outcome == 'success' }}
+        with:
+          name: backend-openapi-reports
+          path: build/ci-artifacts/contract/
+          if-no-files-found: error
+          retention-days: 7
+
+  backend-merge-gate:
+    name: backend-merge-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [quality, integration, contract]
+    if: always()
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Require every required job to succeed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python -B ci/merge-gate.py

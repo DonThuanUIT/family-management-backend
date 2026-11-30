@@ -1,5 +1,7 @@
 package com.familyfund.event;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.FamilyfundApiApplication;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Uses Spring Modulith to enforce modular encapsulation, prevent architectural leaks,
  * and ensure that cross-module dependencies stay strictly within public `.api` contracts.
  */
+@Tag("unit")
 class RegistrationArchitectureTest {
 
     private final ApplicationModules modules = ApplicationModules.of(FamilyfundApiApplication.class);

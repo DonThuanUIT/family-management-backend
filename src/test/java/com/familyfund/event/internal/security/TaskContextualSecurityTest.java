@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.security;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
@@ -32,6 +34,7 @@ import static org.mockito.Mockito.when;
  * while preventing unauthorized roles, cross-clan access, and closed-event modifications.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class TaskContextualSecurityTest {
 
     private static final String CLAN_ID = "CLAN_TEST_01";

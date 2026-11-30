@@ -1,5 +1,6 @@
 plugins {
     java
+    jacoco
     id("org.springframework.boot") version "4.1.1"
     id("io.spring.dependency-management") version "1.1.7"
 }
@@ -78,6 +79,13 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-security-test")
     testImplementation("org.springframework.boot:spring-boot-starter-validation-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testImplementation("org.junit.platform:junit-platform-launcher")
+}
+
+jacoco { toolVersion = "0.8.14" }
+val ciSuite = providers.gradleProperty("ciSuite").orElse("all").get()
+require(ciSuite in setOf("all", "unit", "integration", "migration", "smoke")) {
+    "Unsupported offline ciSuite: $ciSuite (external live execution requires separate authorization)"
 }
 
 fun loadDotEnv(): Map<String, String> {
@@ -100,7 +108,10 @@ tasks.withType<org.springframework.boot.gradle.tasks.run.BootRun> {
 }
 
 tasks.withType<Test>().configureEach {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        if (name == "test" && ciSuite != "all") includeTags(ciSuite)
+        else excludeTags("external")
+    }
     // Each disposable run must execute against its own database; never reuse a past test result.
     outputs.upToDateWhen { false }
     outputs.cacheIf { false }
@@ -112,6 +123,46 @@ tasks.withType<Test>().configureEach {
         setEnvironment(System.getenv().filterKeys { it.uppercase() in osKeys || it in testKeys })
     }
     systemProperty("spring.profiles.active", "isolated-test")
+    extensions.configure<JacocoTaskExtension> {
+        destinationFile = layout.buildDirectory.file("jacoco/$name-$ciSuite.exec").get().asFile
+    }
+}
+
+tasks.named<Test>("test") {
+    failOnNoDiscoveredTests = true
+    filter.setFailOnNoMatchingTests(true)
+    val reportGroup = if (ciSuite == "all") "test" else ciSuite
+    reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/$reportGroup"))
+    reports.html.outputLocation.set(layout.buildDirectory.dir("reports/tests/$reportGroup"))
+    finalizedBy("jacocoTestReport")
+    if (ciSuite == "integration") {
+        maxParallelForks = 1
+        // Bound cached Boot contexts/pools without forking JVMs for tag-excluded candidates.
+        systemProperty("spring.test.context.cache.maxSize", "2")
+    }
+}
+
+tasks.named<JacocoReport>("jacocoTestReport") {
+    executionData.setFrom(layout.buildDirectory.file("jacoco/test-$ciSuite.exec"))
+    reports {
+        html.required.set(true)
+        xml.required.set(true)
+        html.outputLocation.set(layout.buildDirectory.dir("reports/jacoco/$ciSuite/html"))
+        xml.outputLocation.set(layout.buildDirectory.file("reports/jacoco/$ciSuite/coverage.xml"))
+    }
+}
+
+tasks.register<JavaExec>("verifyTestInventory") {
+    description = "Verify effective primary tags and complete, disjoint actual JUnit suite routes"
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.familyfund.testsupport.CiTestInventory")
+    doFirst {
+        val osKeys = setOf("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
+            "HOME", "USERPROFILE", "JAVA_HOME", "GRADLE_USER_HOME", "LANG", "LC_ALL")
+        setEnvironment(System.getenv().filterKeys { it.uppercase() in osKeys })
+    }
 }
 
 // A deliberately small DB-free safety suite; full classification belongs to CI-02.

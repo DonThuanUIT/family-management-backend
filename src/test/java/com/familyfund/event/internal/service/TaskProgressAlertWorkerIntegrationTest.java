@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.dto.EventStatus;
 import com.familyfund.event.api.dto.TaskAlertLevel;
@@ -49,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest
 @Transactional
 @DisplayName("US-08 Task Progress Alert Worker Integration Test")
+@Tag("integration")
 class TaskProgressAlertWorkerIntegrationTest {
 
     private static final String CLAN_A = "CLAN_IT08_A";

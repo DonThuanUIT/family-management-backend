@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.internal.dto.request.GenerateVietQrRequest;
 import com.familyfund.contribution.internal.dto.request.VietQrWebhookPayload;
 import com.familyfund.contribution.internal.dto.response.VietQrResponse;
@@ -26,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class VietQrControllerTest {
 
     private MockMvc mockMvc;

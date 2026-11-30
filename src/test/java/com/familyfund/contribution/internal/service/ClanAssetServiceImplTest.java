@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.internal.dto.response.ClanAssetResponse;
 import com.familyfund.contribution.internal.dto.response.ClanAssetSummaryResponse;
 import com.familyfund.contribution.internal.entity.ClanAsset;
@@ -28,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ClanAssetServiceImplTest {
 
     @Mock

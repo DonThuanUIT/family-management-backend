@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.mapper;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.event.api.dto.RegistrationStatus;
 import com.familyfund.event.api.dto.RegistrationSummaryDto;
 import com.familyfund.event.internal.dto.response.RegistrationMemberDetailResponse;
@@ -19,6 +21,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("RegistrationMapper MapStruct Test")
+@Tag("unit")
 class RegistrationMapperTest {
 
     private RegistrationMapper registrationMapper;

@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.DuplicateResourceException;
 import com.familyfund.core.exception.ResourceNotFoundException;
@@ -46,6 +48,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class GenealogyMemberCommandServiceImplTest {
 
     private static final String CLAN_ID = "CLAN_01";

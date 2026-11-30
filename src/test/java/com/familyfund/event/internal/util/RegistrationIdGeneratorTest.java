@@ -1,5 +1,7 @@
 package com.familyfund.event.internal.util;
 
+import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("RegistrationIdGenerator Test")
+@Tag("unit")
 class RegistrationIdGeneratorTest {
 
     private static final Pattern REGISTRATION_ID_PATTERN = Pattern.compile("^REG[0-9A-Z]{14}$");

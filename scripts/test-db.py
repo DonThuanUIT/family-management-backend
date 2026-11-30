@@ -1,11 +1,14 @@
 """CI-01 disposable PostgreSQL launcher. No third-party Python dependencies."""
 import argparse
+from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -15,6 +18,10 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 PURPOSE = "isolated-postgres"
 IMAGE = "pgvector/pgvector:pg16"
+APPROVED_IMAGES = frozenset({"pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"})
+RUN_PASSWORDS = set()
+SENSITIVE = re.compile(rb"(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|"
+                       rb"gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
 LABEL = "com.familyfund.ci01."
 OS_KEYS = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME",
            "USERPROFILE", "JAVA_HOME", "GRADLE_USER_HOME", "LANG", "LC_ALL"}
@@ -24,14 +31,80 @@ class SafetyError(RuntimeError):
     pass
 
 
+class RunInterrupted(BaseException):
+    def __init__(self, number):
+        self.number = number
+
+
+@contextmanager
+def termination_signals():
+    previous = {}
+    def interrupt(number, frame):
+        # Give bounded finally cleanup a chance; repeated termination cannot interrupt it.
+        for item in previous:
+            signal.signal(item, signal.SIG_IGN)
+        raise RunInterrupted(number)
+    try:
+        for number in (signal.SIGINT, signal.SIGTERM):
+            previous[number] = signal.signal(number, interrupt)
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+def capture(args, *, env, timeout, cwd=None):
+    """Capture everything; stop only this invocation's process tree on error/interrupt."""
+    options = {"start_new_session": True} if os.name != "nt" else {
+        "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    process = subprocess.Popen(args, cwd=cwd or ROOT, env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, encoding="utf-8", errors="replace", **options)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+    except BaseException:
+        if os.name == "nt":
+            # PID comes exclusively from Popen above, never input or process-name enumeration.
+            try:
+                subprocess.run([str(Path(os.environ.get("SYSTEMROOT", "C:/Windows")) / "System32/taskkill.exe"),
+                                "/PID", str(process.pid), "/T", "/F"], capture_output=True,
+                               env=child_environment(), timeout=15)
+            except (OSError, subprocess.TimeoutExpired):
+                process.kill()
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        process.communicate(timeout=15)
+        raise
+
+
+def safe_print(value):
+    text = str(value)
+    if any(password in text for password in RUN_PASSWORDS) or SENSITIVE.search(text.encode("utf-8")):
+        raise SafetyError("Credential output refused")
+    print(text, flush=True)
+
+
+def select_image(requested=None):
+    ci = any(os.environ.get(key, "").lower() == "true" for key in ("CI", "GITHUB_ACTIONS"))
+    if requested is None:
+        if ci:
+            raise SafetyError("CI requires an explicitly approved immutable image")
+        return IMAGE
+    if requested not in APPROVED_IMAGES:
+        raise SafetyError("Unapproved or mutable image refused")
+    return requested
+
+
 def child_environment():
     return {k: v for k, v in os.environ.items() if k.upper() in OS_KEYS}
 
 
 def command(args, env=None, timeout=120):
     # Captured output can contain Docker Config.Env. Never echo it on failure.
-    result = subprocess.run(args, cwd=ROOT, env=env or child_environment(),
-                            text=True, capture_output=True, timeout=timeout)
+    result = capture(args, env=env or child_environment(), timeout=timeout)
     if result.returncode:
         raise SafetyError("Command failed: " + Path(args[0]).name + " " + args[1])
     return result.stdout.strip()
@@ -100,11 +173,18 @@ def cleanup(docker, container_id, run_id):
     if command([docker, "--context", "default", "ps", "--all", "--filter", "id=" + container_id,
                 "--format", "{{.ID}}"]):
         raise SafetyError("Container cleanup could not be confirmed")
-    print("CI01_CONTAINER_REMOVED " + container_id, flush=True)
+    safe_print("CI01_CONTAINER_REMOVED " + container_id)
 
 
-def emit_manifest(docker, container_id, run_id, password, destination):
+def emit_manifest(docker, container_id, run_id, password, destination, expected_image=None):
     container = inspect(docker, container_id)
+    if expected_image is not None:
+        if container["Config"].get("Image") != expected_image:
+            raise SafetyError("Launched image reference does not match selected digest")
+        expected_id = command([docker, "--context", "default", "image", "inspect", expected_image,
+                               "--format", "{{.Id}}"])
+        if container["Image"] != expected_id:
+            raise SafetyError("Launched image ID does not match selected digest")
     bindings = container["NetworkSettings"]["Ports"].get("5432/tcp") or []
     if len(bindings) != 1:
         raise SafetyError("Exactly one loopback binding is required")
@@ -122,31 +202,139 @@ def run_gradle(manifest_path, docker, password, suite):
     env = child_environment()
     env.update(FM_TEST_MANIFEST=str(manifest_path), FM_TEST_PASSWORD=password, FM_TEST_DOCKER=docker)
     wrapper = str(ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew"))
-    names = {"smoke": "com.familyfund.testsupport.IsolatedDatabaseSmokeTest",
-             "migration": "com.familyfund.DatabaseMigrationTest"}
-    result = subprocess.run([wrapper, "test", "--tests", names[suite], "--no-daemon",
-                             "--console=plain"], cwd=ROOT, env=env, timeout=900,
-                            capture_output=True, encoding="utf-8", errors="replace")
+    if suite not in {"smoke", "migration", "integration"}:
+        raise SafetyError("Unsupported database suite")
+    result = capture([wrapper, "test", "-PciSuite=" + suite, "--no-daemon", "--console=plain"],
+                     env=env, timeout=1800 if suite == "integration" else 900)
     output = result.stdout + result.stderr
     if password in output:
         raise SafetyError("Synthetic database credential detected in Gradle output; output withheld")
-    print(output, end="", flush=True)
+    safe_print(output)
     return result.returncode
 
 
-def run_local(suite):
+def block_artifacts(suite):
+    if suite not in {"migration", "smoke", "integration"}:
+        raise SafetyError("Unsupported database suite")
+    path = ROOT / "build/reports/ci-runs" / (suite + "-artifact-status.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"status": "BLOCKED"}), encoding="utf-8")
+    return path
+
+
+def run_verified(manifest_path, docker, password, suite):
+    status_path = block_artifacts(suite)
+    RUN_PASSWORDS.add(password)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    validate_local_context(docker)
+    validate_container(inspect(docker, manifest["containerId"]), manifest, password)
+    safe_print("CI02_VERIFIED " + json.dumps(manifest, sort_keys=True))
+    started = time.time()
+    code = run_gradle(manifest_path, docker, password, suite)
+    reports = ROOT / "build/test-results" / suite
+    files = [p for p in reports.glob("*.xml") if p.stat().st_mtime >= started]
+    audited = {}
+    for directory in (reports, ROOT / "build/reports/tests" / suite, ROOT / "build/reports/jacoco" / suite):
+        for report in directory.rglob("*"):
+            if not report.is_file() or report.stat().st_mtime < started:
+                continue
+            data = report.read_bytes()
+            if (password in report.relative_to(ROOT).as_posix()
+                    or any(password.encode(encoding) in data for encoding in ("utf-8", "utf-16-le", "utf-16-be"))):
+                raise SafetyError("Credential in reports; publication refused")
+            audited[report.relative_to(ROOT).as_posix()] = hashlib.sha256(data).hexdigest()
+    results = [ET.parse(p).getroot() for p in files]
+    summary = dict(manifest, suite=suite, exitCode=code, elapsedSeconds=round(time.time() - started, 3),
+                   tests=sum(int(x.get("tests", "0")) for x in results),
+                   failures=sum(int(x.get("failures", "0")) for x in results),
+                   errors=sum(int(x.get("errors", "0")) for x in results), artifactCredentialCheck="PASS")
+    if code == 0 and (not files or summary["tests"] == 0):
+        raise SafetyError("Required database suite produced no fresh test results")
+    evidence = ROOT / "build/reports/ci-runs" / ("run-" + manifest["runId"] + "-" + suite + ".json")
+    evidence.parent.mkdir(parents=True, exist_ok=True)
+    evidence.write_text(json.dumps(summary, sort_keys=True), encoding="utf-8")
+    status_path.write_text(json.dumps({"status": "PASS", "runId": manifest["runId"], "files": audited}), encoding="utf-8")
+    safe_print("CI02_RESULT " + json.dumps(summary, sort_keys=True))
+    return code
+
+
+def prepare_artifacts(group):
+    """Export only allowlisted reports; raw application output stays local."""
+    groups = {"quality": ["unit"], "schema": ["migration", "smoke"],
+              "regression": ["integration"], "contract": []}
+    if group not in groups:
+        raise SafetyError("Unknown artifact group")
+    destination = ROOT / "build/ci-artifacts" / group
+    if destination.exists():
+        raise SafetyError("Artifact destination already exists; use a fresh job workspace")
+    exports = {}
+    for suite in groups[group]:
+        if suite != "unit":
+            status = json.loads((ROOT / "build/reports/ci-runs" / (suite + "-artifact-status.json")).read_text(encoding="utf-8"))
+            if status.get("status") != "PASS":
+                raise SafetyError("Database artifact audit incomplete; publication refused")
+            sources = list((ROOT / "build/test-results" / suite).glob("*.xml"))
+            coverage = ROOT / "build/reports/jacoco" / suite / "coverage.xml"
+            if coverage.is_file():
+                sources.append(coverage)
+            for source in sources:
+                if status.get("files", {}).get(source.relative_to(ROOT).as_posix()) != hashlib.sha256(source.read_bytes()).hexdigest():
+                    raise SafetyError("Unaudited or changed database artifact; publication refused")
+        for report in (ROOT / "build/test-results" / suite).glob("*.xml"):
+            tree = ET.parse(report)
+            # Test stdout, exception messages and stacks may contain fixture PII or credentials.
+            # Keep outcome/type evidence, never those arbitrary application strings.
+            for parent in tree.iter():
+                for child in list(parent):
+                    if child.tag in {"system-out", "system-err", "properties"}:
+                        parent.remove(child)
+                    elif child.tag in {"failure", "error", "skipped"}:
+                        child.attrib.pop("message", None)
+                        child.text = None
+            exports[Path("tests") / suite / report.name] = ET.tostring(tree.getroot(), encoding="utf-8")
+        coverage = ROOT / "build/reports/jacoco" / suite / "coverage.xml"
+        if coverage.is_file():
+            exports[Path("coverage") / suite / "coverage.xml"] = coverage.read_bytes()
+    extra = {"quality": ["build/reports/ci-inventory/inventory.json"],
+             "contract": ["build/reports/openapi/validation.json"],
+             "schema": [], "regression": []}[group]
+    for path in extra:
+        source = ROOT / path
+        if source.is_file():
+            exports[Path(source.name)] = source.read_bytes()
+    password = os.environ.get("FM_TEST_PASSWORD", "").encode()
+    # Refuse token-shaped content even if GitHub would mask it. Never echo a match.
+    for content in exports.values():
+        if (password and password in content) or SENSITIVE.search(content):
+            raise SafetyError("Artifact credential audit failed; publication refused")
+    if not exports:
+        raise SafetyError("No allowlisted reports available")
+    for path, content in exports.items():
+        target = destination / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    print("CI02_ARTIFACT_AUDIT PASS files=" + str(len(exports)), flush=True)
+
+
+def run_local(suite, image=None):
+    block_artifacts(suite)
+    selected = select_image(image)
     docker = shutil.which("docker")
     if not docker:
         raise SafetyError("Docker CLI unavailable; no database fallback is allowed")
     docker = str(Path(docker).resolve())
     validate_local_context(docker)
     command([docker, "--context", "default", "compose", "version"])
-    command([docker, "--context", "default", "pull", IMAGE], timeout=300)
-    digests = json.loads(command([docker, "--context", "default", "image", "inspect", IMAGE,
+    command([docker, "--context", "default", "pull", selected], timeout=300)
+    digests = json.loads(command([docker, "--context", "default", "image", "inspect", selected,
                                  "--format", "{{json .RepoDigests}}"]))
     pinned = next((d for d in digests if re.fullmatch(r"pgvector/pgvector@sha256:[0-9a-f]{64}", d)), None)
     if not pinned:
         raise SafetyError("Verified repository digest unavailable")
+    if image is not None and selected not in digests:
+        raise SafetyError("Actual repository digest does not match approved selection")
+    if image is not None:
+        pinned = selected
     run_id = secrets.token_hex(8)
     project = "fmtest-" + run_id
     if command([docker, "--context", "default", "ps", "--all", "--filter",
@@ -156,6 +344,7 @@ def run_local(suite):
                 "label=com.docker.compose.project=" + project, "--format", "{{.ID}}"]):
         raise SafetyError("Refusing to reuse an existing test network")
     password = secrets.token_hex(32)
+    RUN_PASSWORDS.add(password)
     container_id = None
     with tempfile.TemporaryDirectory(prefix="fm-ci01-") as temporary:
         temp = Path(temporary)
@@ -171,25 +360,9 @@ def run_local(suite):
             command(compose + ["up", "-d", "--wait", "--wait-timeout", "90"], env=env)
             container_id = command(compose + ["ps", "-q", "postgres"], env=env)
             manifest_path = temp / "run.json"
-            manifest = emit_manifest(docker, container_id, run_id, password, manifest_path)
-            print("CI01_VERIFIED " + json.dumps(manifest, sort_keys=True), flush=True)
-            started = time.time()
-            code = run_gradle(manifest_path, docker, password, suite)
-            results = [ET.parse(p).getroot() for p in (ROOT / "build/test-results/test").glob("*.xml")
-                       if p.stat().st_mtime >= started]
-            for report in (ROOT / "build/test-results/test").glob("*.xml"):
-                if report.stat().st_mtime >= started and password in report.read_text(encoding="utf-8"):
-                    raise SafetyError("Synthetic database credential detected in a test report; do not publish artifacts")
-            summary = dict(manifest, suite=suite, exitCode=code, elapsedSeconds=round(time.time() - started, 3),
-                           tests=sum(int(x.get("tests", "0")) for x in results),
-                           failures=sum(int(x.get("failures", "0")) for x in results),
-                           errors=sum(int(x.get("errors", "0")) for x in results),
-                           artifactCredentialCheck="PASS")
-            evidence = ROOT / "build/ci01" / ("run-" + run_id + ".json")
-            evidence.parent.mkdir(parents=True, exist_ok=True)
-            evidence.write_text(json.dumps(summary, sort_keys=True), encoding="utf-8")
-            print("CI01_RESULT " + json.dumps(summary, sort_keys=True), flush=True)
-            return code
+            manifest = emit_manifest(docker, container_id, run_id, password, manifest_path, expected_image=pinned)
+            safe_print("CI01_VERIFIED " + json.dumps(manifest, sort_keys=True))
+            return run_verified(manifest_path, docker, password, suite)
         finally:
             # Also recover a container created by an unsuccessful health wait.
             if not container_id:
@@ -198,8 +371,8 @@ def run_local(suite):
                 cleanup(docker, container_id, run_id)
             # Remove only this run's unoccupied Compose network after checking its labels.
             network_name = project + "_default"
-            result = subprocess.run([docker, "--context", "default", "network", "inspect", network_name],
-                                    env=child_environment(), text=True, capture_output=True, timeout=30)
+            result = capture([docker, "--context", "default", "network", "inspect", network_name],
+                             env=child_environment(), timeout=30)
             if result.returncode == 0:
                 network = json.loads(result.stdout)[0]
                 labels = network.get("Labels") or {}
@@ -211,14 +384,23 @@ def run_local(suite):
                 if command([docker, "--context", "default", "network", "ls", "--filter",
                             "id=" + network["Id"], "--format", "{{.ID}}"]):
                     raise SafetyError("Network cleanup could not be confirmed")
-                print("CI01_NETWORK_REMOVED " + network["Id"], flush=True)
+                safe_print("CI01_NETWORK_REMOVED " + network["Id"])
+            elif command([docker, "--context", "default", "network", "ls", "--filter",
+                          "label=com.docker.compose.project=" + project, "--format", "{{.ID}}"]):
+                raise SafetyError("Network absence could not be confirmed")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
+    artifacts = subs.add_parser("prepare-artifacts", help="Export credential-audited reports without raw test output")
+    artifacts.add_argument("--group", choices=["quality", "schema", "regression", "contract"], required=True)
     run = subs.add_parser("run")
-    run.add_argument("--suite", choices=["smoke", "migration"], required=True)
+    run.add_argument("--suite", choices=["smoke", "migration", "integration"], required=True)
+    run.add_argument("--image", help="Explicit approved immutable image; mandatory in CI")
+    service_run = subs.add_parser("run-verified", help="Run a tagged DB suite against a verified disposable job service")
+    service_run.add_argument("--suite", choices=["smoke", "migration", "integration"], required=True)
+    service_run.add_argument("--manifest", type=Path, required=True)
     verify = subs.add_parser("verify-service", help="CI-02: verify a labeled disposable Actions service")
     verify.add_argument("--container-id", required=True)
     verify.add_argument("--run-id", required=True)
@@ -227,8 +409,12 @@ def main():
     check.add_argument("--manifest", type=Path, required=True)
     args = parser.parse_args()
     try:
+        if args.action == "prepare-artifacts":
+            prepare_artifacts(args.group)
+            return 0
         if args.action == "run":
-            return run_local(args.suite)
+            with termination_signals():
+                return run_local(args.suite, args.image)
         docker = os.environ.get("FM_TEST_DOCKER") or shutil.which("docker")
         if not docker:
             raise SafetyError("Docker CLI unavailable")
@@ -236,6 +422,8 @@ def main():
         password = os.environ.get("FM_TEST_PASSWORD", "")
         if not re.fullmatch(r"[0-9a-f]{64}", password):
             raise SafetyError("Synthetic per-run password required")
+        if args.action == "run-verified":
+            return run_verified(args.manifest, docker, password, args.suite)
         if args.action == "check":
             manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
             validate_container(inspect(docker, manifest["containerId"]), manifest, password)
@@ -243,11 +431,12 @@ def main():
             emit_manifest(docker, args.container_id, args.run_id, password, args.manifest)
         print("Disposable service verified; manifest contains no password")
         return 0
-    except SafetyError as error:
-        print("CI-01 failed closed: " + str(error), file=sys.stderr)
-        return 2
-    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, StopIteration):
-        print("CI-01 failed closed: invalid/unavailable disposable test environment", file=sys.stderr)
+    except (RunInterrupted, KeyboardInterrupt) as error:
+        print("CI-01 interrupted; owned-resource cleanup attempted; verify lifecycle evidence", file=sys.stderr)
+        return 128 + (error.number if isinstance(error, RunInterrupted) else signal.SIGINT)
+    except Exception:
+        # Exception text/tracebacks may contain subprocess output, Config.Env or a credential.
+        print("CI-01 failed closed: unsafe/unavailable test run; exception details withheld", file=sys.stderr)
         return 2
 
 

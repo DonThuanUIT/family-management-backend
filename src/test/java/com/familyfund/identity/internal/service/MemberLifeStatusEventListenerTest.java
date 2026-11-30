@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.genealogy.api.event.MemberLifeStatusChangedEvent;
 import com.familyfund.identity.internal.entity.AccountStatus;
 import com.familyfund.identity.internal.entity.UserAccount;
@@ -21,6 +23,7 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("US-27: MemberLifeStatusEventListener Unit Tests")
+@Tag("unit")
 class MemberLifeStatusEventListenerTest {
 
     private static final String MEMBER_ID = "MEM_001";

@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.contribution.api.dto.ContributionType;
 import com.familyfund.contribution.api.dto.ConversionMethod;
 import com.familyfund.contribution.api.dto.InKindProcessingStatus;
@@ -44,6 +46,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class InKindContributionServiceImplTest {
 
     @Mock

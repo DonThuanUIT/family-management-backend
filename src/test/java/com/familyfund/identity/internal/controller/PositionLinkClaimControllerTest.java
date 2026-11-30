@@ -1,5 +1,7 @@
 package com.familyfund.identity.internal.controller;
 
+import org.junit.jupiter.api.Tag;
+
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.DuplicateResourceException;
 import com.familyfund.core.exception.GlobalExceptionHandler;
@@ -41,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * The real filter chain, the {@code permitAll} rules and the database are covered by the integration test.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class PositionLinkClaimControllerTest {
 
     private static final String CODE = "8K9P2X7N";
