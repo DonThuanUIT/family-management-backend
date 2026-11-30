@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: ${FM_TEST_IMAGE:?Pinned test image is required}
+    environment:
+      POSTGRES_DB: ${FM_TEST_DATABASE:?}
+      POSTGRES_USER: ${FM_TEST_USER:?}
+      POSTGRES_PASSWORD: ${FM_TEST_PASSWORD:?}
+    labels:
+      com.familyfund.ci01.purpose: isolated-postgres
+      com.familyfund.ci01.run: ${FM_TEST_RUN:?}
+    ports:
+      - "127.0.0.1::5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+networks:
+  default:
+    labels:
+      com.familyfund.ci01.purpose: isolated-postgres
+      com.familyfund.ci01.run: ${FM_TEST_RUN:?}

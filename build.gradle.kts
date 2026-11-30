@@ -99,7 +99,29 @@ tasks.withType<org.springframework.boot.gradle.tasks.run.BootRun> {
     environment(loadDotEnv())
 }
 
-tasks.withType<Test> {
+tasks.withType<Test>().configureEach {
     useJUnitPlatform()
-    environment(loadDotEnv())
+    // Each disposable run must execute against its own database; never reuse a past test result.
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+    // Never import development .env or ambient service credentials into a test JVM.
+    doFirst {
+        val osKeys = setOf("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
+            "HOME", "USERPROFILE", "JAVA_HOME", "GRADLE_USER_HOME", "LANG", "LC_ALL")
+        val testKeys = setOf("FM_TEST_MANIFEST", "FM_TEST_PASSWORD", "FM_TEST_DOCKER")
+        setEnvironment(System.getenv().filterKeys { it.uppercase() in osKeys || it in testKeys })
+    }
+    systemProperty("spring.profiles.active", "isolated-test")
+}
+
+// A deliberately small DB-free safety suite; full classification belongs to CI-02.
+tasks.register<Test>("testSafetyTest") {
+    description = "Verify database safety without Docker or database access"
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter {
+        includeTestsMatching("com.familyfund.testsupport.IsolatedDatabasePolicyTest")
+        includeTestsMatching("com.familyfund.testsupport.IsolatedDatabaseBootstrapSafetyTest")
+    }
 }
