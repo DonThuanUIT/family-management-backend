@@ -176,3 +176,37 @@ tasks.register<Test>("testSafetyTest") {
         includeTestsMatching("com.familyfund.testsupport.IsolatedDatabaseBootstrapSafetyTest")
     }
 }
+
+// API-01A: documentation tooling is never part of main or ordinary test classpaths.
+val openapi by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output + sourceSets.test.get().output
+    runtimeClasspath += sourceSets.main.get().output + sourceSets.test.get().output
+}
+configurations[openapi.implementationConfigurationName].extendsFrom(configurations.testImplementation.get())
+configurations[openapi.runtimeOnlyConfigurationName].extendsFrom(configurations.testRuntimeOnly.get())
+dependencies {
+    add(openapi.implementationConfigurationName, "org.springdoc:springdoc-openapi-starter-webmvc-api:3.2.1")
+}
+
+fun registerOpenApiTest(name: String, testClass: String, reportGroup: String) = tasks.register<Test>(name) {
+    group = "verification"
+    dependsOn(tasks.testClasses, tasks.named(openapi.classesTaskName))
+    testClassesDirs = openapi.output.classesDirs
+    // Test resources precede production resources, preserving accepted CI-01 overrides.
+    classpath = files(openapi.output, sourceSets.test.get().output, sourceSets.main.get().output,
+        configurations[openapi.runtimeClasspathConfigurationName])
+    filter.includeTestsMatching(testClass)
+    filter.setFailOnNoMatchingTests(true)
+    failOnNoDiscoveredTests = true
+    maxParallelForks = 1
+    reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/$reportGroup"))
+    reports.html.outputLocation.set(layout.buildDirectory.dir("reports/tests/$reportGroup"))
+    doFirst {
+        val childClasspath = layout.buildDirectory.file("api01/child-classpath.txt").get().asFile
+        childClasspath.parentFile.mkdirs()
+        childClasspath.writeText(classpath.asPath)
+        systemProperty("api01.child.classpathFile", childClasspath.absolutePath)
+    }
+}
+registerOpenApiTest("openApiGenerationTest", "com.familyfund.openapi.OpenApiGenerationTest", "openapi")
+registerOpenApiTest("openApiGenerationSafetyTest", "com.familyfund.openapi.OpenApiGenerationSafetyTest", "openapi-safety")

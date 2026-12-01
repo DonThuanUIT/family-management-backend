@@ -292,5 +292,44 @@ class DisposablePolicyTest(unittest.TestCase):
             timer.cancel();timer.join()
 
 
+class OpenApiLauncherTests(unittest.TestCase):
+    def test_private_candidate_is_credential_audited_before_password_disposal(self):
+        fixture = DisposablePolicyTest()
+        fixture.setUp()
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); manifest=root/"run.json"; manifest.write_text(json.dumps(fixture.manifest),encoding="utf8")
+            def gradle(*args):
+                path=root/"build/openapi"/fixture.manifest["runId"]/"openapi.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({"example":fixture.password}),encoding="utf8")
+                return 0
+            with patch.object(launcher,"ROOT",root), patch.object(launcher,"validate_local_context"), patch.object(launcher,"inspect",return_value=fixture.container), patch.object(launcher,"run_gradle",side_effect=gradle), patch("builtins.print"):
+                with self.assertRaises(launcher.SafetyError): launcher.run_verified(manifest,"docker",fixture.password,"openapi")
+                self.assertEqual("BLOCKED",json.loads((root/"build/reports/ci-runs/openapi-artifact-status.json").read_text())["status"])
+
+    def test_fixed_action_dispatches_only_generation_target(self):
+        with patch.object(sys, "argv", ["test-db.py", "generate-openapi", "--image", next(iter(launcher.APPROVED_IMAGES))]), patch.object(launcher, "run_local", return_value=7) as run:
+            self.assertEqual(7, launcher.main())
+            run.assert_called_once_with("openapi", next(iter(launcher.APPROVED_IMAGES)))
+
+    def test_fixed_action_rejects_command_or_task_passthrough(self):
+        for args in (["--command", "anything"], ["--suite", "integration"], ["--task", "bootRun"]):
+            with self.subTest(args=args), patch.object(sys, "argv", ["test-db.py", "generate-openapi", *args]), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                launcher.main()
+
+    def test_generation_dispatch_has_no_default_test_or_bootrun(self):
+        with patch.object(launcher, "capture", return_value=subprocess.CompletedProcess([], 0, "ok", "")) as call, patch("builtins.print"):
+            self.assertEqual(0, launcher.run_gradle(Path("run.json"), "docker", "a"*64, "openapi"))
+            args = call.call_args.args[0]
+            self.assertIn("openApiGenerationTest", args)
+            self.assertNotIn("test", args)
+            self.assertNotIn("bootRun", args)
+            self.assertFalse(any(x.startswith("-PciSuite") for x in args))
+
+    def test_generation_is_not_a_public_ci_suite(self):
+        with patch.object(sys, "argv", ["test-db.py", "run", "--suite", "openapi"]), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            launcher.main()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -202,9 +202,10 @@ def run_gradle(manifest_path, docker, password, suite):
     env = child_environment()
     env.update(FM_TEST_MANIFEST=str(manifest_path), FM_TEST_PASSWORD=password, FM_TEST_DOCKER=docker)
     wrapper = str(ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew"))
-    if suite not in {"smoke", "migration", "integration"}:
+    if suite not in {"smoke", "migration", "integration", "openapi"}:
         raise SafetyError("Unsupported database suite")
-    result = capture([wrapper, "test", "-PciSuite=" + suite, "--no-daemon", "--console=plain"],
+    tasks = ["openApiGenerationTest"] if suite == "openapi" else ["test", "-PciSuite=" + suite]
+    result = capture([wrapper, *tasks, "--no-daemon", "--console=plain"],
                      env=env, timeout=1800 if suite == "integration" else 900)
     output = result.stdout + result.stderr
     if password in output:
@@ -214,7 +215,7 @@ def run_gradle(manifest_path, docker, password, suite):
 
 
 def block_artifacts(suite):
-    if suite not in {"migration", "smoke", "integration"}:
+    if suite not in {"migration", "smoke", "integration", "openapi"}:
         raise SafetyError("Unsupported database suite")
     path = ROOT / "build/reports/ci-runs" / (suite + "-artifact-status.json")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -234,13 +235,17 @@ def run_verified(manifest_path, docker, password, suite):
     reports = ROOT / "build/test-results" / suite
     files = [p for p in reports.glob("*.xml") if p.stat().st_mtime >= started]
     audited = {}
-    for directory in (reports, ROOT / "build/reports/tests" / suite, ROOT / "build/reports/jacoco" / suite):
+    directories = [reports, ROOT / "build/reports/tests" / suite, ROOT / "build/reports/jacoco" / suite]
+    if suite == "openapi":
+        directories.append(ROOT / "build/openapi" / manifest["runId"])
+    for directory in directories:
         for report in directory.rglob("*"):
             if not report.is_file() or report.stat().st_mtime < started:
                 continue
             data = report.read_bytes()
             if (password in report.relative_to(ROOT).as_posix()
-                    or any(password.encode(encoding) in data for encoding in ("utf-8", "utf-16-le", "utf-16-be"))):
+                    or any(password.encode(encoding) in data for encoding in ("utf-8", "utf-16-le", "utf-16-be"))
+                    or (suite == "openapi" and SENSITIVE.search(data))):
                 raise SafetyError("Credential in reports; publication refused")
             audited[report.relative_to(ROOT).as_posix()] = hashlib.sha256(data).hexdigest()
     results = [ET.parse(p).getroot() for p in files]
@@ -398,6 +403,8 @@ def main():
     run = subs.add_parser("run")
     run.add_argument("--suite", choices=["smoke", "migration", "integration"], required=True)
     run.add_argument("--image", help="Explicit approved immutable image; mandatory in CI")
+    generation = subs.add_parser("generate-openapi", help="API-01A: fixed private generation task only")
+    generation.add_argument("--image", help="Explicit approved immutable image; mandatory in CI")
     service_run = subs.add_parser("run-verified", help="Run a tagged DB suite against a verified disposable job service")
     service_run.add_argument("--suite", choices=["smoke", "migration", "integration"], required=True)
     service_run.add_argument("--manifest", type=Path, required=True)
@@ -412,9 +419,9 @@ def main():
         if args.action == "prepare-artifacts":
             prepare_artifacts(args.group)
             return 0
-        if args.action == "run":
+        if args.action in {"run", "generate-openapi"}:
             with termination_signals():
-                return run_local(args.suite, args.image)
+                return run_local("openapi" if args.action == "generate-openapi" else args.suite, args.image)
         docker = os.environ.get("FM_TEST_DOCKER") or shutil.which("docker")
         if not docker:
             raise SafetyError("Docker CLI unavailable")
