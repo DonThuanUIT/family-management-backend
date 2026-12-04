@@ -6,6 +6,7 @@ import com.familyfund.event.api.dto.EventStatus;
 import com.familyfund.event.api.dto.EventSummaryDto;
 import com.familyfund.event.api.dto.EventTaskSummaryDto;
 import com.familyfund.event.api.dto.RegistrationSummaryDto;
+import com.familyfund.event.internal.entity.Event;
 import com.familyfund.event.internal.entity.EventPersonnel;
 import com.familyfund.event.internal.mapper.RegistrationMapper;
 import com.familyfund.event.internal.repository.EventPersonnelRepository;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -126,6 +128,18 @@ public class EventQueryServiceImpl implements EventQueryService {
         }
         return eventPersonnelRepository.existsByClanIdAndMemberIdAndEventRole(
                 clanId.trim(), memberId.trim(), eventRole);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> findEventIdsByClan(String clanId) {
+        if (clanId == null || clanId.isBlank()) {
+            return List.of();
+        }
+        return eventRepository.findAllByClanIdOrderByEventDatetimeDesc(clanId.trim()).stream()
+                .map(Event::getEventId)
+                .filter(id -> id != null && !id.isBlank())
+                .toList();
     }
 
     @Override

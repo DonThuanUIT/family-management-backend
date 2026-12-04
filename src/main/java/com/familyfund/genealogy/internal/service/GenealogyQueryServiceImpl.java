@@ -270,6 +270,30 @@ public class GenealogyQueryServiceImpl implements GenealogyQueryService {
 
     @Override
     @Transactional(readOnly = true)
+    public Map<String, MemberSummaryDto> findMemberSummaries(java.util.Collection<String> memberIds) {
+        if (memberIds == null || memberIds.isEmpty()) {
+            return Map.of();
+        }
+        java.util.Set<String> normalized = memberIds.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .map(String::trim)
+                .collect(java.util.stream.Collectors.toSet());
+        if (normalized.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, MemberSummaryDto> result = new LinkedHashMap<>();
+        memberRepository.findAllById(normalized).forEach(member -> result.put(member.getMemberId(),
+                new MemberSummaryDto(
+                        member.getMemberId(),
+                        member.getFullName(),
+                        member.getBranch() != null ? member.getBranch().getClanId() : null,
+                        member.getBranch() != null ? member.getBranch().getBranchId() : null)));
+        return result;
+    }
+
+
+    @Override
+    @Transactional(readOnly = true)
     public List<DeceasedMemberDto> findDeceasedMembersWithAnniversary(String clanId) {
         if (clanId == null || clanId.isBlank()) {
             return Collections.emptyList();
