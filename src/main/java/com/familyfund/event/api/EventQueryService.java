@@ -5,6 +5,7 @@ import com.familyfund.event.api.dto.EventSummaryDto;
 import com.familyfund.event.api.dto.RegistrationSummaryDto;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -65,4 +66,16 @@ public interface EventQueryService {
      * @return map of eventId to eventName
      */
     Map<String, String> findEventNamesByIds(Collection<String> eventIds);
+
+    /**
+     * Lists the IDs of every event of one clan.
+     *
+     * <p>Report endpoints across modules need to scope their own tables by tenant; since those tables only carry
+     * {@code event_id} (US-68), the caller resolves the clan's events here instead of joining {@code events}
+     * through the {@code event} module's internals.</p>
+     *
+     * @param clanId tenant clan
+     * @return event ids of the clan; empty when the clan has no event
+     */
+    List<String> findEventIdsByClan(String clanId);
 }

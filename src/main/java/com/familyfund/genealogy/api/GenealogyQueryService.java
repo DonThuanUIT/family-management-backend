@@ -79,6 +79,15 @@ public interface GenealogyQueryService {
     Optional<MemberSummaryDto> findMemberSummary(String memberId);
 
     /**
+     * Batch variant of {@link #findMemberSummary(String)} used by report endpoints to resolve contributor names
+     * without one query per row (US-68).
+     *
+     * @param memberIds member ids to resolve
+     * @return map of memberId to summary; ids that do not exist are absent from the map
+     */
+    Map<String, MemberSummaryDto> findMemberSummaries(java.util.Collection<String> memberIds);
+
+    /**
      * Retrieves all living, non-placeholder member IDs belonging to a specific branch within a clan.
      *
      * @param clanId   ID of the clan

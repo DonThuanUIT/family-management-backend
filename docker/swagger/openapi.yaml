@@ -3770,6 +3770,210 @@ paths:
         '400':
           description: Thiếu fcmToken
 
+
+  /reports/contributions-list/export:
+    get:
+      summary: Xuất báo cáo đóng góp ra Excel / CSV / PDF (US-68)
+      description: |
+        Tải về **toàn bộ** tập đã lọc của báo cáo đóng góp (không phải một trang): tiêu đề, bộ lọc đang áp dụng,
+        dòng tiêu đề cột, một dòng cho mỗi phiếu (họ tên người dâng cúng, tiền mặt, hiện vật: số lượng/ĐVT/giá trị
+        quy đổi/tình trạng, tổng tiền) và dòng tổng cộng.
+
+        Đây là endpoint đứng sau nút **"Xuất Excel / PDF"** trên giao diện. Định dạng:
+        - `xlsx` (mặc định) — `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+        - `csv` — `text/csv; charset=UTF-8` (có BOM để Excel đọc đúng tiếng Việt)
+        - `pdf` — `application/pdf`, khổ A4 ngang
+
+        Cùng phân quyền và cách ly dòng họ với `GET /reports/contributions-list`. Giới hạn 10 000 phiếu/lần:
+        vượt ngưỡng trả **400** kèm hướng dẫn lọc hẹp hơn (không cắt bớt âm thầm).
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: eventId
+          in: query
+          required: false
+          description: Giới hạn theo một sự kiện thuộc dòng họ hiện hành.
+          schema:
+            type: string
+            maxLength: 20
+        - name: from
+          in: query
+          required: false
+          description: Ngày bắt đầu (yyyy-MM-dd, tính cả ngày, giờ Việt Nam).
+          schema:
+            type: string
+            format: date
+            example: "2026-01-01"
+        - name: to
+          in: query
+          required: false
+          description: Ngày kết thúc (yyyy-MM-dd, tính cả ngày).
+          schema:
+            type: string
+            format: date
+            example: "2026-12-31"
+        - name: type
+          in: query
+          required: false
+          description: Lọc theo loại đóng góp.
+          schema:
+            type: string
+            enum: [Cash, InKind]
+        - name: branchId
+          in: query
+          required: false
+          description: Lọc theo chi của người dâng cúng. Trưởng chi chỉ xuất được chi mình quản lý.
+          schema:
+            type: string
+            maxLength: 20
+        - name: format
+          in: query
+          required: false
+          description: Định dạng tệp. Mặc định `xlsx`.
+          schema:
+            type: string
+            enum: [xlsx, csv, pdf]
+            default: xlsx
+      responses:
+        "200":
+          description: Tệp báo cáo (đính kèm).
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="bao-cao-dong-gop-YYYYMMDD-HHmm.<ext>"`'
+              schema:
+                type: string
+            Cache-Control:
+              description: Luôn là `no-store`.
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: |
+            `format` không thuộc {xlsx, csv, pdf}, `from`/`to` sai định dạng hoặc `from` > `to`, hoặc báo cáo
+            vượt 10 000 phiếu (cần lọc hẹp hơn).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Thành viên thường, hoặc Trưởng chi xuất báo cáo của chi khác.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "404":
+          description: '`eventId` không thuộc dòng họ hiện hành.'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+  /reports/contributions-list:
+    get:
+      summary: Kết xuất danh sách đóng góp — tiền mặt, hiện vật và tổng tiền (US-68)
+      description: |
+        Báo cáo đóng góp của dòng họ hiện hành: mỗi dòng là một phiếu đóng góp với họ tên người dâng cúng,
+        số tiền mặt (nếu là tiền mặt/chuyển khoản), thông tin hiện vật (số lượng, ĐVT, giá trị quy đổi,
+        tình trạng hiện vật) và tổng tiền của dòng. `summary` luôn tính trên TOÀN BỘ tập đã lọc, không chỉ
+        trang hiện tại, nên client in được "trang 2/5 — tổng 12.500.000đ" từ một lần gọi.
+
+        Phân quyền: chỉ Trưởng tộc, Trưởng chi và Admin (báo cáo tiền của cả dòng họ). Thành viên thường
+        dùng `GET /api/v1/contributions/my-history` (US-49).
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: eventId
+          in: query
+          required: false
+          description: Giới hạn theo một sự kiện thuộc dòng họ hiện hành; bỏ trống = mọi sự kiện.
+          schema:
+            type: string
+            maxLength: 20
+        - name: from
+          in: query
+          required: false
+          description: Ngày bắt đầu (yyyy-MM-dd, tính cả ngày, theo giờ Việt Nam).
+          schema:
+            type: string
+            format: date
+            example: "2026-01-01"
+        - name: to
+          in: query
+          required: false
+          description: Ngày kết thúc (yyyy-MM-dd, tính cả ngày).
+          schema:
+            type: string
+            format: date
+            example: "2026-12-31"
+        - name: type
+          in: query
+          required: false
+          description: Lọc theo loại đóng góp; giá trị lạ trả 400.
+          schema:
+            type: string
+            enum: ["Cash", "InKind"]
+        - name: branchId
+          in: query
+          required: false
+          description: Lọc theo chi/nhánh của người dâng cúng.
+          schema:
+            type: string
+            maxLength: 20
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            maximum: 200
+      responses:
+        '200':
+          description: Trang báo cáo kèm tổng hợp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContributionsReportEnvelope"
+        '400':
+          description: Tham số sai (ngày không đúng yyyy-MM-dd, `from` > `to`, `type` không hợp lệ)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        '401':
+          description: Chưa xác thực
+        '403':
+          description: Không có quyền (chỉ CLAN_HEAD, BRANCH_HEAD, ADMIN)
+        '404':
+          description: Sự kiện không tồn tại hoặc thuộc dòng họ khác
+
 components:
   securitySchemes:
     BearerAuth:
@@ -7206,3 +7410,194 @@ components:
         timestamp:
           type: "string"
           format: "date-time"
+
+    ContributionReportRow:
+      type: object
+      description: Một dòng của báo cáo đóng góp (US-68). Dòng tiền mặt có cột tiền, dòng hiện vật có cột hiện vật.
+      properties:
+        contributionId:
+          type: string
+          example: "CTB00K3F2A9Z8Y7"
+        contributionDate:
+          type: string
+          format: date-time
+        eventId:
+          type: string
+          example: "EVT_GIO_TO_2026"
+        eventName:
+          type: string
+          example: "Giỗ Tổ 2026"
+        memberId:
+          type: string
+          example: "MEM00K3F2A9Z8Y7"
+        memberFullName:
+          type: string
+          description: Họ tên người dâng cúng
+          example: "Nguyễn Văn An"
+        branchId:
+          type: string
+          nullable: true
+          example: "BR_CHI_1"
+        branchName:
+          type: string
+          nullable: true
+          example: "Chi Một"
+        contributionType:
+          type: string
+          enum: ["Cash", "InKind"]
+        cashAmount:
+          type: number
+          format: double
+          nullable: true
+          description: Số tiền (chỉ dòng tiền mặt/chuyển khoản)
+          example: 2000000
+        paymentMethod:
+          type: string
+          nullable: true
+          enum: ["Cash", "BankTransfer", null]
+        receiptNumber:
+          type: string
+          nullable: true
+          example: "PT-20260310-AAAAAA"
+        itemName:
+          type: string
+          nullable: true
+          description: Tên hiện vật (chỉ dòng hiện vật)
+          example: "Mâm cỗ mặn"
+        quantity:
+          type: number
+          format: double
+          nullable: true
+          example: 3
+        unit:
+          type: string
+          nullable: true
+          description: Đơn vị tính
+          example: "mâm"
+        estimatedValue:
+          type: number
+          format: double
+          nullable: true
+          description: Giá trị ước tính trước quy đổi
+          example: 1400000
+        convertedMonetaryValue:
+          type: number
+          format: double
+          nullable: true
+          description: Giá trị quy đổi dùng để ghi sổ
+          example: 1500000
+        conversionMethod:
+          type: string
+          nullable: true
+          enum: ["BtcBenchmark", "Invoice", "Agreement"]
+        inKindStatus:
+          type: string
+          nullable: true
+          description: Tình trạng hiện vật
+          enum: ["Pending", "Consumed", "Returned", "AddedToCommonAssets"]
+        totalMonetaryValue:
+          type: number
+          format: double
+          description: Tổng tiền của dòng (giá trị ghi trong bảng contributions)
+          example: 1500000
+
+    ContributionsReportSummary:
+      type: object
+      description: Tổng hợp trên toàn bộ tập đã lọc (US-68)
+      properties:
+        contributionCount:
+          type: integer
+          format: int64
+          example: 12
+        cashCount:
+          type: integer
+          format: int64
+          example: 9
+        inKindCount:
+          type: integer
+          format: int64
+          example: 3
+        cashTotal:
+          type: number
+          format: double
+          example: 9000000
+        inKindTotal:
+          type: number
+          format: double
+          example: 3000000
+        grandTotal:
+          type: number
+          format: double
+          example: 12000000
+
+    ContributionsReportFilters:
+      type: object
+      description: Bộ lọc đã áp dụng (echo lại để in header báo cáo)
+      properties:
+        eventId:
+          type: string
+          nullable: true
+        from:
+          type: string
+          format: date
+          nullable: true
+        to:
+          type: string
+          format: date
+          nullable: true
+        type:
+          type: string
+          nullable: true
+        branchId:
+          type: string
+          nullable: true
+
+    ContributionsReportPage:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalElements:
+          type: integer
+          format: int64
+          example: 12
+        totalPages:
+          type: integer
+          example: 1
+
+    ContributionsReportResponse:
+      type: object
+      description: Body của báo cáo đóng góp (US-68)
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        filters:
+          $ref: "#/components/schemas/ContributionsReportFilters"
+        summary:
+          $ref: "#/components/schemas/ContributionsReportSummary"
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContributionReportRow"
+        page:
+          $ref: "#/components/schemas/ContributionsReportPage"
+
+    ContributionsReportEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "Kết xuất danh sách đóng góp thành công"
+        data:
+          $ref: "#/components/schemas/ContributionsReportResponse"
+        timestamp:
+          type: string
+          format: date-time
