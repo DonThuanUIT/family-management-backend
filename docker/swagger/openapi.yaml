@@ -3882,7 +3882,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiResponseError"
         "404":
-          description: '`eventId` không thuộc dòng họ hiện hành.'
+          description: '`eventId` không thuộc dòng họ hiện hành.'
           content:
             application/json:
               schema:
