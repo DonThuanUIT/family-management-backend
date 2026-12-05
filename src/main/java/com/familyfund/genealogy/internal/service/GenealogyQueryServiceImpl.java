@@ -408,6 +408,51 @@ public class GenealogyQueryServiceImpl implements GenealogyQueryService {
     }
 
     @Override
+    public List<BranchHierarchyNodeDto> findBranchForest(String clanId) {
+        if (clanId == null || clanId.isBlank()) {
+            return Collections.emptyList();
+        }
+        String normalizedClanId = clanId.trim();
+
+        List<FamilyBranch> allBranches = familyBranchRepository.findAllByClanIdWithRepresentative(normalizedClanId);
+        if (allBranches == null || allBranches.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Map<String, FamilyBranch> byId = allBranches.stream()
+                .filter(b -> b.getBranchId() != null)
+                .collect(Collectors.toMap(FamilyBranch::getBranchId, b -> b, (a, b) -> a, LinkedHashMap::new));
+
+        Map<String, List<FamilyBranch>> childrenByParentId = new LinkedHashMap<>();
+        List<FamilyBranch> roots = new ArrayList<>();
+        for (FamilyBranch branch : allBranches) {
+            String parentId = branch.getParentBranch() != null ? branch.getParentBranch().getBranchId() : null;
+            // A parent outside the clan cannot be rendered: keep the branch as its own root instead of dropping it.
+            if (parentId == null || !byId.containsKey(parentId) || parentId.equals(branch.getBranchId())) {
+                roots.add(branch);
+            } else {
+                childrenByParentId.computeIfAbsent(parentId, key -> new ArrayList<>()).add(branch);
+            }
+        }
+
+        Map<String, Integer> memberCountMap = memberRepository.countMembersByBranchForClan(normalizedClanId).stream()
+                .collect(Collectors.toMap(
+                        row -> (String) row[0],
+                        row -> ((Number) row[1]).intValue(),
+                        (existing, replacement) -> existing
+                ));
+
+        List<BranchHierarchyNodeDto> forest = new ArrayList<>(roots.size());
+        for (FamilyBranch root : roots) {
+            BranchHierarchyNodeDto node = buildHierarchyNodeDto(root, childrenByParentId, memberCountMap, new HashSet<>());
+            if (node != null) {
+                forest.add(node);
+            }
+        }
+        return forest;
+    }
+
+    @Override
     public BigDecimal tinhTongDongGopDeQuy(
             String clanId,
             String rootBranchId,

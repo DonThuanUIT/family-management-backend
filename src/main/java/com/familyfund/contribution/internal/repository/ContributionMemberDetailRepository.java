@@ -47,6 +47,45 @@ public interface ContributionMemberDetailRepository extends JpaRepository<Contri
      *   <li>Loại trừ các hiện vật cho mượn đã hoàn trả gia chủ ({@code processing_status = 'Returned'}).</li>
      * </ul>
      */
+    /**
+     * Đóng góp trực tiếp của TỪNG nhánh trong toàn bộ dòng họ (US-69) — không giới hạn ở một cây con.
+     *
+     * <p>Cùng nguồn dữ liệu với {@link #aggregateDirectContributionsByBranchSubtree}: tiền được ghi công qua
+     * {@code contribution_member_details.recorded_amount}, thành viên gắn nhánh qua {@code members.branch_id}. Bản này
+     * bỏ neo {@code rootBranchId} để lấy một lần cho cả dòng họ, thay vì chạy CTE đệ quy N lần cho N nhánh.</p>
+     *
+     * <p>Nhánh không có đóng góp sẽ không xuất hiện trong kết quả; tầng service tự điền 0 từ cây nhánh của
+     * {@code genealogy::api}.</p>
+     */
+    @Query(value = """
+            SELECT
+                mb.branch_id AS branchId,
+                COALESCE(SUM(cmd.recorded_amount), 0) AS directTotalAmount,
+                COALESCE(SUM(CASE WHEN c.contribution_type = 'Cash' THEN cmd.recorded_amount ELSE 0 END), 0) AS directCashAmount,
+                COALESCE(SUM(CASE WHEN c.contribution_type = 'InKind' THEN cmd.recorded_amount ELSE 0 END), 0) AS directInKindAmount,
+                CAST(COUNT(DISTINCT cmd.member_id) AS integer) AS contributingMemberCount,
+                CAST(COUNT(DISTINCT cmd.contribution_id) AS integer) AS contributionCount
+            FROM contribution_member_details cmd
+            INNER JOIN contributions c
+                ON c.contribution_id = cmd.contribution_id
+            INNER JOIN events e
+                ON e.event_id = c.event_id
+            INNER JOIN members mb
+                ON mb.member_id = cmd.member_id
+            LEFT JOIN in_kind_contributions ikc
+                ON ikc.contribution_id = c.contribution_id
+            WHERE e.clan_id = :clanId
+              AND (CAST(:eventId AS text) IS NULL OR c.event_id = CAST(:eventId AS text))
+              AND (CAST(:year AS integer) IS NULL OR EXTRACT(YEAR FROM c.contribution_date AT TIME ZONE 'UTC') = CAST(:year AS integer))
+              AND (c.contribution_type <> 'InKind' OR ikc.processing_status IS NULL OR ikc.processing_status <> 'Returned')
+            GROUP BY mb.branch_id
+            """, nativeQuery = true)
+    List<BranchDirectContributionProjection> aggregateDirectContributionsByClan(
+            @Param("clanId") String clanId,
+            @Param("eventId") String eventId,
+            @Param("year") Integer year
+    );
+
     @Query(value = """
             WITH RECURSIVE branch_subtree AS (
                 SELECT 

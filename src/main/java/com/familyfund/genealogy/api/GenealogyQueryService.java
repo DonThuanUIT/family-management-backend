@@ -154,6 +154,20 @@ public interface GenealogyQueryService {
     Optional<BranchHierarchyNodeDto> findBranchSubtree(String clanId, String rootBranchId);
 
     /**
+     * Loads the whole branch forest of a clan (US-69): every root branch of {@code clanId} with its descendants nested
+     * under {@link BranchHierarchyNodeDto#childBranches()}.
+     *
+     * <p>Complements {@link #findBranchSubtree(String, String)}: reports that compare branches against each other need
+     * the clan-wide population, not a single subtree, and must not walk {@code family_branches} from another module.
+     * Branches whose parent is missing from the clan (data repair leftovers) are returned as extra roots so no branch
+     * silently disappears from a report.</p>
+     *
+     * @param clanId tenant clan
+     * @return one entry per root branch; empty when the clan has no branch
+     */
+    List<BranchHierarchyNodeDto> findBranchForest(String clanId);
+
+    /**
      * Executes the recursive contribution calculation {@code FamilyBranch.tinhTongDongGopDeQuy(maSuKien)}
      * on the {@code FamilyBranch} (`NhanhGiaDinh`) hierarchy loaded via PostgreSQL Recursive CTE (US-11).
      *
