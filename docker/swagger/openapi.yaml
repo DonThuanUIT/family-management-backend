@@ -4519,8 +4519,429 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiResponseError"
+  /admin/backups/overview:
+    get:
+      summary: Tình trạng sao lưu CSDL (US-74)
+      description: |
+        Thẻ thông tin đầu màn hình **Quản trị Sao lưu & Phục hồi**: đã cấu hình khóa mã hóa chưa, cron hằng tuần có bật
+        không, lần sao lưu thành công gần nhất, lần chạy kế tiếp, số bản sao lưu hoàn tất và thời gian lưu giữ.
+
+        `encryptionConfigured = false` là lý do hợp lệ để frontend làm mờ nút "Tạo sao lưu thủ công" và hiện hướng dẫn
+        đặt `APP_BACKUP_PASSPHRASE` — backend từ chối tạo tệp chưa mã hóa chứ không âm thầm ghi bản sao lưu trần.
+      tags:
+        - Admin Backup
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Tình trạng hiện tại.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupOverviewEnvelope"
+        "400":
+          description: Chưa cấu hình khóa mã hóa.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Chỉ ROLE_ADMIN được quản trị sao lưu (bản sao lưu chứa dữ liệu của mọi dòng họ).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+
+  /admin/backups:
+    get:
+      summary: Lịch sử các bản sao lưu (US-74)
+      description: |
+        Danh sách bản sao lưu, mới nhất trước. Mỗi dòng đủ để vẽ bảng lịch sử: loại kích hoạt (cron/thủ công), trạng
+        thái (`RUNNING`/`COMPLETED`/`FAILED`/`PURGED`), kích thước, SHA-256, số bảng/dòng, số bút toán Sổ cái,
+        `chainValid`, thời lượng, người yêu cầu và lý do thất bại nếu có.
+      tags:
+        - Admin Backup
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          description: Số dòng mỗi trang (tối đa 100).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Trang lịch sử sao lưu.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupPageEnvelope"
+        "400":
+          description: Tham số phân trang không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Chỉ ROLE_ADMIN được quản trị sao lưu (bản sao lưu chứa dữ liệu của mọi dòng họ).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+    post:
+      summary: Tạo sao lưu thủ công ngay (US-74)
+      description: |
+        "Nút tạo sao lưu thủ công". Đọc toàn bộ CSDL, gzip + mã hóa **AES-256-GCM**, ghi tệp `.ffbk` và trả về bản ghi
+        `COMPLETED` cùng SHA-256 để đối soát.
+
+        Từ chối khi: chưa cấu hình khóa (`APP_BACKUP_PASSPHRASE`), hoặc đang có một bản sao lưu `RUNNING` khác.
+        Bản sao lưu thất bại vẫn để lại một bản ghi `FAILED` kèm lý do.
+      tags:
+        - Admin Backup
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: Bản sao lưu đã tạo và niêm phong.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupRunEnvelope"
+        "400":
+          description: Chưa cấu hình khóa, hoặc đang có bản sao lưu khác chạy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Chỉ ROLE_ADMIN được quản trị sao lưu (bản sao lưu chứa dữ liệu của mọi dòng họ).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+
+  /admin/backups/recoveries:
+    get:
+      summary: Lịch sử diễn tập phục hồi gần đây (US-74)
+      tags:
+        - Admin Backup
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        "200":
+          description: Danh sách lần diễn tập, mới nhất trước.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RecoveryRun"
+        "400":
+          description: Tham số limit không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Chỉ ROLE_ADMIN được quản trị sao lưu (bản sao lưu chứa dữ liệu của mọi dòng họ).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+
+  /admin/backups/restore-latest:
+    post:
+      summary: Phục hồi an toàn về điểm sao lưu gần nhất (US-74)
+      description: |
+        Diễn tập phục hồi trên bản sao lưu **hoàn tất gần nhất**.
+
+        Cơ chế: giải mã → nạp vào schema tạm `recovery_stage_*` → Postgres kiểm tra kiểu/ràng buộc → kiểm tra lại liên
+        kết chuỗi hash của Sổ cái **trong schema tạm** → đối chiếu số dòng từng bảng với manifest → **xóa schema tạm**.
+        Schema production không bị ghi một dòng nào, vì `immutable_ledgers` chặn UPDATE/DELETE/TRUNCATE và các bảng nó
+        tham chiếu là `ON DELETE RESTRICT`.
+
+        Kết quả `PASSED` nghĩa là tệp thật sự nạp lại được và chuỗi hash toàn vẹn; `FAILED` kèm `mismatches` nói rõ
+        lệch ở đâu. Chưa có bản sao lưu nào ⇒ 404.
+      tags:
+        - Admin Backup
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Kết luận diễn tập (kể cả khi thất bại — HTTP 200, `data.status = FAILED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryRunEnvelope"
+        "404":
+          description: Chưa có bản sao lưu hoàn tất nào để phục hồi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "400":
+          description: Chưa cấu hình khóa giải mã.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Chỉ ROLE_ADMIN được quản trị sao lưu (bản sao lưu chứa dữ liệu của mọi dòng họ).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+
+  /admin/backups/{backupId}:
+    get:
+      summary: Chi tiết một bản sao lưu (US-74)
+      tags:
+        - Admin Backup
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/BackupId"
+      responses:
+        "200":
+          description: Chi tiết bản ghi sao lưu.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupRunEnvelope"
+        "404":
+          description: Không tìm thấy bản sao lưu.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "400":
+          description: Mã bản sao lưu không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Chỉ ROLE_ADMIN được quản trị sao lưu (bản sao lưu chứa dữ liệu của mọi dòng họ).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+
+  /admin/backups/{backupId}/download:
+    get:
+      summary: Tải tệp sao lưu đã mã hóa (US-74)
+      description: |
+        Trả đúng bytes trên đĩa — tệp `.ffbk` mà quản trị viên cất giữ ngoài máy chủ. SHA-256 của tệp nằm ở header
+        `X-Backup-SHA256` để đối chiếu sau khi tải. Nếu tệp trên đĩa không còn khớp digest đã ghi ⇒ **400** thay vì
+        trả một tệp hỏng.
+      tags:
+        - Admin Backup
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/BackupId"
+      responses:
+        "200":
+          description: Tệp mã hóa (đính kèm).
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="familyfund-backup-YYYYMMDD-HHmmss-<backupId>.ffbk"`'
+              schema:
+                type: string
+            X-Backup-SHA256:
+              description: SHA-256 của tệp đang trả về.
+              schema:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Không tìm thấy bản sao lưu.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "400":
+          description: Bản sao lưu không ở trạng thái tải xuống được, hoặc tệp trên đĩa không khớp SHA-256.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Chỉ ROLE_ADMIN được quản trị sao lưu (bản sao lưu chứa dữ liệu của mọi dòng họ).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+
+  /admin/backups/{backupId}/restore:
+    post:
+      summary: Phục hồi thử một bản sao lưu cụ thể (US-74)
+      description: |
+        Như `restore-latest` nhưng chỉ định đúng bản sao lưu. Chỉ bản ghi `COMPLETED` mới diễn tập được; bản ghi `FAILED`
+        hoặc `PURGED` bị từ chối với 400.
+      tags:
+        - Admin Backup
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/BackupId"
+      responses:
+        "200":
+          description: Kết luận diễn tập.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryRunEnvelope"
+        "404":
+          description: Không tìm thấy bản sao lưu.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "400":
+          description: Bản sao lưu không ở trạng thái phục hồi được, hoặc chưa cấu hình khóa.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Chỉ ROLE_ADMIN được quản trị sao lưu (bản sao lưu chứa dữ liệu của mọi dòng họ).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+
+  /admin/backups/{backupId}/recoveries:
+    get:
+      summary: Lịch sử diễn tập phục hồi của một bản sao lưu (US-74)
+      tags:
+        - Admin Backup
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/BackupId"
+      responses:
+        "200":
+          description: Các lần diễn tập, mới nhất trước.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RecoveryRun"
+        "400":
+          description: Mã bản sao lưu không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Chỉ ROLE_ADMIN được quản trị sao lưu (bản sao lưu chứa dữ liệu của mọi dòng họ).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
 
 components:
+
+  parameters:
+    BackupId:
+      name: backupId
+      in: path
+      required: true
+      description: Mã bản sao lưu (`BKP…`).
+      schema:
+        type: string
+        maxLength: 20
+        example: BKP1A2B3C4D5E6F7G
   securitySchemes:
     BearerAuth:
       type: http
@@ -8598,3 +9019,209 @@ components:
         closingBalance:
           type: number
           example: 7000000
+
+    BackupOverviewEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/BackupOverview"
+    BackupOverview:
+      type: object
+      properties:
+        encryptionConfigured:
+          type: boolean
+          description: Đã có APP_BACKUP_PASSPHRASE chưa; false thì không tạo được bản sao lưu.
+        schedulerEnabled:
+          type: boolean
+        schedule:
+          type: string
+          example: 0 0 2 * * MON
+        scheduleZone:
+          type: string
+          example: Asia/Ho_Chi_Minh
+        nextScheduledRunAt:
+          type: string
+          format: date-time
+          nullable: true
+        latestCompleted:
+          allOf:
+            - $ref: "#/components/schemas/BackupRun"
+          nullable: true
+        latestRun:
+          allOf:
+            - $ref: "#/components/schemas/BackupRun"
+          nullable: true
+        completedBackupCount:
+          type: integer
+          example: 5
+        retentionDays:
+          type: integer
+          example: 90
+        directory:
+          type: string
+          example: /var/lib/familyfund/backups
+    BackupRunEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/BackupRun"
+    BackupPageEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/BackupRun"
+            page:
+              type: integer
+            size:
+              type: integer
+            totalItems:
+              type: integer
+            totalPages:
+              type: integer
+    BackupRun:
+      type: object
+      properties:
+        backupId:
+          type: string
+          example: BKP1A2B3C4D5E6F7G
+        triggerType:
+          type: string
+          enum: [SCHEDULED, MANUAL]
+        status:
+          type: string
+          enum: [RUNNING, COMPLETED, FAILED, PURGED]
+        archiveFormat:
+          type: string
+          example: JSON_GZ
+        cipherAlgorithm:
+          type: string
+          example: AES-256-GCM
+        keyFingerprint:
+          type: string
+          description: SHA-256 của khóa mã hóa (không phải khóa) — cho biết bản sao lưu được mã hóa bằng khóa nào.
+          example: 5f2c1c9b9d5c0d0f8a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6071
+        fileName:
+          type: string
+          example: familyfund-backup-20261207-020000-BKP1A2B3C4D5E6F7G.ffbk
+        fileSizeBytes:
+          type: integer
+          example: 48213
+        payloadSizeBytes:
+          type: integer
+          example: 190422
+        payloadSha256:
+          type: string
+          description: SHA-256 của JSON chưa nén; kiểm tra lại sau khi giải mã.
+        sha256Digest:
+          type: string
+          description: SHA-256 của tệp đã mã hóa.
+        tableCount:
+          type: integer
+          example: 40
+        rowCount:
+          type: integer
+          example: 1250
+        ledgerEntryCount:
+          type: integer
+          example: 6
+        ledgerClanCount:
+          type: integer
+          example: 2
+        ledgerHeads:
+          type: object
+          additionalProperties:
+            type: string
+          description: Đầu chuỗi hash của Sổ cái theo từng dòng họ tại thời điểm sao lưu.
+        chainValid:
+          type: boolean
+        durationMs:
+          type: integer
+        requestedBy:
+          type: string
+          nullable: true
+        errorMessage:
+          type: string
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        downloadable:
+          type: boolean
+    RecoveryRunEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/RecoveryRun"
+    RecoveryRun:
+      type: object
+      properties:
+        recoveryId:
+          type: string
+          example: RCV1A2B3C4D5E6F7G
+        backupId:
+          type: string
+        status:
+          type: string
+          enum: [RUNNING, PASSED, FAILED]
+        stagingSchema:
+          type: string
+          nullable: true
+          example: recovery_stage_rcv1a2b3c
+        integrityOk:
+          type: boolean
+          description: SHA-256 của tệp khớp bản ghi.
+        decryptionOk:
+          type: boolean
+          description: GCM tag hợp lệ (đúng khóa, tệp không bị sửa).
+        chainValid:
+          type: boolean
+          description: Chuỗi hash của Sổ cái trong schema tạm liên kết đầy đủ.
+        tableCount:
+          type: integer
+        rowCount:
+          type: integer
+        ledgerEntryCount:
+          type: integer
+        mismatches:
+          type: array
+          items:
+            type: string
+          example: ["members: nạp 2 dòng, manifest ghi 3"]
+        errorMessage:
+          type: string
+          nullable: true
+        requestedBy:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        durationMs:
+          type: integer

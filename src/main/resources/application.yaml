@@ -76,6 +76,17 @@ app:
         # US-08 escalation: scanning unfinished tasks overdue by 12h or more (alert to the branch representative)
         interval-ms: ${APP_TASK_DEADLINE_OVERDUE_INTERVAL_MS:900000}
         initial-delay-ms: ${APP_TASK_DEADLINE_OVERDUE_INITIAL_DELAY_MS:120000}
+  backup:
+    # US-74: sao lưu CSDL tự động hằng tuần (mã hóa AES-256-GCM) + diễn tập phục hồi
+    directory: ${APP_BACKUP_DIRECTORY:./backups}
+    # Không có giá trị mặc định: thiếu khóa thì hệ thống từ chối tạo bản sao lưu chưa mã hóa
+    passphrase: ${APP_BACKUP_PASSPHRASE:}
+    retention: ${APP_BACKUP_RETENTION:90d}
+    max-artifact-bytes: ${APP_BACKUP_MAX_ARTIFACT_BYTES:536870912}
+    schedule:
+      enabled: ${APP_BACKUP_SCHEDULE_ENABLED:true}
+      cron: "${APP_BACKUP_SCHEDULE_CRON:0 0 2 * * MON}"
+      zone: ${APP_BACKUP_SCHEDULE_ZONE:Asia/Ho_Chi_Minh}
   notification:
     # US-39: personal inbox (3 categories) + push delivery
     inbox:

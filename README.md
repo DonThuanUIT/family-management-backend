@@ -157,6 +157,7 @@ family-management-backend/
 │   │   ├── US-69-branch-contributions-report.md # Đặc tả US-69 API đóng góp theo nhánh, so sánh giữa các chi họ
 │   │   ├── US-70-financial-vouchers-report.md # Đặc tả US-70 bảng kê chứng từ tài chính sự kiện + cân đối thu chi
 │   │   ├── US-71-annual-fund-flow-report.md # Đặc tả US-71 dòng tiền quỹ theo năm (sức khỏe tài chính dòng họ)
+│   │   ├── US-74-database-backup-and-disaster-recovery.md # Đặc tả US-74 sao lưu CSDL hằng tuần & phục hồi
 │   │   ├── US-46-event-advance-voucher-management.md # Đặc tả US-46 Lập phiếu tạm ứng & xác nhận giao tiền
 │   │   ├── US-47-task-overdue-12h-escalation.md # Đặc tả US-47 Leo thang cảnh báo công việc quá hạn 12h
 │   │   ├── US-48-advance-voucher-overdue-job.md # Đặc tả US-48 Job quét phiếu tạm ứng quá hạn & cảnh báo đồng thời

@@ -52,3 +52,7 @@ docs/architecture/generated/
 
 ### Postman Local Test ###
 postman/
+
+### US-74: encrypted database backup archives (never commit key material or dumps) ###
+backups/
+*.ffbk
