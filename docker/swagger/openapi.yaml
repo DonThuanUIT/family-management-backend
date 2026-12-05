@@ -4055,6 +4055,166 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiResponseError"
+  /reports/financial-vouchers:
+    get:
+      summary: Bảng kê chứng từ tài chính sự kiện + cân đối thu chi (US-70)
+      description: |
+        Tổng hợp **toàn bộ chứng từ tài chính** của một sự kiện trong một lần gọi:
+
+        - `Advance` — phiếu tạm ứng, kèm trạng thái tất toán suy ra (đã có phiếu chi / quá hạn / chờ quyết toán).
+        - `Contribution` — phiếu thu công đức (tiền mặt và hiện vật quy đổi); hiện vật đã trả lại vẫn hiện trong bảng kê
+          nhưng không được tính vào tổng thu.
+        - `Settlement` — phiếu chi quyết toán.
+
+        `summary` kiểm tra cân đối: `totalIncome = cashIncome + inKindIncome`, `totalExpense` = phiếu chi `Valid`/`Settled`,
+        `pendingExpense` = phiếu chi đang chờ đối soát, `balance = totalIncome - totalExpense` với `balanceStatus`
+        `SURPLUS`/`DEFICIT`/`BALANCED`. Công thức trùng với báo cáo minh bạch `GET /events/{eventId}/transparency-report`
+        (US-14) nên hai báo cáo luôn khớp số.
+
+        Lọc `voucherType` chỉ thu hẹp danh sách hiển thị, **không** làm đổi phần cân đối.
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: eventId
+          in: query
+          required: true
+          description: Sự kiện cần lập bảng kê (bắt buộc).
+          schema:
+            type: string
+            maxLength: 20
+        - name: voucherType
+          in: query
+          required: false
+          description: Lọc theo loại chứng từ (không phân biệt hoa thường).
+          schema:
+            type: string
+            enum: [Advance, Contribution, Settlement]
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          required: false
+          description: Số dòng mỗi trang, tối đa 200.
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+      responses:
+        "200":
+          description: Bảng kê chứng từ và cân đối thu chi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinancialVouchersReportEnvelope"
+        "400":
+          description: Thiếu `eventId`, `voucherType` không hợp lệ, hoặc `page`/`size` không phải số nguyên.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Thành viên thường không xem bảng kê chứng từ (dùng báo cáo minh bạch US-14).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "404":
+          description: Sự kiện không tồn tại hoặc thuộc dòng họ khác.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+
+  /reports/financial-vouchers/export:
+    get:
+      summary: Xuất bảng kê chứng từ tài chính sự kiện (Excel / CSV / PDF)
+      description: |
+        Tải bảng kê chứng từ của sự kiện (nút "Xuất Excel/PDF"): khối **kiểm tra cân đối thu — chi** và khối **bảng kê
+        chứng từ** (loại, mã phiếu, ngày lập, người liên quan, số tiền, trạng thái, tất toán, hạng mục, hình thức, ghi chú)
+        kèm dòng tổng. Cùng bộ lọc với bản JSON, không phân trang. Định dạng: `xlsx` (mặc định), `csv` (UTF-8 BOM),
+        `pdf` (A4 ngang).
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: eventId
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 20
+        - name: voucherType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [Advance, Contribution, Settlement]
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [xlsx, csv, pdf]
+            default: xlsx
+      responses:
+        "200":
+          description: Tệp bảng kê (đính kèm).
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="bang-ke-chung-tu-tai-chinh-YYYYMMDD-HHmm.<ext>"`'
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Thiếu `eventId` hoặc tham số không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Không đủ quyền.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "404":
+          description: Sự kiện không thuộc dòng họ hiện hành.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
   /reports/branch-contributions:
     get:
       summary: Đóng góp theo nhánh và nhánh con, so sánh giữa các chi họ (US-69)
@@ -7998,3 +8158,179 @@ components:
           type: integer
           description: Thứ hạng theo `recursiveTotalAmount` (đồng hạng giữ cùng số).
           example: 1
+
+    FinancialVouchersReportEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Tổng hợp chứng từ tài chính sự kiện thành công
+        data:
+          $ref: "#/components/schemas/FinancialVouchersReportResponse"
+    FinancialVouchersReportResponse:
+      type: object
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        event:
+          $ref: "#/components/schemas/FinancialVouchersEventRef"
+        filters:
+          type: object
+          properties:
+            voucherType:
+              type: string
+              nullable: true
+              enum: [Advance, Contribution, Settlement, null]
+        summary:
+          $ref: "#/components/schemas/FinancialVouchersReportSummary"
+        vouchers:
+          type: array
+          description: Trang hiện tại của bảng kê, mới nhất trước.
+          items:
+            $ref: "#/components/schemas/FinancialVoucherRow"
+        page:
+          type: object
+          properties:
+            page:
+              type: integer
+              example: 0
+            size:
+              type: integer
+              example: 50
+            totalElements:
+              type: integer
+              example: 9
+            totalPages:
+              type: integer
+              example: 1
+    FinancialVouchersEventRef:
+      type: object
+      properties:
+        eventId:
+          type: string
+          example: EVT_70
+        eventName:
+          type: string
+          example: Giỗ Tổ 2026
+        clanId:
+          type: string
+          example: CLAN_LE
+        status:
+          type: string
+          example: Ongoing
+        eventDatetime:
+          type: string
+          format: date-time
+        closedAt:
+          type: string
+          format: date-time
+          nullable: true
+        location:
+          type: string
+          nullable: true
+    FinancialVouchersReportSummary:
+      type: object
+      properties:
+        totalIncome:
+          type: number
+          example: 4500000
+        cashIncome:
+          type: number
+          example: 3000000
+        inKindIncome:
+          type: number
+          example: 1500000
+        totalExpense:
+          type: number
+          example: 1800000
+        pendingExpense:
+          type: number
+          description: Phiếu chi đang chờ đối soát/cần giải trình, chưa cộng vào tổng chi.
+          example: 600000
+        balance:
+          type: number
+          description: totalIncome - totalExpense.
+          example: 2700000
+        balanceStatus:
+          type: string
+          enum: [SURPLUS, DEFICIT, BALANCED]
+        balanced:
+          type: boolean
+        voucherCount:
+          type: integer
+          example: 9
+        advanceCount:
+          type: integer
+          example: 4
+        contributionCount:
+          type: integer
+          example: 3
+        settlementCount:
+          type: integer
+          example: 2
+        byType:
+          type: array
+          items:
+            type: object
+            properties:
+              voucherType:
+                type: string
+                enum: [Advance, Contribution, Settlement]
+              count:
+                type: integer
+              totalAmount:
+                type: number
+              settledCount:
+                type: integer
+    FinancialVoucherRow:
+      type: object
+      properties:
+        voucherType:
+          type: string
+          enum: [Advance, Contribution, Settlement]
+        voucherId:
+          type: string
+        voucherCode:
+          type: string
+          description: Mã phiếu (mã tạm ứng / số biên lai / mã quyết toán).
+        issuedAt:
+          type: string
+          format: date-time
+        relatedPersonId:
+          type: string
+          nullable: true
+        relatedPersonName:
+          type: string
+          nullable: true
+        amount:
+          type: number
+        status:
+          type: string
+          description: |
+            Trạng thái gốc của chứng từ. Với phiếu tạm ứng: trạng thái phiếu chi nếu đã có, `Overdue` nếu quá hạn chưa
+            quyết toán, `PendingSettlement` nếu còn trong hạn.
+        settled:
+          type: boolean
+          description: Đã tất toán hay chưa (xem quy tắc theo loại trong tài liệu US-70).
+        referenceLabel:
+          type: string
+          nullable: true
+          description: Hạng mục công việc (tạm ứng/quyết toán) hoặc tên sự kiện (phiếu thu).
+        paymentMethod:
+          type: string
+          nullable: true
+          enum: [Cash, BankTransfer, null]
+        notes:
+          type: string
+          nullable: true
+        invoiceUrl:
+          type: string
+          nullable: true
+        settlementDeadline:
+          type: string
+          format: date-time
+          nullable: true
