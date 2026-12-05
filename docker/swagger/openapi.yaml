@@ -3887,6 +3887,88 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiResponseError"
+  /reports/branch-contributions:
+    get:
+      summary: Đóng góp theo nhánh và nhánh con, so sánh giữa các chi họ (US-69)
+      description: |
+        Với mỗi chi họ của dòng họ hiện hành, trả về **đóng góp trực tiếp** của nhánh và **tổng đã cộng dồn toàn bộ nhánh
+        con** — đúng phép tính `tinhTongDongGopDeQuy` (US-11) — rồi so sánh các chi bằng `rank` và `sharePercent`.
+
+        Nguồn số liệu: `contribution_member_details` (tiền được ghi công cho từng thành viên) gom theo nhánh, cộng dồn
+        theo cây nhánh lấy từ `genealogy::api`. `summary` tính trên toàn phạm vi báo cáo (dòng họ, hoặc cây nhánh khi
+        truyền `branchId`, hoặc phạm vi quản lý khi người gọi là Trưởng chi).
+
+        Phân quyền: Trưởng tộc/Admin so sánh được toàn dòng họ; Trưởng chi chỉ thấy chi mình và các nhánh con bên dưới
+        (`filters.scopedToOwner = true`), yêu cầu chi khác trả **403**. Thành viên thường dùng báo cáo của chính mình
+        (US-49).
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: eventId
+          in: query
+          required: false
+          description: Lọc theo một sự kiện thuộc dòng họ hiện hành.
+          schema:
+            type: string
+            maxLength: 20
+        - name: maSuKien
+          in: query
+          required: false
+          description: Alias tiếng Việt của `eventId` (dùng khi `eventId` không được truyền).
+          schema:
+            type: string
+            maxLength: 20
+            deprecated: true
+        - name: year
+          in: query
+          required: false
+          description: Lọc theo năm đóng góp (1900..2100).
+          schema:
+            type: integer
+            minimum: 1900
+            maximum: 2100
+            example: 2026
+        - name: branchId
+          in: query
+          required: false
+          description: Giới hạn trong cây nhánh này (nhánh và toàn bộ nhánh con).
+          schema:
+            type: string
+            maxLength: 20
+      responses:
+        "200":
+          description: Báo cáo so sánh đóng góp giữa các chi họ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchContributionsReportEnvelope"
+        "400":
+          description: |
+            `year` không phải số nguyên hoặc ngoài khoảng 1900..2100.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Thành viên thường, hoặc Trưởng chi yêu cầu chi ngoài phạm vi quản lý.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "404":
+          description: '`eventId` hoặc `branchId` không thuộc dòng họ hiện hành.'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
   /reports/contributions-list:
     get:
       summary: Kết xuất danh sách đóng góp — tiền mặt, hiện vật và tổng tiền (US-68)
@@ -7601,3 +7683,150 @@ components:
         timestamp:
           type: string
           format: date-time
+
+    BranchContributionsReportEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Tổng hợp đóng góp theo nhánh thành công
+        data:
+          $ref: "#/components/schemas/BranchContributionsReportResponse"
+    BranchContributionsReportResponse:
+      type: object
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        filters:
+          $ref: "#/components/schemas/BranchContributionsReportFilters"
+        summary:
+          $ref: "#/components/schemas/BranchContributionsReportSummary"
+        branches:
+          type: array
+          description: Các nhánh, sắp xếp theo `recursiveTotalAmount` giảm dần.
+          items:
+            $ref: "#/components/schemas/BranchContributionReportRow"
+    BranchContributionsReportFilters:
+      type: object
+      properties:
+        eventId:
+          type: string
+          nullable: true
+        eventName:
+          type: string
+          nullable: true
+        year:
+          type: integer
+          nullable: true
+        branchId:
+          type: string
+          nullable: true
+          description: Cây nhánh đang giới hạn báo cáo (null = toàn dòng họ).
+        scopedToOwner:
+          type: boolean
+          description: true khi phạm vi bị giới hạn bởi quyền của người gọi (Trưởng chi).
+    BranchContributionsReportSummary:
+      type: object
+      properties:
+        branchCount:
+          type: integer
+          example: 5
+        contributingBranchCount:
+          type: integer
+          example: 3
+        clanCashAmount:
+          type: number
+          example: 4200000
+        clanInKindAmount:
+          type: number
+          example: 3000000
+        clanTotalAmount:
+          type: number
+          example: 7200000
+        averagePerBranch:
+          type: number
+          example: 1440000
+        topBranchId:
+          type: string
+          nullable: true
+          example: BR_T1
+        topBranchName:
+          type: string
+          nullable: true
+          example: Chi Trưởng
+        topBranchAmount:
+          type: number
+          example: 6000000
+    BranchContributionReportRow:
+      type: object
+      properties:
+        branchId:
+          type: string
+          example: BR_T1
+        branchName:
+          type: string
+          example: Chi Trưởng
+        parentBranchId:
+          type: string
+          nullable: true
+        generationLevel:
+          type: integer
+          example: 1
+        depth:
+          type: integer
+          description: Độ sâu trong phạm vi báo cáo (0 = gốc của phạm vi đang xem).
+          example: 0
+        leaf:
+          type: boolean
+        childBranchCount:
+          type: integer
+          example: 1
+        directMemberCount:
+          type: integer
+          example: 4
+        directContributingMemberCount:
+          type: integer
+          example: 2
+        directContributionCount:
+          type: integer
+          example: 2
+        directCashAmount:
+          type: number
+          example: 600000
+        directInKindAmount:
+          type: number
+          example: 400000
+        directTotalAmount:
+          type: number
+          example: 1000000
+        descendantsCashAmount:
+          type: number
+          example: 2400000
+        descendantsInKindAmount:
+          type: number
+          example: 2600000
+        descendantsTotalAmount:
+          type: number
+          example: 5000000
+        recursiveCashAmount:
+          type: number
+          example: 3000000
+        recursiveInKindAmount:
+          type: number
+          example: 3000000
+        recursiveTotalAmount:
+          type: number
+          description: Tổng đệ quy = `directTotalAmount + descendantsTotalAmount` (khớp `tinhTongDongGopDeQuy`).
+          example: 6000000
+        sharePercent:
+          type: number
+          description: Tỷ trọng trên tổng phạm vi báo cáo (%), 2 chữ số thập phân.
+          example: 83.33
+        rank:
+          type: integer
+          description: Thứ hạng theo `recursiveTotalAmount` (đồng hạng giữ cùng số).
+          example: 1
