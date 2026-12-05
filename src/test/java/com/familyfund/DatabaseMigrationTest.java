@@ -43,7 +43,7 @@ class DatabaseMigrationTest {
 
         MigrateResult result = flyway.migrate();
         flyway.validate();
-        assertEquals(38, flyway.info().applied().length, "All V1-V38 migrations must be applied");
+        assertEquals(39, flyway.info().applied().length, "All V1-V39 migrations must be applied");
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement();
              var extensions = statement.executeQuery("SELECT count(*) FROM pg_extension WHERE extname IN ('uuid-ossp','pgcrypto','unaccent')")) {
             assertTrue(extensions.next());
