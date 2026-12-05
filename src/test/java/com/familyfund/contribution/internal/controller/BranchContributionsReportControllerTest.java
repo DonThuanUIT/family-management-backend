@@ -166,6 +166,48 @@ class BranchContributionsReportControllerTest {
     }
 
     @Test
+    @DisplayName("export: sends the file as an attachment with the format's MIME type")
+    void exportsFile() throws Exception {
+        byte[] bytes = {0x50, 0x4B, 0x03, 0x04};
+        when(branchContributionsReportService.exportBranchContributions(isNull(), isNull(), isNull(), eq("xlsx")))
+                .thenReturn(new com.familyfund.core.export.ExportFile(bytes,
+                        "bao-cao-dong-gop-theo-nhanh-20261205-0110.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+
+        mockMvc.perform(get(PATH + "/export"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string(
+                        "Content-Disposition",
+                        "attachment; filename=\"bao-cao-dong-gop-theo-nhanh-20261205-0110.xlsx\""))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().bytes(bytes));
+    }
+
+    @Test
+    @DisplayName("export: forwards the filters and the requested format")
+    void exportForwardsFilters() throws Exception {
+        when(branchContributionsReportService.exportBranchContributions(eq("EVT_1"), eq(2026), eq("BR_A"), eq("pdf")))
+                .thenReturn(new com.familyfund.core.export.ExportFile(new byte[]{1}, "f.pdf", "application/pdf"));
+
+        mockMvc.perform(get(PATH + "/export")
+                        .param("eventId", "EVT_1")
+                        .param("year", "2026")
+                        .param("branchId", "BR_A")
+                        .param("format", "pdf"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .contentType("application/pdf"));
+    }
+
+    @Test
+    @DisplayName("export: a malformed year is rejected before the service is called")
+    void exportRejectsMalformedYear() throws Exception {
+        mockMvc.perform(get(PATH + "/export").param("year", "abc"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     @DisplayName("405: the report is read-only")
     void rejectsPost() throws Exception {
         mockMvc.perform(post(PATH))

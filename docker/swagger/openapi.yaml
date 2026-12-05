@@ -895,6 +895,76 @@ paths:
         '404':
           description: Không tìm thấy sự kiện
 
+  /events/{eventId}/transparency-report/export:
+    get:
+      summary: Tải / in báo cáo minh bạch thu chi sự kiện (US-14)
+      description: |
+        Xuất báo cáo minh bạch thu chi của sự kiện ra tệp để **tải về hoặc in** (nút "tải/in bản báo cáo" trên
+        `BaoCaoTaiChinhUI`): khối tổng hợp thu chi (tổng thu tiền mặt, tiền mặt trực tiếp, chuyển khoản, tổng quy đổi
+        hiện vật, tổng thu, tổng chi thực tế, chờ đối soát, thặng dư/thâm hụt) và khối chi tiết từng khoản chi đã tất
+        toán kèm dòng tổng.
+
+        Dùng đúng dữ liệu của `GET /events/{eventId}/transparency-report`, nên bản in và bản xem trên giao diện không
+        thể lệch số. Mở cho mọi vai trò trong dòng họ như bản xem. Định dạng: `xlsx` (mặc định), `csv` (UTF-8 BOM),
+        `pdf` (A4 ngang nếu nhiều cột).
+      tags:
+        - Events
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 20
+        - name: format
+          in: query
+          required: false
+          description: Định dạng tệp. Mặc định `xlsx`.
+          schema:
+            type: string
+            enum: [xlsx, csv, pdf]
+            default: xlsx
+      responses:
+        "200":
+          description: Tệp báo cáo (đính kèm).
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="bao-cao-minh-bach-thu-chi-YYYYMMDD-HHmm.<ext>"`'
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: '`format` không hợp lệ.'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "404":
+          description: Sự kiện không tồn tại hoặc thuộc dòng họ khác.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
   /events/{eventId}/transparency-report:
     get:
       summary: Báo cáo minh bạch thu chi sự kiện ở chế độ Read-only (US-14)
@@ -3883,6 +3953,104 @@ paths:
                 $ref: "#/components/schemas/ApiResponseError"
         "404":
           description: '`eventId` không thuộc dòng họ hiện hành.'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+  /reports/branch-contributions/export:
+    get:
+      summary: Xuất báo cáo đóng góp theo nhánh ra Excel / CSV / PDF (US-69)
+      description: |
+        Tải về **toàn bộ** báo cáo so sánh đóng góp giữa các chi họ (không phân trang): tiêu đề, bộ lọc đang áp dụng,
+        bảng số liệu từng nhánh (trực tiếp, từ nhánh con, tổng đệ quy, tiền mặt, hiện vật, tỷ trọng, hạng) và dòng tổng.
+
+        Đây là endpoint của nút **"Xuất PDF/Excel"** trên màn hình `BaoCaoDongGopTheoNhanhUI`. Cùng bộ lọc và cùng
+        phân quyền với `GET /reports/branch-contributions`; tệp được render từ đúng response đó nên hai bản không
+        thể lệch số. Định dạng: `xlsx` (mặc định), `csv` (UTF-8 BOM), `pdf` (A4 ngang).
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: eventId
+          in: query
+          required: false
+          description: Lọc theo một sự kiện thuộc dòng họ hiện hành.
+          schema:
+            type: string
+            maxLength: 20
+        - name: maSuKien
+          in: query
+          required: false
+          description: Alias tiếng Việt của `eventId`.
+          schema:
+            type: string
+            maxLength: 20
+            deprecated: true
+        - name: year
+          in: query
+          required: false
+          description: Lọc theo năm đóng góp (1900..2100).
+          schema:
+            type: integer
+            minimum: 1900
+            maximum: 2100
+        - name: branchId
+          in: query
+          required: false
+          description: Giới hạn trong cây nhánh này.
+          schema:
+            type: string
+            maxLength: 20
+        - name: format
+          in: query
+          required: false
+          description: Định dạng tệp. Mặc định `xlsx`.
+          schema:
+            type: string
+            enum: [xlsx, csv, pdf]
+            default: xlsx
+      responses:
+        "200":
+          description: Tệp báo cáo (đính kèm).
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="bao-cao-dong-gop-theo-nhanh-YYYYMMDD-HHmm.<ext>"`'
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: '`year`/`format` không hợp lệ.'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Thành viên thường, hoặc Trưởng chi yêu cầu chi ngoài phạm vi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "404":
+          description: '`eventId` hoặc `branchId` không thuộc dòng họ hiện hành.'
           content:
             application/json:
               schema:

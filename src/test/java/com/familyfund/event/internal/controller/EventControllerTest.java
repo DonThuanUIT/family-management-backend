@@ -34,6 +34,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,6 +52,8 @@ class EventControllerTest {
 
     @Mock
     private EventService eventService;
+    @Mock
+    private com.familyfund.event.internal.service.EventTransparencyExportService eventTransparencyExportService;
 
     @InjectMocks
     private EventController eventController;
@@ -347,5 +350,36 @@ class EventControllerTest {
         mockMvc.perform(get("/api/events/{id}/transparency-report", "MISSING"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.success").value(false));
+    }
+    @Test
+    @DisplayName("export: transparency report is served as an attachment with the format's MIME type")
+    void exportsTransparencyReport() throws Exception {
+        byte[] bytes = {0x50, 0x4B, 0x03, 0x04};
+        when(eventService.getTransparencyReport("EVT_1")).thenReturn(null);
+        when(eventTransparencyExportService.export(isNull(), eq("xlsx"))).thenReturn(
+                new com.familyfund.core.export.ExportFile(bytes, "bao-cao-minh-bach-thu-chi-20261205-0110.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+
+        mockMvc.perform(get("/api/v1/events/EVT_1/transparency-report/export"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string(
+                        "Content-Disposition",
+                        "attachment; filename=\"bao-cao-minh-bach-thu-chi-20261205-0110.xlsx\""))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().bytes(bytes));
+    }
+
+    @Test
+    @DisplayName("export: the format parameter is forwarded (pdf alias path included)")
+    void exportsTransparencyReportAsPdf() throws Exception {
+        when(eventService.getTransparencyReport("EVT_1")).thenReturn(null);
+        when(eventTransparencyExportService.export(isNull(), eq("pdf"))).thenReturn(
+                new com.familyfund.core.export.ExportFile(new byte[]{1}, "f.pdf", "application/pdf"));
+
+        mockMvc.perform(get("/api/v1/events/EVT_1/transparency/export").param("format", "pdf"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .contentType("application/pdf"));
     }
 }

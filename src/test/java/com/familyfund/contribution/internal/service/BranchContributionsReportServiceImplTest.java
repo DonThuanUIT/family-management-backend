@@ -63,6 +63,8 @@ class BranchContributionsReportServiceImplTest {
     private EventQueryService eventQueryService;
     @Mock
     private CurrentUserProvider currentUserProvider;
+    @Mock
+    private com.familyfund.core.export.TabularReportExporter reportExporter;
 
     @InjectMocks
     private BranchContributionsReportServiceImpl service;
@@ -296,6 +298,52 @@ class BranchContributionsReportServiceImplTest {
     void rejectsUnknownBranch() {
         assertThatThrownBy(() -> service.getBranchContributions(null, null, "BR_MISSING"))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    // ------------------------------------------------------------------ export
+
+    @Test
+    @DisplayName("export: renders the same report the JSON endpoint returns (no second aggregation)")
+    void exportsTheSameReport() {
+        when(reportExporter.render(any(), any())).thenReturn(
+                new com.familyfund.core.export.ExportFile(new byte[]{1}, "f.xlsx", "application/x-xlsx"));
+
+        var file = service.exportBranchContributions(null, null, null, "xlsx");
+
+        assertThat(file.filename()).isEqualTo("f.xlsx");
+        var captor = org.mockito.ArgumentCaptor.forClass(com.familyfund.core.export.ReportDocument.class);
+        verify(reportExporter).render(captor.capture(), eq("xlsx"));
+        var document = captor.getValue();
+        assertThat(document.fileBaseName()).isEqualTo("bao-cao-dong-gop-theo-nhanh");
+        assertThat(document.title()).contains("SO SÁNH GIỮA CÁC CHI HỌ");
+        assertThat(document.sections()).hasSize(1);
+        var section = document.sections().getFirst();
+        assertThat(section.columns()).hasSize(11);
+        assertThat(section.rows()).hasSize(4);
+        // totals row carries the clan total (6,000,000) and the full share (100.00)
+        assertThat((BigDecimal) section.totalsRow().get(5).value()).isEqualByComparingTo("6000000");
+        assertThat((BigDecimal) section.totalsRow().get(9).value()).isEqualByComparingTo("100.00");
+        assertThat(document.metaLines()).anySatisfy(line -> assertThat(line).contains("Phạm vi: toàn dòng họ"));
+    }
+
+    @Test
+    @DisplayName("export: the branch-head scope is carried into the file header")
+    void exportReflectsScope() {
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_A_HEAD"));
+        when(genealogyQueryService.getBranchIdsManagedByMember(CLAN, "MEM_A_HEAD")).thenReturn(List.of("BR_A"));
+        when(genealogyQueryService.findMemberSummary("MEM_A_HEAD")).thenReturn(Optional.empty());
+        when(reportExporter.render(any(), any())).thenReturn(
+                new com.familyfund.core.export.ExportFile(new byte[]{1}, "f.pdf", "application/pdf"));
+
+        service.exportBranchContributions(null, null, null, "pdf");
+
+        var captor = org.mockito.ArgumentCaptor.forClass(com.familyfund.core.export.ReportDocument.class);
+        verify(reportExporter).render(captor.capture(), eq("pdf"));
+        assertThat(captor.getValue().metaLines())
+                .anySatisfy(line -> assertThat(line).contains("các chi bạn quản lý"));
+        assertThat(captor.getValue().sections().getFirst().rows()).hasSize(2);
     }
 
     // ------------------------------------------------------------------ authorization
