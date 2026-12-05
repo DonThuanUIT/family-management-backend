@@ -155,6 +155,7 @@ family-management-backend/
 │   │   ├── US-40-daily-death-anniversary-reminder-and-event-suggestion.md # Đặc tả US-40 Cron nhắc giỗ âm lịch & gợi ý sự kiện Đám giỗ
 │   │   ├── US-68-contributions-list-report.md # Đặc tả US-68 API kết xuất danh sách đóng góp (tiền mặt, hiện vật, tổng tiền)
 │   │   ├── US-69-branch-contributions-report.md # Đặc tả US-69 API đóng góp theo nhánh, so sánh giữa các chi họ
+│   │   ├── US-70-financial-vouchers-report.md # Đặc tả US-70 bảng kê chứng từ tài chính sự kiện + cân đối thu chi
 │   │   ├── US-46-event-advance-voucher-management.md # Đặc tả US-46 Lập phiếu tạm ứng & xác nhận giao tiền
 │   │   ├── US-47-task-overdue-12h-escalation.md # Đặc tả US-47 Leo thang cảnh báo công việc quá hạn 12h
 │   │   ├── US-48-advance-voucher-overdue-job.md # Đặc tả US-48 Job quét phiếu tạm ứng quá hạn & cảnh báo đồng thời
