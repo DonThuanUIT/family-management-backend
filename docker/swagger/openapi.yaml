@@ -4383,6 +4383,142 @@ paths:
           description: Không có quyền (chỉ CLAN_HEAD, BRANCH_HEAD, ADMIN)
         '404':
           description: Sự kiện không tồn tại hoặc thuộc dòng họ khác
+  /reports/annual-fund-flow:
+    get:
+      summary: Dòng tiền quỹ theo năm — sức khỏe tài chính dòng họ (US-71)
+      description: |
+        Tổng hợp Sổ cái bất biến (`immutable_ledgers`) theo **từng năm tài chính**:
+
+        - `totalIncome` — tổng thu quỹ (mọi bút toán dương, chủ yếu là thặng dư sự kiện kết chuyển).
+        - `eventSurplusTotal` — tổng thặng dư sự kiện được kết chuyển trong năm (giữ dấu, âm = thâm hụt).
+        - `commonFundExpense` — tổng chi việc lớn từ quỹ chung (các bút toán `CommonFundDisbursement`).
+        - `closingBalance` — số dư cuối kỳ, lấy từ `running_balance` của bút toán mới nhất trong năm (đã được bảo vệ
+          bằng chuỗi băm SHA-256), và `openingBalance` = số dư cuối kỳ của năm liền trước.
+
+        `balanceTrend` trả chuỗi tháng (`YYYY-MM`) của số dư Quỹ chung để vẽ biểu đồ đường. Năm tính theo giờ Việt Nam.
+        Mỗi năm có cờ `consistent` = (`openingBalance + totalIncome - totalExpense == closingBalance`), để client biết
+        báo cáo có khớp sổ cái hay không thay vì im lặng.
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fromYear
+          in: query
+          required: false
+          description: Năm tài chính bắt đầu (mặc định là năm đầu tiên có dữ liệu trong sổ cái).
+          schema:
+            type: integer
+            minimum: 1900
+            maximum: 2100
+            example: 2025
+        - name: toYear
+          in: query
+          required: false
+          description: Năm tài chính kết thúc (mặc định là năm hiện tại).
+          schema:
+            type: integer
+            minimum: 1900
+            maximum: 2100
+            example: 2026
+      responses:
+        "200":
+          description: Bảng cân đối nhiều năm và chuỗi tháng của số dư Quỹ chung.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnnualFundFlowReportEnvelope"
+        "400":
+          description: Năm không phải số nguyên, ngoài khoảng 1900..2100, hoặc `fromYear` &gt; `toYear`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Chỉ Trưởng tộc và Admin xem được quỹ chung toàn dòng họ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+
+  /reports/annual-fund-flow/export:
+    get:
+      summary: Xuất báo cáo dòng tiền quỹ theo năm (Excel / CSV / PDF)
+      description: |
+        Tải báo cáo "Sức khỏe Tài chính Dòng họ": khối **bảng cân đối tài chính nhiều năm** (số dư đầu kỳ, thặng dư kết
+        chuyển, bù trừ điều chỉnh, tổng thu, chi việc lớn, tổng chi, số dư cuối kỳ, số sự kiện, số bút toán, khớp sổ) kèm
+        dòng tổng, và khối **biến động số dư Quỹ chung theo tháng**. Cùng bộ lọc với bản JSON.
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fromYear
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1900
+            maximum: 2100
+        - name: toYear
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1900
+            maximum: 2100
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [xlsx, csv, pdf]
+            default: xlsx
+      responses:
+        "200":
+          description: Tệp báo cáo (đính kèm).
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="bao-cao-dong-tien-quy-theo-nam-YYYYMMDD-HHmm.<ext>"`'
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Tham số năm không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "401":
+          description: Thiếu/sai access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
+        "403":
+          description: Không đủ quyền xem quỹ chung.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseError"
 
 components:
   securitySchemes:
@@ -8334,3 +8470,131 @@ components:
           type: string
           format: date-time
           nullable: true
+
+    AnnualFundFlowReportEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Tổng hợp dòng tiền quỹ theo năm thành công
+        data:
+          $ref: "#/components/schemas/AnnualFundFlowReportResponse"
+    AnnualFundFlowReportResponse:
+      type: object
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        filters:
+          type: object
+          properties:
+            fromYear:
+              type: integer
+              nullable: true
+            toYear:
+              type: integer
+              nullable: true
+        summary:
+          $ref: "#/components/schemas/AnnualFundFlowSummary"
+        years:
+          type: array
+          description: Bảng cân đối tài chính nhiều năm, tăng dần.
+          items:
+            $ref: "#/components/schemas/AnnualFundFlowYear"
+        balanceTrend:
+          type: array
+          description: Chuỗi tháng của số dư Quỹ chung để vẽ biểu đồ đường.
+          items:
+            $ref: "#/components/schemas/MonthlyFundBalancePoint"
+    AnnualFundFlowSummary:
+      type: object
+      properties:
+        yearCount:
+          type: integer
+          example: 2
+        openingBalance:
+          type: number
+          example: 0
+        totalIncome:
+          type: number
+          example: 9000000
+        totalExpense:
+          type: number
+          example: 4000000
+        eventSurplusTotal:
+          type: number
+          example: 9000000
+        commonFundExpense:
+          type: number
+          example: 3500000
+        closingBalance:
+          type: number
+          example: 5000000
+        consistent:
+          type: boolean
+          description: Mọi năm trong khoảng đều thoả `đầu kỳ + thu - chi == cuối kỳ`.
+    AnnualFundFlowYear:
+      type: object
+      properties:
+        year:
+          type: integer
+          example: 2026
+        openingBalance:
+          type: number
+          example: 3000000
+        eventSurplusTotal:
+          type: number
+          description: Tổng thặng dư sự kiện kết chuyển (âm nếu thâm hụt).
+          example: 4000000
+        adjustmentTotal:
+          type: number
+          example: -500000
+        commonFundExpense:
+          type: number
+          description: Tổng chi việc lớn từ quỹ chung (luôn dương).
+          example: 1500000
+        totalIncome:
+          type: number
+          example: 4000000
+        totalExpense:
+          type: number
+          example: 2000000
+        closingBalance:
+          type: number
+          description: Số dư cuối kỳ = running_balance của bút toán mới nhất trong năm.
+          example: 5000000
+        eventCount:
+          type: integer
+          example: 1
+        entryCount:
+          type: integer
+          example: 4
+        sealed:
+          type: boolean
+          description: Năm đã có bút toán khoá số dư đầu kỳ (đã kiểm toán chốt sổ).
+        consistent:
+          type: boolean
+    MonthlyFundBalancePoint:
+      type: object
+      properties:
+        period:
+          type: string
+          example: "2026-03"
+        year:
+          type: integer
+          example: 2026
+        month:
+          type: integer
+          example: 3
+        income:
+          type: number
+          example: 4000000
+        expense:
+          type: number
+          example: 0
+        closingBalance:
+          type: number
+          example: 7000000
