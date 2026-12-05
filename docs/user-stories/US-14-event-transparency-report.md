@@ -59,3 +59,31 @@ Tài liệu này đặc tả toàn diện thiết kế kiến trúc, cơ chế t
 2. **Controller MockMvc Tests:** `EventControllerTest` (kiểm tra route `/api/events/{id}/transparency-report`, `/api/v1/events/{id}/transparency-report`, và `404`).
 3. **E2E PostgreSQL Integration Test:** `EventTransparencyReportIntegrationTest` (dữ liệu thật trên Neon/PostgreSQL với đóng góp tiền mặt, chuyển khoản, hiện vật Consumed/AddedToCommonAssets/Returned, quyết toán Settled/Valid/ChoDoiSoat và kiểm tra cô lập `X-Clan-Id`).
 4. **Spring Modulith Architecture Test:** `ArchitectureTest#verifyModularity`.
+
+## 7. Tải / In Bản Báo Cáo (Xuất Excel · CSV · PDF)
+
+Báo cáo minh bạch có thêm endpoint tệp cho nút **"tải/in bản báo cáo"** của `BaoCaoTaiChinhUI`:
+
+```text
+GET /api/v1/events/{eventId}/transparency-report/export?format=xlsx|csv|pdf
+GET /api/v1/events/{eventId}/transparency/export?format=xlsx|csv|pdf        (alias)
+```
+
+* **Nguồn dữ liệu:** đúng `EventTransparencyReportResponse` mà endpoint JSON trả về — `EventTransparencyExportService` chỉ
+  dựng lại bố cục in, không truy vấn lại, nên bản in và bản xem trên giao diện không thể lệch số.
+* **Nội dung tệp:** tiêu đề + thông tin sự kiện (dòng họ, tên/mã sự kiện, thời gian, địa điểm, trạng thái, ngân sách dự
+  toán, chế độ chỉ đọc, thời điểm xuất); khối **TỔNG HỢP THU CHI** (tổng thu tiền mặt, tiền mặt trực tiếp, chuyển khoản,
+  số lượt, tổng quy đổi hiện vật, số lượt, TỔNG THU, tổng chi thực tế, số khoản, chờ đối soát, thặng dư/thâm hụt tiền mặt
+  và tổng hợp kèm nhãn `SURPLUS`/`DEFICIT`/`BALANCED`); khối **CHI TIẾT CÁC KHOẢN CHI ĐÃ TẤT TOÁN** (mã quyết toán, mã tạm
+  ứng, hạng mục, người phụ trách, tạm ứng, thực chi, chênh lệch, trạng thái, ngày tất toán, ghi chú) + dòng tổng.
+* **Phân quyền:** giống bản xem — `CLAN_HEAD`, `BRANCH_HEAD`, `MEMBER`, `ADMIN`; cách ly dòng họ giữ nguyên (sự kiện của
+  dòng họ khác → 404).
+* **Định dạng:** `xlsx` (mặc định, số tiền là ô số thật để cộng được trong Excel), `csv` (UTF-8 BOM), `pdf` (A4 ngang khi
+  nhiều cột). Trả `Content-Disposition: attachment`, `Cache-Control: no-store`.
+* **Dùng chung hạ tầng:** `com.familyfund.core.export.TabularReportExporter` (POI + commons-csv + OpenPDF — không thêm
+  dependency), được US-69 tái sử dụng.
+
+**Kiểm thử:** `EventTransparencyExportServiceTest` (4 unit: csv đủ số liệu, xlsx mở lại được, pdf hợp lệ, sự kiện không có
+khoản chi) + 2 test controller (`EventControllerTest`) + 3 integration (`EventTransparencyReportIntegrationTest`: xlsx thật,
+csv chứa số liệu, 404 khi khác dòng họ).
+

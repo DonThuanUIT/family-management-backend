@@ -4,7 +4,8 @@
 > **Bounded Context sở hữu:** `com.familyfund.contribution` (đọc `genealogy::api`, `event::api`, `core`)
 > **Migration:** **không có** — báo cáo đọc dữ liệu US-09/US-10/US-11 đã có
 > **Endpoint:** `GET /api/v1/reports/branch-contributions` (alias `GET /api/reports/branch-contributions`)
-> **Số test tự động của tính năng:** **25 unit + 13 integration**
+> **Xuất tệp:** `GET /api/v1/reports/branch-contributions/export?format=xlsx|csv|pdf` (nút **"Xuất PDF/Excel"** trên `BaoCaoDongGopTheoNhanhUI`)
+> **Số test tự động của tính năng:** **30 unit + 16 integration**
 
 ---
 
@@ -37,6 +38,7 @@ Hàm `TinhTongDongGop()` đó **đã tồn tại** từ US-11 dưới dạng `ti
 | **AC-13** | Chỉ `CLAN_HEAD`, `BRANCH_HEAD`, `ADMIN`: thành viên thường **403**, ẩn danh **401**; tài khoản chưa liên kết hồ sơ **403**. | `rejectsPlainMember`, `rejectsAnonymous`, `callerWithoutMemberProfileIsDenied` |
 | **AC-14** | Tham số sai → **400** nêu tên tham số (`year=abc`, `year=1800`); `branchId`/`eventId` không tồn tại → **404**. | `rejectsMalformedYear`, `validatesYear`, `rejectsUnknownBranch` |
 | **AC-15** | Không thêm bảng/cột: báo cáo read-only trên schema hiện có; không N+1 (1 truy vấn gom + 1 cây nhánh + 1 truy vấn đếm thành viên). | `git diff` (không migration), `ArchitectureTest` |
+| **AC-16** | **Xuất tệp** `GET /api/v1/reports/branch-contributions/export?format=xlsx\|csv\|pdf`: tệp chứa **toàn bộ** phạm vi báo cáo (tiêu đề, bộ lọc, bảng từng chi với trực tiếp/nhánh con/tổng đệ quy/tiền mặt/hiện vật/tỷ trọng/hạng và dòng tổng); render từ đúng response của bản JSON nên hai bản không thể lệch số. Cùng phân quyền với bản JSON (MEMBER 403, Trưởng chi chỉ tải được phạm vi của mình). | `exportsTheSameReport`, `exportReflectsScope`, `exportsBranchReportAsExcel`, `exportsBranchReportAsPdf`, `exportGuardsAccessAndScope` |
 
 ---
 
@@ -69,6 +71,7 @@ Hàm `TinhTongDongGop()` đó **đã tồn tại** từ US-11 dưới dạng `ti
 | Internal | `contribution/internal/dto/response/BranchContributionsReportResponse.java` | Body: `generatedAt`, `filters`, `summary`, `branches` |
 | Internal | `contribution/internal/dto/response/BranchContributionReportRow.java` | Một dòng so sánh của một nhánh |
 | Internal | `contribution/internal/dto/response/BranchContributionsReportSummary.java` | Tổng phạm vi + nhánh dẫn đầu |
+| Core (dùng chung) | `core/export/TabularReportExporter.java` + `ReportDocument`/`ReportSection`/`ReportColumn`/`ReportCell` | Render `.xlsx` (POI), `.csv` (UTF-8 BOM), `.pdf` (OpenPDF) cho mọi báo cáo dạng bảng — dùng lại ở US-14 |
 
 ---
 
@@ -184,6 +187,10 @@ sequenceDiagram
 | 13 | bất kỳ | MEMBER | **403** |
 | 14 | không token | — | **401** |
 | 15 | `POST` cùng path | — | **405** |
+| 16 | `GET …/export` (không `format`) | CLAN_HEAD | **200** `.xlsx`, `Content-Disposition: attachment` |
+| 17 | `GET …/export?format=pdf` | CLAN_HEAD | **200** `application/pdf` |
+| 18 | `GET …/export?format=csv` | BRANCH_HEAD | **200**, chỉ chứa các chi thuộc phạm vi của họ |
+| 19 | `GET …/export` | MEMBER | **403** |
 
 ### 5.2. cURL mẫu
 
@@ -201,6 +208,10 @@ curl -s "$BASE/reports/branch-contributions?eventId=EVT_GIO_TO_2026&year=2026" -
 
 # Chỉ trong cây nhánh "Chi Hai"
 curl -s "$BASE/reports/branch-contributions?branchId=BR_CHI_2" -H "Authorization: Bearer $TOKEN"
+
+# Tải báo cáo — nút "Xuất PDF/Excel"
+curl -s -OJ "$BASE/reports/branch-contributions/export?format=xlsx" -H "Authorization: Bearer $TOKEN"
+curl -s -OJ "$BASE/reports/branch-contributions/export?format=pdf&year=2026" -H "Authorization: Bearer $TOKEN"
 ```
 
 > Endpoint chỉ đọc — chạy cURL trên DB dev dùng chung là an toàn.
@@ -248,12 +259,13 @@ python -B scripts/test-db.py run --suite integration
 
 | Lớp test | Tag | Số test | Nội dung |
 | :--- | :--- | :---: | :--- |
-| `BranchContributionsReportServiceImplTest` | `unit` | 17 | Cộng dồn 3 cấp đúng số tuyệt đối, tách tiền mặt/hiện vật, share & rank (kể cả đồng hạng), depth/parent, filter event/year (400/404), phạm vi `branchId`, phân quyền Trưởng chi (3 test), dòng họ không có nhánh, tổng = 0, tham số rỗng |
-| `BranchContributionsReportControllerTest` | `unit` | 8 | Hợp đồng JSON (rows/summary/filters), alias `maSuKien` và ưu tiên `eventId`, forward `year`/`branchId`, 400 year sai, 404, 400 từ service, 405 |
-| `BranchContributionsReportIntegrationTest` | `integration` | 13 | PostgreSQL thật + Security + TenantFilter: cây 3 cấp + nhánh gốc thứ hai, **đối chiếu với `tinhTongDongGopDeQuy` (US-11)**, tách tiền/hiện vật, nhánh rỗng, lọc event/year/`branchId`, 404 event & branch, 400 year, Trưởng chi chỉ thấy cây của mình + 403, MEMBER 403, anonymous 401 |
-| **Tổng** | | **38** | |
+| `BranchContributionsReportServiceImplTest` | `unit` | 19 | Cộng dồn 3 cấp đúng số tuyệt đối, tách tiền mặt/hiện vật, share & rank (kể cả đồng hạng), depth/parent, filter event/year (400/404), phạm vi `branchId`, phân quyền Trưởng chi (3 test), dòng họ không có nhánh, tổng = 0, tham số rỗng, **xuất tệp: dựng document từ đúng response + phạm vi Trưởng chi trong header tệp** |
+| `BranchContributionsReportControllerTest` | `unit` | 11 | Hợp đồng JSON (rows/summary/filters), alias `maSuKien` và ưu tiên `eventId`, forward `year`/`branchId`, 400 year sai, 404, 400 từ service, 405, **header tệp xuất + forward filter/format + 400 year ở nhánh export** |
+| `BranchContributionsReportIntegrationTest` | `integration` | 16 | PostgreSQL thật + Security + TenantFilter: cây 3 cấp + nhánh gốc thứ hai, **đối chiếu với `tinhTongDongGopDeQuy` (US-11)**, tách tiền/hiện vật, nhánh rỗng, lọc event/year/`branchId`, 404 event & branch, 400 year, Trưởng chi chỉ thấy cây của mình + 403, MEMBER 403, anonymous 401, **xuất xlsx/pdf/csv thật + 403 + phạm vi Trưởng chi trong tệp** |
+| `TabularReportExporterTest` (core, dùng chung) | `unit` | 9 | Render cả 3 định dạng: xlsx mở lại bằng POI (tiêu đề/khối/header/số tiền dạng số/dòng tổng), csv BOM + định dạng tiền & %, pdf `%PDF`…`%%EOF`, format mặc định/không phân biệt hoa thường, 400 format lạ, tài liệu rỗng, ô null |
+| **Tổng** | | **55** | |
 
-> **Trạng thái kiểm chứng:** 25 unit test **xanh** (unit suite tổng **1245 test / 0 failure / 213 class**); 13 integration test **xanh** trong integration suite **221 test / 0 failure** chạy trên PostgreSQL 16 dựng một lần qua launcher CI-01 (container + network đã dọn sau run).
+> **Trạng thái kiểm chứng:** 30 unit test của tính năng **xanh** (unit suite tổng **1265 test / 0 failure / 215 class**); 16 integration test **xanh** trong integration suite **227 test / 0 failure** chạy trên PostgreSQL 16 dựng một lần qua launcher CI-01 (container + network đã dọn sau run).
 
 ---
 
@@ -270,7 +282,7 @@ python -B scripts/test-db.py run --suite integration
 
 | Giới hạn | Lý do / hướng xử lý |
 | :--- | :--- |
-| Chỉ JSON, **chưa có xuất Excel/PDF** | Dùng lại `ContributionsReportExportService` (US-68) là bước tiếp theo; hiện chưa có yêu cầu |
+| Tệp xuất không phân trang nhưng **cũng không có giới hạn dòng** | Báo cáo theo nhánh chỉ có số dòng bằng số nhánh của dòng họ (hàng chục), nên không cần cắt; nếu một dòng họ có hàng nghìn nhánh thì cần thêm ngưỡng như báo cáo đóng góp (10 000) |
 | Số liệu theo **ghi công** (`contribution_member_details`) | Cùng nguồn với US-11 nên hai API khớp nhau; nếu một phiếu chưa phân bổ cho thành viên nào thì không xuất hiện — đúng quy ước hiện có của hệ thống |
 | `directContributionCount` không cộng dồn | Một phiếu có thể ghi công cho nhiều nhánh; cộng dồn sẽ đếm trùng nên chỉ trả số đếm trực tiếp |
 | Chưa so sánh **theo kỳ** (quý/năm trước) | Hiện lọc được theo `year`; so sánh nhiều kỳ cần thêm tham số `compareYear` |
@@ -279,7 +291,6 @@ python -B scripts/test-db.py run --suite integration
 
 ### Bước tiếp theo đề xuất
 
-1. **Xuất Excel/PDF** cho báo cáo so sánh (tái dùng hạ tầng US-68).
 2. **So sánh nhiều kỳ**: `compareYear` hoặc `from/to` để thấy chi nào tăng/giảm.
 3. **Chỉ số chuẩn hoá**: đóng góp bình quân/đầu người, để chi nhỏ không bị thiệt khi so sánh tổng.
 4. **Biểu đồ**: endpoint trả sẵn `depth` + `parentBranchId` nên frontend vẽ được cả bảng xếp hạng và cây.

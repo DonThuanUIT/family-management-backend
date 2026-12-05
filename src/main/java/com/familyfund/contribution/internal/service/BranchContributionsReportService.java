@@ -1,6 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
 import com.familyfund.contribution.internal.dto.response.BranchContributionsReportResponse;
+import com.familyfund.core.export.ExportFile;
 
 /**
  * Báo cáo đóng góp theo nhánh (US-69): gọi {@code tinhTongDongGop} — ở đây là phần cộng dồn đệ quy của US-11 — cho từng
@@ -17,4 +18,15 @@ public interface BranchContributionsReportService {
      * @throws com.familyfund.core.exception.BadRequestException      when {@code year} is out of range
      */
     BranchContributionsReportResponse getBranchContributions(String eventId, Integer year, String branchId);
+
+    /**
+     * Xuất cùng báo cáo trên ra tệp Excel ({@code xlsx}), CSV hoặc PDF.
+     *
+     * @param eventId  optional event filter
+     * @param year     optional contribution year filter
+     * @param branchId optional subtree scope
+     * @param format   {@code xlsx} | {@code csv} | {@code pdf}
+     * @return tệp đã render (nội dung, tên tệp, MIME type)
+     */
+    ExportFile exportBranchContributions(String eventId, Integer year, String branchId, String format);
 }

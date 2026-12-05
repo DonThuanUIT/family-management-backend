@@ -427,4 +427,54 @@ class BranchContributionsReportIntegrationTest {
         mockMvc.perform(get(PATH).header(TenantFilter.HEADER_CLAN_ID, CLAN))
                 .andExpect(status().isUnauthorized());
     }
+    // ------------------------------------------------------------------ export (nút "Xuất PDF/Excel")
+
+    @Test
+    @DisplayName("export xlsx: 200, attachment named .xlsx, real workbook bytes")
+    void exportsBranchReportAsExcel() throws Exception {
+        byte[] body = mockMvc.perform(get(PATH + "/export")
+                        .param("format", "xlsx")
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                        .with(authentication(auth(HEAD_ACCOUNT, null, SystemRoles.CLAN_HEAD))))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string(
+                        "Content-Disposition", org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.startsWith("attachment; filename=\"bao-cao-dong-gop-theo-nhanh-"),
+                                org.hamcrest.Matchers.endsWith(".xlsx\""))))
+                .andReturn().getResponse().getContentAsByteArray();
+
+        assertThat(new String(body, 0, 2, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("PK");
+    }
+
+    @Test
+    @DisplayName("export pdf: 200 with a PDF document")
+    void exportsBranchReportAsPdf() throws Exception {
+        byte[] body = mockMvc.perform(get(PATH + "/export")
+                        .param("format", "pdf")
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                        .with(authentication(auth(HEAD_ACCOUNT, null, SystemRoles.CLAN_HEAD))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+
+        assertThat(new String(body, 0, 4, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF");
+    }
+
+    @Test
+    @DisplayName("export: a plain member is rejected, and the branch-head scope still applies")
+    void exportGuardsAccessAndScope() throws Exception {
+        mockMvc.perform(get(PATH + "/export")
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                        .with(authentication(auth("ACC_69_MEMBER", "MEM_T1", SystemRoles.MEMBER))))
+                .andExpect(status().isForbidden());
+
+        String csv = new String(mockMvc.perform(get(PATH + "/export")
+                        .param("format", "csv")
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                        .with(authentication(auth("ACC_69_BRANCH", "MEM_T2", SystemRoles.BRANCH_HEAD))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+
+        assertThat(csv).contains("Chi Hai").contains("Chi Hai - Nhánh 1");
+        assertThat(csv).doesNotContain("Chi Ba");
+    }
 }

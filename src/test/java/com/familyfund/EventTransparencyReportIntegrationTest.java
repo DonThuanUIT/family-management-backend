@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -224,5 +225,47 @@ class EventTransparencyReportIntegrationTest {
                         .header(TenantFilter.HEADER_CLAN_ID, OTHER_CLAN_ID))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.success", is(false)));
+    }
+    // ------------------------------------------------------------------ export (tải/in bản báo cáo)
+
+    @Test
+    @WithMockUser(username = "member@familyfund.vn", roles = {"MEMBER"})
+    @DisplayName("export xlsx: member tải được báo cáo minh bạch dưới dạng tệp đính kèm")
+    void exportTransparencyReportAsExcel() throws Exception {
+        byte[] body = mockMvc.perform(get("/api/v1/events/{eventId}/transparency-report/export", EVENT_SURPLUS)
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string(
+                        "Content-Disposition", org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.startsWith("attachment; filename=\"bao-cao-minh-bach-thu-chi-"),
+                                org.hamcrest.Matchers.endsWith(".xlsx\""))))
+                .andReturn().getResponse().getContentAsByteArray();
+
+        assertThat(new String(body, 0, 2, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("PK");
+    }
+
+    @Test
+    @WithMockUser(username = "member@familyfund.vn", roles = {"MEMBER"})
+    @DisplayName("export csv: bản in chứa đúng số liệu thu chi của sự kiện")
+    void exportTransparencyReportAsCsv() throws Exception {
+        String csv = new String(mockMvc.perform(get("/api/v1/events/{eventId}/transparency-report/export", EVENT_SURPLUS)
+                        .param("format", "csv")
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+
+        assertThat(csv)
+                .contains("BÁO CÁO MINH BẠCH THU CHI SỰ KIỆN")
+                .contains("TỔNG HỢP THU CHI")
+                .contains("TỔNG THU");
+    }
+
+    @Test
+    @WithMockUser(username = "member@familyfund.vn", roles = {"MEMBER"})
+    @DisplayName("export: cross-clan vẫn 404, không rò rỉ báo cáo của dòng họ khác")
+    void exportTransparencyReport_crossClanIsolated() throws Exception {
+        mockMvc.perform(get("/api/v1/events/{eventId}/transparency-report/export", EVENT_SURPLUS)
+                        .header(TenantFilter.HEADER_CLAN_ID, OTHER_CLAN_ID))
+                .andExpect(status().isNotFound());
     }
 }

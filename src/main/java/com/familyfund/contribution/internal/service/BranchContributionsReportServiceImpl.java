@@ -6,6 +6,13 @@ import com.familyfund.contribution.internal.dto.response.BranchContributionsRepo
 import com.familyfund.contribution.internal.repository.ContributionMemberDetailRepository;
 import com.familyfund.contribution.internal.repository.ContributionMemberDetailRepository.BranchDirectContributionProjection;
 import com.familyfund.core.exception.BadRequestException;
+import com.familyfund.core.export.CellKind;
+import com.familyfund.core.export.ExportFile;
+import com.familyfund.core.export.ReportCell;
+import com.familyfund.core.export.ReportColumn;
+import com.familyfund.core.export.ReportDocument;
+import com.familyfund.core.export.ReportSection;
+import com.familyfund.core.export.TabularReportExporter;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
@@ -55,12 +62,16 @@ import java.util.Set;
 public class BranchContributionsReportServiceImpl implements BranchContributionsReportService {
 
     private static final int MIN_YEAR = 1900;
+    private static final java.time.format.DateTimeFormatter DATE_TIME_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+                    .withZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
     private static final int MAX_YEAR = 2100;
 
     private final ContributionMemberDetailRepository contributionMemberDetailRepository;
     private final GenealogyQueryService genealogyQueryService;
     private final EventQueryService eventQueryService;
     private final CurrentUserProvider currentUserProvider;
+    private final TabularReportExporter reportExporter;
 
     @Override
     public BranchContributionsReportResponse getBranchContributions(String eventId, Integer year, String branchId) {
@@ -103,7 +114,105 @@ public class BranchContributionsReportServiceImpl implements BranchContributions
                 aggregation.rows());
     }
 
+    @Override
+    public ExportFile exportBranchContributions(String eventId, Integer year, String branchId, String format) {
+        // The file is rendered from the same response the JSON endpoint returns, so the two can never disagree.
+        BranchContributionsReportResponse report = getBranchContributions(eventId, year, branchId);
+        return reportExporter.render(toDocument(report), format);
+    }
+
+    private ReportDocument toDocument(BranchContributionsReportResponse report) {
+        List<ReportColumn> columns = List.of(
+                new ReportColumn("STT", 4f, CellKind.NUMBER),
+                new ReportColumn("Chi / Nhánh", 18f, CellKind.TEXT),
+                new ReportColumn("Nhánh cha", 12f, CellKind.TEXT),
+                new ReportColumn("Trực tiếp", 12f, CellKind.MONEY),
+                new ReportColumn("Từ nhánh con", 13f, CellKind.MONEY),
+                new ReportColumn("Tổng đệ quy", 13f, CellKind.MONEY),
+                new ReportColumn("Tiền mặt", 12f, CellKind.MONEY),
+                new ReportColumn("Hiện vật quy đổi", 13f, CellKind.MONEY),
+                new ReportColumn("Thành viên ĐG", 10f, CellKind.NUMBER),
+                new ReportColumn("Tỷ trọng (%)", 10f, CellKind.PERCENT),
+                new ReportColumn("Hạng", 6f, CellKind.NUMBER));
+
+        List<List<ReportCell>> rows = new ArrayList<>();
+        int index = 1;
+        for (BranchContributionReportRow row : report.branches()) {
+            rows.add(List.of(
+                    ReportCell.number(index++),
+                    ReportCell.text(row.branchName()),
+                    ReportCell.text(row.parentBranchId()),
+                    ReportCell.money(row.directTotalAmount()),
+                    ReportCell.money(row.descendantsTotalAmount()),
+                    ReportCell.money(row.recursiveTotalAmount()),
+                    ReportCell.money(row.recursiveCashAmount()),
+                    ReportCell.money(row.recursiveInKindAmount()),
+                    ReportCell.number(row.directContributingMemberCount()),
+                    ReportCell.percent(row.sharePercent()),
+                    ReportCell.number(row.rank())));
+        }
+
+        BranchContributionsReportSummary summary = report.summary();
+        List<ReportCell> totals = List.of(
+                // the label goes in the wide "Chi / Nhánh" column: a 4pt STT column wraps it letter by letter
+                ReportCell.empty(),
+                ReportCell.text("TỔNG CỘNG"),
+                ReportCell.empty(),
+                ReportCell.money(sumDirect(report)),
+                ReportCell.money(sumDescendants(report)),
+                ReportCell.money(summary.clanTotalAmount()),
+                ReportCell.money(summary.clanCashAmount()),
+                ReportCell.money(summary.clanInKindAmount()),
+                ReportCell.number(totalContributingMembers(report)),
+                ReportCell.percent(report.branches().isEmpty() ? BigDecimal.ZERO : new BigDecimal("100.00")),
+                ReportCell.empty());
+
+        String scope = report.filters().branchId() != null
+                ? "Cây nhánh: " + report.filters().branchId()
+                : (report.filters().scopedToOwner() ? "Phạm vi: các chi bạn quản lý" : "Phạm vi: toàn dòng họ");
+        List<String> meta = new ArrayList<>();
+        meta.add(scope);
+        if (report.filters().eventId() != null) {
+            meta.add("Sự kiện: " + (report.filters().eventName() != null
+                    ? report.filters().eventName() + " (" + report.filters().eventId() + ")"
+                    : report.filters().eventId()));
+        }
+        meta.add("Năm đóng góp: " + (report.filters().year() != null ? report.filters().year() : "tất cả"));
+        meta.add("Xuất lúc: " + DATE_TIME_FMT.format(report.generatedAt()));
+        meta.add(String.format("Số nhánh: %d • Nhánh có đóng góp: %d • Bình quân mỗi nhánh: %s đ",
+                summary.branchCount(), summary.contributingBranchCount(), moneyText(summary.averagePerBranch())));
+
+        return new ReportDocument(
+                "bao-cao-dong-gop-theo-nhanh",
+                "BÁO CÁO ĐÓNG GÓP THEO NHÁNH VÀ SO SÁNH GIỮA CÁC CHI HỌ",
+                meta,
+                List.of(new ReportSection("SỐ LIỆU TỪNG CHI VÀ NHÁNH CON", columns, rows, totals)));
+    }
+
+    private BigDecimal sumDirect(BranchContributionsReportResponse report) {
+        return report.branches().stream()
+                .map(BranchContributionReportRow::directTotalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private BigDecimal sumDescendants(BranchContributionsReportResponse report) {
+        return report.branches().stream()
+                .map(BranchContributionReportRow::descendantsTotalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private int totalContributingMembers(BranchContributionsReportResponse report) {
+        return report.branches().stream()
+                .mapToInt(BranchContributionReportRow::directContributingMemberCount)
+                .sum();
+    }
+
+    private String moneyText(BigDecimal value) {
+        return new java.text.DecimalFormat("#,##0").format(value != null ? value : BigDecimal.ZERO);
+    }
+
     // ------------------------------------------------------------------ aggregation
+
 
     /**
      * Post-order walk over the visible part of the branch tree: each node's recursive total is

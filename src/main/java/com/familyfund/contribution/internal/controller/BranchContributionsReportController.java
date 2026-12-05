@@ -4,7 +4,9 @@ import com.familyfund.contribution.internal.dto.response.BranchContributionsRepo
 import com.familyfund.contribution.internal.service.BranchContributionsReportService;
 import com.familyfund.core.dto.ApiResponse;
 import com.familyfund.core.exception.BadRequestException;
+import com.familyfund.core.export.ExportFile;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -53,6 +55,36 @@ public class BranchContributionsReportController {
         return ResponseEntity.ok(ApiResponse.success(
                 response,
                 "Tổng hợp đóng góp theo nhánh thành công"));
+    }
+
+    /**
+     * Xuất báo cáo đóng góp theo nhánh ra tệp — nút "Xuất PDF/Excel" trên màn hình so sánh giữa các chi họ.
+     *
+     * <p>Cùng bộ lọc với bản JSON; tệp luôn chứa toàn bộ phạm vi báo cáo (không phân trang).</p>
+     *
+     * @param format {@code xlsx} (mặc định) | {@code csv} | {@code pdf}
+     */
+    @GetMapping("/branch-contributions/export")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
+    public ResponseEntity<byte[]> exportBranchContributions(
+            @RequestParam(name = "eventId", required = false) String eventId,
+            @RequestParam(name = "maSuKien", required = false) String maSuKien,
+            @RequestParam(name = "year", required = false) String year,
+            @RequestParam(name = "branchId", required = false) String branchId,
+            @RequestParam(name = "format", required = false, defaultValue = "xlsx") String format) {
+
+        String effectiveEventId = (eventId != null && !eventId.isBlank()) ? eventId : maSuKien;
+        ExportFile file = branchContributionsReportService.exportBranchContributions(
+                effectiveEventId,
+                parseYear(year),
+                branchId,
+                format);
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, file.contentType())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file.filename() + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(file.content());
     }
 
     /**

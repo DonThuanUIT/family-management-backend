@@ -14,8 +14,10 @@ import com.familyfund.event.internal.dto.response.EventPersonnelResponse;
 import com.familyfund.event.internal.dto.response.EventResponse;
 import com.familyfund.event.internal.dto.response.EventTransparencyReportResponse;
 import com.familyfund.event.internal.service.EventService;
+import com.familyfund.event.internal.service.EventTransparencyExportService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -33,6 +35,7 @@ import java.util.List;
 public class EventController {
 
     private final EventService eventService;
+    private final EventTransparencyExportService eventTransparencyExportService;
 
     /**
      * Khởi tạo sự kiện mới (chỉ Trưởng tộc và Admin).
@@ -177,5 +180,31 @@ public class EventController {
                 response,
                 "Lấy báo cáo minh bạch thu chi sự kiện thành công"
         ));
+    }
+
+    /**
+     * Tải/in báo cáo minh bạch thu chi của sự kiện dưới dạng tệp (US-14): Excel, CSV hoặc PDF.
+     *
+     * <p>Cùng dữ liệu với endpoint JSON ở trên — nút "tải/in bản báo cáo" trên {@code BaoCaoTaiChinhUI} gọi đường này.
+     * Mở cho mọi vai trò trong dòng họ, giống bản xem trên giao diện.</p>
+     *
+     * @param format {@code xlsx} (mặc định) | {@code csv} | {@code pdf}
+     */
+    @GetMapping({
+            "/{eventId}/transparency-report/export",
+            "/{eventId}/transparency/export"
+    })
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN')")
+    public ResponseEntity<byte[]> exportTransparencyReport(
+            @PathVariable String eventId,
+            @RequestParam(name = "format", required = false, defaultValue = "xlsx") String format
+    ) {
+        EventTransparencyReportResponse report = eventService.getTransparencyReport(eventId);
+        com.familyfund.core.export.ExportFile file = eventTransparencyExportService.export(report, format);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, file.contentType())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file.filename() + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(file.content());
     }
 }
