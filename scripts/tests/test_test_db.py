@@ -292,6 +292,256 @@ class DisposablePolicyTest(unittest.TestCase):
             timer.cancel();timer.join()
 
 
+class ArtifactIdentityTests(unittest.TestCase):
+    XML = b'<testsuite tests="1" failures="0" errors="0"><testcase name="fixture"/></testsuite>'
+
+    def setUp(self):
+        fixture = DisposablePolicyTest()
+        fixture.setUp()
+        self.password, self.manifest, self.container = fixture.password, fixture.manifest, fixture.container
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.manifest_path = self.root / "manifest.json"
+        self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
+        for mock in [patch.object(launcher, "ROOT", self.root),
+                     patch.object(launcher, "validate_local_context"),
+                     patch.object(launcher, "inspect", return_value=self.container), patch("builtins.print"),
+                     patch.object(launcher.time, "time", return_value=2000000000.0)]:
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def write(self, relative, data, timestamp=1):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        os.utime(path, (timestamp, timestamp))
+        return path
+
+    def result(self, data=None, timestamp=1, suite="smoke"):
+        return self.write("build/test-results/" + suite + "/TEST-fixture.xml",
+                          self.XML if data is None else data, timestamp)
+
+    def run_child(self, child, suite="smoke"):
+        with patch.object(launcher, "run_gradle", side_effect=child):
+            return launcher.run_verified(self.manifest_path, "docker", self.password, suite)
+
+    def status(self, suite="smoke"):
+        return json.loads((self.root / "build/reports/ci-runs" / (suite + "-artifact-status.json")).read_text())
+
+    def test_all_report_encodings_and_timestamp_boundaries_are_audited(self):
+        for relative in ["build/test-results/smoke/TEST-fixture.xml",
+                         "build/reports/tests/smoke/index.html", "build/reports/jacoco/smoke/coverage.xml"]:
+            for encoding in ["utf-8", "utf-16-le", "utf-16-be"]:
+                for timestamp in [1999999900, 2000000000, 2000000100]:
+                    with self.subTest(path=relative, encoding=encoding, timestamp=timestamp):
+                        def child(*args):
+                            self.write(relative, self.password.encode(encoding), timestamp)
+                            return 1
+                        with self.assertRaises(launcher.SafetyError):
+                            self.run_child(child)
+                        self.assertEqual("BLOCKED", self.status()["status"])
+                        (self.root / relative).unlink()
+
+    def test_private_output_encodings_and_patterns_are_audited_with_old_mtime(self):
+        for content in [self.password.encode(enc) for enc in ["utf-8", "utf-16-le", "utf-16-be"]] + [b"ghp_" + b"x" * 24]:
+            with self.subTest(contentBytes=len(content)):
+                relative = "build/openapi/" + self.manifest["runId"] + "/openapi.json"
+                def child(*args):
+                    self.result(suite="openapi")
+                    self.write(relative, content)
+                    return 0
+                with self.assertRaises(launcher.SafetyError):
+                    self.run_child(child, "openapi")
+                self.assertEqual("BLOCKED", self.status("openapi")["status"])
+                (self.root / relative).unlink()
+                (self.root / relative).parent.rmdir()
+
+    def test_credential_in_path_is_audited(self):
+        def child(*args):
+            self.result()
+            self.write("build/reports/tests/smoke/" + self.password, b"safe")
+            return 0
+        with self.assertRaises(launcher.SafetyError):
+            self.run_child(child)
+        self.assertEqual("BLOCKED", self.status()["status"])
+
+    def test_clean_current_result_with_old_mtime_has_exact_receipt(self):
+        def child(*args):
+            self.result()
+            return 0
+        self.assertEqual(0, self.run_child(child))
+        import hashlib
+        self.assertEqual(hashlib.sha256(self.XML).hexdigest(),
+                         self.status()["files"]["build/test-results/smoke/TEST-fixture.xml"])
+
+    def test_unchanged_stale_even_with_future_mtime_cannot_authorize_success(self):
+        self.result(timestamp=2100000000)
+        with self.assertRaises(launcher.SafetyError):
+            self.run_child(lambda *args: 0)
+        self.assertEqual("BLOCKED", self.status()["status"])
+
+    def test_identical_and_changed_rewrites_have_current_materialization(self):
+        for data in [self.XML, self.XML.replace(b'fixture', b'changed')]:
+            with self.subTest(identical=data == self.XML):
+                self.result(timestamp=2100000000)
+                def child(*args):
+                    self.result(data)
+                    return 0
+                self.assertEqual(0, self.run_child(child))
+                self.assertEqual(data, (self.root / "build/test-results/smoke/TEST-fixture.xml").read_bytes())
+
+    def test_stale_coverage_is_quarantined_and_not_exported(self):
+        stale = self.write("build/reports/jacoco/integration/coverage.xml", b"<old/>", 2100000000)
+        def child(*args):
+            self.result(suite="integration")
+            return 0
+        self.assertEqual(0, self.run_child(child, "integration"))
+        self.assertFalse(stale.exists())
+        launcher.prepare_artifacts("regression")
+        self.assertFalse((self.root / "build/ci-artifacts/regression/coverage").exists())
+
+    def test_stale_credential_is_scanned_before_quarantine(self):
+        self.write("build/reports/tests/smoke/old.html", self.password.encode("utf-16-be"))
+        with patch.object(launcher, "run_gradle") as child:
+            with self.assertRaises(launcher.SafetyError):
+                launcher.run_verified(self.manifest_path, "docker", self.password, "smoke")
+            child.assert_not_called()
+
+    def test_missing_malformed_and_zero_results_fail_closed(self):
+        for data in [None, b"<broken", b'<testsuite tests="0"/>']:
+            with self.subTest(data=data):
+                def child(*args):
+                    if data is not None:
+                        self.result(data)
+                    return 0
+                with self.assertRaises(launcher.SafetyError):
+                    self.run_child(child)
+                self.assertEqual("BLOCKED", self.status()["status"])
+
+    def test_failed_incomplete_child_preserves_exit_without_receipt(self):
+        for data in [None, b"<broken", b'<testsuite tests="0"/>']:
+            with self.subTest(data=data):
+                def child(*args):
+                    if data is not None:
+                        self.result(data)
+                    return 7
+                self.assertEqual(7, self.run_child(child))
+                self.assertEqual("BLOCKED", self.status()["status"])
+
+    def test_child_exception_leaves_blocked_marker(self):
+        def child(*args):
+            self.result()
+            raise RuntimeError("synthetic incomplete child")
+        with self.assertRaises(RuntimeError):
+            self.run_child(child)
+        self.assertEqual("BLOCKED", self.status()["status"])
+
+    def test_changed_removed_or_added_export_is_rejected(self):
+        for alteration in ["changed", "removed", "added"]:
+            with self.subTest(alteration=alteration):
+                def child(*args):
+                    self.result(suite="integration")
+                    return 0
+                self.assertEqual(0, self.run_child(child, "integration"))
+                path = self.root / "build/test-results/integration/TEST-fixture.xml"
+                if alteration == "changed":
+                    path.write_bytes(self.XML + b" ")
+                elif alteration == "removed":
+                    path.unlink()
+                else:
+                    self.write("build/test-results/integration/TEST-added.xml", self.XML)
+                with self.assertRaises(launcher.SafetyError):
+                    launcher.prepare_artifacts("regression")
+
+    def test_out_of_scope_files_never_receive_receipt(self):
+        relative = "build/unrelated/private.txt"
+        self.write(relative, self.password.encode())
+        def child(*args):
+            self.result()
+            return 0
+        self.assertEqual(0, self.run_child(child))
+        self.assertNotIn(relative, self.status()["files"])
+
+    def test_preexisting_private_run_directory_is_not_reused(self):
+        self.write("build/openapi/" + self.manifest["runId"] + "/old.json", b"{}")
+        with patch.object(launcher, "run_gradle") as child:
+            with self.assertRaises(launcher.SafetyError):
+                launcher.run_verified(self.manifest_path, "docker", self.password, "openapi")
+            child.assert_not_called()
+
+    def test_hardlinked_stale_report_is_not_current_materialization(self):
+        stale = self.result()
+        alias = self.root / "old-alias.xml"
+        os.link(stale, alias)
+        def child(*args):
+            destination = self.root / "build/test-results/smoke/TEST-fixture.xml"
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.exists():
+                destination.unlink()
+            os.link(alias, destination)
+            return 0
+        with self.assertRaises(launcher.SafetyError):
+            self.run_child(child)
+        self.assertEqual("BLOCKED", self.status()["status"])
+
+    def test_restored_stale_file_with_touched_timestamp_is_rejected(self):
+        self.result()
+        def child(*args):
+            archived = next((self.root / "build/reports/ci-runs").glob("previous-*/0/TEST-fixture.xml"))
+            destination = self.root / "build/test-results/smoke/TEST-fixture.xml"
+            destination.parent.mkdir(parents=True)
+            archived.rename(destination)
+            os.utime(destination, (2100000000, 2100000000))
+            return 0
+        with self.assertRaises(launcher.SafetyError):
+            self.run_child(child)
+        self.assertEqual("BLOCKED", self.status()["status"])
+
+    def test_concurrent_suite_owner_prevents_child_execution(self):
+        self.write("build/reports/ci-runs/smoke.lock", b"another-invocation")
+        with patch.object(launcher, "run_gradle") as child:
+            with self.assertRaises(launcher.SafetyError):
+                launcher.run_verified(self.manifest_path, "docker", self.password, "smoke")
+            child.assert_not_called()
+        self.assertEqual(b"another-invocation", (self.root / "build/reports/ci-runs/smoke.lock").read_bytes())
+
+    def test_report_change_during_audit_is_rejected(self):
+        original = Path.read_bytes
+        def changing_read(path):
+            data = original(path)
+            if path.name == "TEST-fixture.xml":
+                path.write_bytes(data + b" ")
+            return data
+        def child(*args):
+            self.result()
+            return 0
+        with patch.object(Path, "read_bytes", changing_read), self.assertRaises(launcher.SafetyError):
+            self.run_child(child)
+        self.assertEqual("BLOCKED", self.status()["status"])
+
+    def test_unreadable_report_fails_closed(self):
+        def child(*args):
+            self.result()
+            return 0
+        with patch.object(Path, "read_bytes", side_effect=PermissionError("synthetic unreadable report")):
+            with self.assertRaises(PermissionError):
+                self.run_child(child)
+        self.assertEqual("BLOCKED", self.status()["status"])
+
+    def test_changed_html_or_coverage_invalidates_receipt(self):
+        for relative in ["build/reports/tests/integration/index.html", "build/reports/jacoco/integration/coverage.xml"]:
+            with self.subTest(path=relative):
+                def child(*args):
+                    self.result(suite="integration")
+                    self.write(relative, b"<safe/>")
+                    return 0
+                self.assertEqual(0, self.run_child(child, "integration"))
+                (self.root / relative).write_bytes(b"changed")
+                with self.assertRaises(launcher.SafetyError):
+                    launcher.prepare_artifacts("regression")
+
+
 class OpenApiLauncherTests(unittest.TestCase):
     def test_private_candidate_is_credential_audited_before_password_disposal(self):
         fixture = DisposablePolicyTest()

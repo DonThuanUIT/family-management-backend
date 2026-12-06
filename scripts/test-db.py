@@ -9,6 +9,7 @@ import re
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -223,6 +224,109 @@ def block_artifacts(suite):
     return path
 
 
+def report_directories(suite, run_id):
+    directories = [ROOT / "build/test-results" / suite, ROOT / "build/reports/tests" / suite,
+                   ROOT / "build/reports/jacoco" / suite]
+    if suite == "openapi":
+        directories.append(ROOT / "build/openapi" / run_id)
+    return directories
+
+
+def bounded_report_path(path):
+    """Reject links/reparse points, including any redirected ancestor of a report."""
+    root = ROOT.absolute()
+    path = path.absolute()
+    if not path.is_relative_to(root / "build") or not path.resolve().is_relative_to(root / "build"):
+        raise SafetyError("Report path outside the bounded build directory")
+    for parent in [path, *path.parents]:
+        if parent == root:
+            break
+        if parent.exists() or parent.is_symlink():
+            info = parent.lstat()
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                raise SafetyError("Redirected report path refused")
+    return path
+
+
+def stable_report_bytes(report):
+    report = bounded_report_path(report)
+    before = report.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+        raise SafetyError("Only exclusively owned regular report files are permitted")
+    data = report.read_bytes()
+    after = report.lstat()
+    signature = lambda s: (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink)
+    if signature(before) != signature(after) or not after.st_ino:
+        raise SafetyError("Unstable report identity")
+    return data, (after.st_dev, after.st_ino)
+
+
+def audited_reports(directories, password, suite):
+    """Scan all candidates, regardless of timestamp; return stable bytes and file identities."""
+    audited, identities, contents = {}, set(), {}
+    def walk_error(error):
+        raise SafetyError("Report enumeration failed") from error
+    for directory in directories:
+        bounded_report_path(directory)
+        if not directory.exists():
+            continue
+        if not directory.is_dir():
+            raise SafetyError("Report root must be a directory")
+        for parent, folders, files in os.walk(directory, onerror=walk_error, followlinks=False):
+            for name in folders:
+                bounded_report_path(Path(parent) / name)
+            for name in files:
+                report = bounded_report_path(Path(parent) / name)
+                data, identity = stable_report_bytes(report)
+                relative = report.relative_to(ROOT.absolute()).as_posix()
+                if (password in relative
+                        or any(password.encode(encoding) in data for encoding in ("utf-8", "utf-16-le", "utf-16-be"))
+                        or (suite == "openapi" and SENSITIVE.search(data))):
+                    raise SafetyError("Credential in reports; publication refused")
+                audited[relative] = hashlib.sha256(data).hexdigest()
+                identities.add(identity)
+                contents[relative] = data
+    return audited, identities, contents
+
+
+@contextmanager
+def current_report_scope(directories, password, suite, run_id):
+    """Give the fixed child empty suite roots, retaining old files as private evidence.
+
+    A suite lock excludes cooperating launchers in this worktree. Directory isolation,
+    not a content change or wall-clock comparison, establishes current materialization.
+    This is not a sandbox against hostile processes running as the same OS user.
+    """
+    receipt_root = bounded_report_path(ROOT / "build/reports/ci-runs")
+    receipt_root.mkdir(parents=True, exist_ok=True)
+    lock = bounded_report_path(receipt_root / (suite + ".lock"))
+    token = secrets.token_hex(16)
+    try:
+        with lock.open("x", encoding="utf-8") as handle:
+            handle.write(token)
+    except FileExistsError as error:
+        raise SafetyError("Another invocation owns this suite; no report reuse permitted") from error
+    try:
+        _, previous_ids, _ = audited_reports(directories, password, suite)
+        if suite == "openapi" and directories[-1].exists():
+            raise SafetyError("Private generation directory already exists")
+        archive = Path(tempfile.mkdtemp(prefix="previous-" + run_id + "-" + suite + "-", dir=receipt_root))
+        for index, directory in enumerate(directories[:3]):
+            if directory.exists():
+                bounded_report_path(directory).rename(bounded_report_path(archive / str(index)))
+            if directory.exists():
+                raise SafetyError("Report isolation failed")
+        yield archive, previous_ids
+    except BaseException:
+        block_artifacts(suite)
+        raise
+    finally:
+        if lock.read_text(encoding="utf-8") != token:
+            block_artifacts(suite)
+            raise SafetyError("Report invocation ownership changed")
+        lock.unlink()
+
+
 def run_verified(manifest_path, docker, password, suite):
     status_path = block_artifacts(suite)
     RUN_PASSWORDS.add(password)
@@ -230,37 +334,39 @@ def run_verified(manifest_path, docker, password, suite):
     validate_local_context(docker)
     validate_container(inspect(docker, manifest["containerId"]), manifest, password)
     safe_print("CI02_VERIFIED " + json.dumps(manifest, sort_keys=True))
-    started = time.time()
-    code = run_gradle(manifest_path, docker, password, suite)
-    reports = ROOT / "build/test-results" / suite
-    files = [p for p in reports.glob("*.xml") if p.stat().st_mtime >= started]
-    audited = {}
-    directories = [reports, ROOT / "build/reports/tests" / suite, ROOT / "build/reports/jacoco" / suite]
-    if suite == "openapi":
-        directories.append(ROOT / "build/openapi" / manifest["runId"])
-    for directory in directories:
-        for report in directory.rglob("*"):
-            if not report.is_file() or report.stat().st_mtime < started:
-                continue
-            data = report.read_bytes()
-            if (password in report.relative_to(ROOT).as_posix()
-                    or any(password.encode(encoding) in data for encoding in ("utf-8", "utf-16-le", "utf-16-be"))
-                    or (suite == "openapi" and SENSITIVE.search(data))):
-                raise SafetyError("Credential in reports; publication refused")
-            audited[report.relative_to(ROOT).as_posix()] = hashlib.sha256(data).hexdigest()
-    results = [ET.parse(p).getroot() for p in files]
-    summary = dict(manifest, suite=suite, exitCode=code, elapsedSeconds=round(time.time() - started, 3),
-                   tests=sum(int(x.get("tests", "0")) for x in results),
-                   failures=sum(int(x.get("failures", "0")) for x in results),
-                   errors=sum(int(x.get("errors", "0")) for x in results), artifactCredentialCheck="PASS")
-    if code == 0 and (not files or summary["tests"] == 0):
-        raise SafetyError("Required database suite produced no fresh test results")
-    evidence = ROOT / "build/reports/ci-runs" / ("run-" + manifest["runId"] + "-" + suite + ".json")
-    evidence.parent.mkdir(parents=True, exist_ok=True)
-    evidence.write_text(json.dumps(summary, sort_keys=True), encoding="utf-8")
-    status_path.write_text(json.dumps({"status": "PASS", "runId": manifest["runId"], "files": audited}), encoding="utf-8")
-    safe_print("CI02_RESULT " + json.dumps(summary, sort_keys=True))
-    return code
+    directories = report_directories(suite, manifest["runId"])
+    with current_report_scope(directories, password, suite, manifest["runId"]) as (archive, previous_ids):
+        started = time.perf_counter()
+        code = run_gradle(manifest_path, docker, password, suite)
+        audited, identities, contents = audited_reports(directories, password, suite)
+        if identities & previous_ids:
+            raise SafetyError("Previous report identity restored; current-run provenance refused")
+        prefix = "build/test-results/" + suite + "/"
+        files = [name for name in contents if name.startswith(prefix)
+                 and "/" not in name[len(prefix):] and name.endswith(".xml")]
+        try:
+            results = [ET.fromstring(contents[name]) for name in files]
+            if not files or any(x.tag != "testsuite" for x in results):
+                raise ValueError("Missing JUnit suites")
+            counts = {key: sum(int(x.get(key, "0")) for x in results) for key in ("tests", "failures", "errors")}
+            if counts["tests"] <= 0 or any(int(x.get("tests", "0")) <= 0 for x in results):
+                raise ValueError("No discovered test cases")
+        except (ET.ParseError, ValueError):
+            if code:
+                return code  # Keep BLOCKED; incomplete failed children must retain their exit code.
+            raise SafetyError("Required database suite produced no valid current test results") from None
+        if audited_reports(directories, password, suite) != (audited, identities, contents):
+            raise SafetyError("Reports changed during receipt creation")
+        summary = dict(manifest, suite=suite, exitCode=code,
+                       elapsedSeconds=round(time.perf_counter() - started, 3), **counts,
+                       artifactCredentialCheck="PASS", provenance="isolated-current-invocation",
+                       previousReports=archive.relative_to(ROOT).as_posix())
+        evidence = ROOT / "build/reports/ci-runs" / ("run-" + manifest["runId"] + "-" + suite + ".json")
+        evidence.write_text(json.dumps(summary, sort_keys=True), encoding="utf-8")
+        status_path.write_text(json.dumps({"status": "PASS", "runId": manifest["runId"], "files": audited,
+                                          "provenance": summary["provenance"]}), encoding="utf-8")
+        safe_print("CI02_RESULT " + json.dumps(summary, sort_keys=True))
+        return code
 
 
 def prepare_artifacts(group):
@@ -274,19 +380,30 @@ def prepare_artifacts(group):
         raise SafetyError("Artifact destination already exists; use a fresh job workspace")
     exports = {}
     for suite in groups[group]:
+        verified_bytes = {}
         if suite != "unit":
             status = json.loads((ROOT / "build/reports/ci-runs" / (suite + "-artifact-status.json")).read_text(encoding="utf-8"))
             if status.get("status") != "PASS":
                 raise SafetyError("Database artifact audit incomplete; publication refused")
+            # A removed, redirected or changed audited file invalidates the receipt too.
+            for relative, expected in status.get("files", {}).items():
+                source = bounded_report_path(ROOT / relative)
+                if not source.is_file():
+                    raise SafetyError("Audited report missing or changed; publication refused")
+                data, _ = stable_report_bytes(source)
+                if hashlib.sha256(data).hexdigest() != expected:
+                    raise SafetyError("Audited report missing or changed; publication refused")
+                verified_bytes[source] = data
             sources = list((ROOT / "build/test-results" / suite).glob("*.xml"))
             coverage = ROOT / "build/reports/jacoco" / suite / "coverage.xml"
             if coverage.is_file():
                 sources.append(coverage)
             for source in sources:
-                if status.get("files", {}).get(source.relative_to(ROOT).as_posix()) != hashlib.sha256(source.read_bytes()).hexdigest():
+                if source not in verified_bytes:
                     raise SafetyError("Unaudited or changed database artifact; publication refused")
         for report in (ROOT / "build/test-results" / suite).glob("*.xml"):
-            tree = ET.parse(report)
+            # Export the exact checked bytes, never reopen a database report after its hash check.
+            tree = ET.ElementTree(ET.fromstring(verified_bytes[report])) if suite != "unit" else ET.parse(report)
             # Test stdout, exception messages and stacks may contain fixture PII or credentials.
             # Keep outcome/type evidence, never those arbitrary application strings.
             for parent in tree.iter():
@@ -299,7 +416,7 @@ def prepare_artifacts(group):
             exports[Path("tests") / suite / report.name] = ET.tostring(tree.getroot(), encoding="utf-8")
         coverage = ROOT / "build/reports/jacoco" / suite / "coverage.xml"
         if coverage.is_file():
-            exports[Path("coverage") / suite / "coverage.xml"] = coverage.read_bytes()
+            exports[Path("coverage") / suite / "coverage.xml"] = verified_bytes[coverage] if suite != "unit" else coverage.read_bytes()
     extra = {"quality": ["build/reports/ci-inventory/inventory.json"],
              "contract": ["build/reports/openapi/validation.json"],
              "schema": [], "regression": []}[group]
