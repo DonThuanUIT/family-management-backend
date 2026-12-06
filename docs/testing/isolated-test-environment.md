@@ -1,5 +1,7 @@
 # CI-01 — PostgreSQL test cô lập
 
+API-01A thêm fixed action `generate-openapi` để chạy duy nhất `openApiGenerationTest` trên cùng disposable lifecycle, image allowlist và safety guard. Không generic command passthrough, không đổi public DB suite choices. Xem [generation-only contract](openapi-generation.md); đây không phải production Springdoc enablement hoặc API parity acceptance.
+
 Chỉ áp dụng test infrastructure. Không đổi production datasource, Flyway, tenant/security hoặc nghiệp vụ. CI-02/R2 bổ sung routing và workflow theo [backend CI](backend-ci.md); runtime GitHub chưa xác minh. CI-03–06 ngoài phạm vi.
 
 ## Entry points và điều kiện

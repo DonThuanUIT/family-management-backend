@@ -1,5 +1,7 @@
 # Backend CI — CI-02/R2
 
+API-01A bổ sung tooling generation local riêng: [OpenAPI generation](openapi-generation.md). Dedicated `openApiGenerationTest`/`openApiGenerationSafetyTest` không nằm trong required CI-02 jobs, suite routing hoặc artifact exporter. Manual OpenAPI vẫn là official contract; không đổi workflow/merge gate trong phase này.
+
 CI-01 và CI-02A đã ACCEPTED. CI-02/R3 dùng launcher CI-01 theo AD-05/R3 trong `.github/workflows/ci.yml`; GitHub runtime còn NOT_RUN cho tới khi có workflow run thực. Không bật Ruleset hoặc merge riêng CI-01 trước khi workflow sử dụng contract mới.
 
 ## Toolchain và entry points
