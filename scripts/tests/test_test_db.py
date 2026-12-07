@@ -704,5 +704,46 @@ class SettlementWireLauncherTests(unittest.TestCase):
         self.assertFalse(any("build/openapi" in str(r).replace(chr(92),"/") for r in roots))
 
 
+class FormDiagnosticProtocolTests(unittest.TestCase):
+    def test_timeout_failure_survives_successful_cleanup_without_private_exception(self):
+        trace=launcher.new_form_evidence()
+        with patch.object(launcher,'FORM_TRACE',trace):
+            with self.assertRaises(subprocess.TimeoutExpired):launcher.form_call('run_gradle','CHILD_EXECUTION',lambda:(_ for _ in ()).throw(subprocess.TimeoutExpired(['private-command-canary'],1)))
+            launcher.form_call('run_local','CONTAINER_CLEANUP',lambda:None);launcher.form_note(containerAbsence='PASS')
+            with self.assertRaises(launcher.SafetyError):launcher.form_call('run_local','NETWORK_CLEANUP',lambda:(_ for _ in ()).throw(launcher.SafetyError('private-detail-canary')))
+        self.assertEqual('CHILD_TIMEOUT',trace['guard']);self.assertEqual('FAIL',trace['state']);self.assertEqual('PASS',trace['containerAbsence']);self.assertEqual('FAIL',trace['networkAbsence']);self.assertNotIn('canary',json.dumps(trace));launcher.validate_form_evidence(trace)
+    def test_junit_failure_classification_exports_only_fixed_ids_and_counts(self):
+        import xml.etree.ElementTree as ET
+        suite=ET.fromstring('<testsuite tests="1" failures="1" errors="0" skipped="0"><testcase><failure message="Failed to load ApplicationContext private-response-canary">private body</failure></testcase></testsuite>')
+        trace=launcher.new_form_evidence()
+        with patch.object(launcher,'FORM_TRACE',trace):launcher.form_junit_observations([suite])
+        self.assertEqual(1,trace['tests']);self.assertEqual(1,trace['failures']);self.assertEqual(['JUNIT_CONTEXT_FAILURE'],trace['assertionIds']);self.assertNotIn('private',json.dumps(trace))
+    def test_launcher_failure_emits_one_safe_record_and_keeps_failure_nonzero(self):
+        def fail(*args):launcher.form_note(function='run_verified',guard='REPORT_AUDIT',state='FAIL',artifactAudit='FAIL');raise launcher.SafetyError('private-canary')
+        stdout=io.StringIO()
+        with patch.object(launcher,'_run_local',side_effect=fail),redirect_stdout(stdout):
+            with self.assertRaises(launcher.SafetyError):launcher.run_local('openapi-settlement-wire','pinned')
+        lines=[line for line in stdout.getvalue().splitlines() if line.startswith('CI03_FORM_DIAGNOSTIC ')]
+        self.assertEqual(1,len(lines));value=json.loads(lines[0][len('CI03_FORM_DIAGNOSTIC '):]);self.assertEqual('REPORT_AUDIT',value['guard']);self.assertEqual('FAIL',value['artifactAudit']);self.assertNotIn('private-canary',stdout.getvalue());self.assertIsNone(launcher.FORM_TRACE)
+    def test_reported_java_fixture_locations_are_bounded_source_lines_only(self):
+        import xml.etree.ElementTree as ET
+        suite=ET.fromstring('<testsuite tests="1" failures="1" errors="0" skipped="0"><testcase><failure>at com.familyfund.openapi.OpenApiSettlementWireTest.verifyState(OpenApiContractParityTest.java:1055) private-body-canary</failure></testcase></testsuite>')
+        trace=launcher.new_form_evidence()
+        with patch.object(launcher,'FORM_TRACE',trace):launcher.form_junit_observations([suite])
+        self.assertEqual([1055],trace['javaFixtureLines']);self.assertNotIn('private-body',json.dumps(trace))
+    def test_offline_cache_refusal_has_a_fixed_category_without_dependency_names(self):
+        trace=launcher.new_form_evidence();output=io.StringIO()
+        result=subprocess.CompletedProcess([],1,stdout='No cached version of private-dependency-canary available for offline mode',stderr='')
+        with patch.object(launcher,'FORM_TRACE',trace),patch.object(launcher,'capture',return_value=result),redirect_stdout(output):
+            self.assertEqual(1,launcher.run_gradle(Path('manifest'),'docker','synthetic-password','openapi-settlement-wire'))
+        self.assertEqual('CHILD_NONZERO',trace['guard']);self.assertIn('GRADLE_OFFLINE_CACHE_MISS',trace['assertionIds']);self.assertNotIn('private-dependency',json.dumps(trace))
+    def test_strict_schema_cannot_relabel_missing_receipt_or_unknown_cleanup_as_success(self):
+        import copy
+        original=launcher.new_form_evidence()
+        for key,value in [('privatePath','unreviewed'),('processExit',True),('tests',100001),('assertionIds',['raw message']),('state','PASS')]:
+            record=copy.deepcopy(original);record[key]=value
+            with self.subTest(key=key),self.assertRaises(launcher.SafetyError):launcher.validate_form_evidence(record)
+
+
 if __name__ == "__main__":
     unittest.main()

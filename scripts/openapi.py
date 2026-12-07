@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
@@ -1326,50 +1327,140 @@ def verify_installed_tools(identity, policy):
 
 
 def ci_fixed_run(args, name, timeout=1800):
-    result = launcher.capture(args, env=ci_child_environment(), timeout=timeout)
+    try:result = launcher.capture(args, env=ci_child_environment(), timeout=timeout)
+    except BaseException as error:
+        if name in {"form-one","form-two"}:
+            code="CHILD_TIMEOUT" if isinstance(error,subprocess.TimeoutExpired) else "CHILD_INTERRUPTED" if isinstance(error,(KeyboardInterrupt,launcher.RunInterrupted)) else "CHILD_EXECUTION"
+            form_observe(name,state="FAIL",function="ci_fixed_run",guard=code,timeout="TIMEOUT" if code=="CHILD_TIMEOUT" else "INTERRUPTED" if code=="CHILD_INTERRUPTED" else "UNKNOWN")
+            raise FormRefusal(code) from None
+        raise
     data = (result.stdout+result.stderr).encode()
-    if launcher.SENSITIVE.search(data): raise ValueError("Sensitive CI output refused")
+    if launcher.SENSITIVE.search(data):
+        if name in {"form-one","form-two"}:form_require(name,"STDOUT_CREDENTIAL_AUDIT",False,function="ci_fixed_run",processExit=result.returncode)
+        raise ValueError("Sensitive CI output refused")
     log = ci_output("build/api01b/ci-hosted/"+name+".log"); log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("xb") as output: output.write(data)
+    if name in {"form-one","form-two"}:ingest_form_child_output(name,result)
     if result.returncode: raise ValueError("Fixed CI phase failed: "+name)
     return result.stdout+result.stderr
 
 
+class FormRefusal(ValueError):
+    def __init__(self,guard):self.guard=guard;super().__init__(guard)
+
+
+def form_observe(name, **values):
+    if name not in {"form-one","form-two"}:raise ValueError("Unknown FORM diagnostic slot")
+    state=diagnostic_state();record=state["formEvidence"].setdefault(name,launcher.new_form_evidence())
+    record.update(values);launcher.validate_form_evidence(record);store_diagnostic(state)
+    return record
+
+
+def form_require(name,guard,condition,function="ci_form",**values):
+    form_observe(name,function=function,guard=guard,**values)
+    if not condition:
+        record=diagnostic_state()["formEvidence"][name]
+        identifiers=record["assertionIds"]
+        if guard not in identifiers and len(identifiers)<16:identifiers=identifiers+[guard]
+        form_observe(name,state="FAIL",assertionIds=identifiers);raise FormRefusal(guard)
+
+
+def form_read(name,path,guard):
+    try:
+        value=load(launcher.bounded_report_path(path))
+        if not isinstance(value,dict):raise ValueError("Expected object")
+        return value
+    except Exception:
+        form_observe(name,state="FAIL",function="ci_form",guard=guard);raise FormRefusal(guard) from None
+
+
 def ci_form(image, name, policy):
-    output = ci_fixed_run([sys.executable, "-X", "utf8", "-B", "scripts/test-db.py", "verify-openapi-settlement-wire", "--image", image], name)
-    receipts = [json.loads(l[len("CI02_RESULT "):]) for l in output.splitlines() if l.startswith("CI02_RESULT ")]
-    if len(receipts) != 1: raise ValueError("FORM runtime receipt missing")
-    receipt = receipts[0]; run = receipt["runId"]
-    if not re.fullmatch(r"[a-f0-9]{16}", run): raise ValueError("Invalid FORM run identity")
-    audit = load(ROOT/"build/reports/ci-runs/openapi-settlement-wire-artifact-status.json")
-    runtime = load(ROOT/"build/reports/ci-runs"/("run-"+run+"-openapi-settlement-wire.json"))
-    if (runtime != receipt or receipt.get("tests") != 1 or receipt.get("exitCode") != 0
-            or receipt.get("failures") or receipt.get("errors") or receipt.get("artifactCredentialCheck") != "PASS"
-            or receipt.get("provenance") != "isolated-current-invocation"
-            or audit.get("status") != "PASS" or audit.get("runId") != run or audit.get("provenance") != "isolated-current-invocation"
-            or "CI01_CONTAINER_REMOVED "+receipt["containerId"] not in output or "CI01_NETWORK_REMOVED " not in output):
-        raise ValueError("FORM audit/cleanup incomplete")
-    root = ROOT/"build/api01b/diagnostic-verification-r4/form/runtime"/run
-    def audited(name):
-        path = launcher.bounded_report_path(root/name); data = path.read_bytes()
-        if audit["files"].get(path.relative_to(ROOT).as_posix()) != digest(data): raise ValueError("FORM proof bytes changed")
-        return json.loads(data, object_pairs_hook=pairs_unique)
-    observations = audited("wire-matrix.json")["observations"]
-    if len(observations) != 25 or {x["case"]:x["status"] for x in observations} != policy["formCases"]: raise ValueError("FORM exact case inventory differs")
-    startup=audited("startup-safety.json")
-    if any(startup.get(k)!=v for k,v in {"address":"127.0.0.1","scheduledTasks":0,"databaseGuard":"VERIFIED","storage":"SYNTHETIC_INVALID_ENDPOINT_NO_FILES","push":"LOG_ONLY","backupLifecycle":"NOT_EXECUTED"}.items()):raise ValueError("FORM startup boundary differs")
-    cleanup = audited("listener-cleanup.json")
-    for case in policy["formCases"]:
-        if audited("state-"+case+".json").get("assertions") != "PASS": raise ValueError("FORM state assertion missing")
-    if not all(cleanup.get(k) is True for k in ("listenerAbsent", "contextInactive", "datasourceClosed")): raise ValueError("Framework cleanup incomplete")
-    pid = cleanup["pid"]
-    if type(pid) is not int or pid <= 0: raise ValueError("Owned JVM identity missing")
-    try: os.kill(pid, 0)
-    except ProcessLookupError: pass
-    else: raise ValueError("Owned testJVM PID still exists or was reused")
-    freeze_runtime_audit(audit, output, receipt)
-    write_ci_json("build/api01b/ci-hosted/"+name+"-audit.json",audit)
-    return {"runId":run, "containerId":receipt["containerId"], "cases":25, "cleanup":"PASS", "audit":name+"-audit.json"}
+    form_observe(name,function="ci_form",guard="CHILD_RUNNING")
+    try:
+        output=ci_fixed_run([sys.executable,"-X","utf8","-B","scripts/test-db.py","verify-openapi-settlement-wire","--image",image],name)
+        raw=[line[len("CI02_RESULT "):] for line in output.splitlines() if line.startswith("CI02_RESULT ")]
+        form_require(name,"RECEIPT_COUNT",len(raw)==1,receiptCount=min(len(raw),100000))
+        try:receipt=json.loads(raw[0],object_pairs_hook=pairs_unique)
+        except Exception:form_require(name,"RECEIPT_INVALID",False)
+        form_require(name,"RECEIPT_INVALID",isinstance(receipt,dict))
+        run=receipt.get("runId")
+        form_require(name,"RECEIPT_IDENTITY",isinstance(run,str) and re.fullmatch(r"[a-f0-9]{16}",run) is not None)
+        form_require(name,"RECEIPT_IDENTITY",receipt.get("suite")=="openapi-settlement-wire" and isinstance(receipt.get("containerId"),str) and re.fullmatch(r"[a-f0-9]{64}",receipt["containerId"]) is not None)
+        observed=diagnostic_state()["formEvidence"][name]
+        form_require(name,"RECEIPT_IDENTITY",observed["runId"] in {"",run},runId=run)
+        runtime=form_read(name,ROOT/"build/reports/ci-runs"/("run-"+run+"-openapi-settlement-wire.json"),"RECEIPT_CORRESPONDENCE")
+        form_require(name,"RECEIPT_CORRESPONDENCE",runtime==receipt)
+        counts={key:receipt.get(key,-1) for key in ("tests","failures","errors","skipped")}
+        good=all(type(v)==int and 0<=v<=100000 for v in counts.values())
+        form_require(name,"RECEIPT_TEST_COUNTS",good and counts=={"tests":1,"failures":0,"errors":0,"skipped":0} and type(receipt.get("exitCode"))==int and receipt["exitCode"]==0,**{k:v if type(v)==int and -1<=v<=100000 else -1 for k,v in counts.items()})
+        form_require(name,"RECEIPT_PROVENANCE",receipt.get("provenance")=="isolated-current-invocation" and receipt.get("artifactCredentialCheck")=="PASS")
+        audit=form_read(name,ROOT/"build/reports/ci-runs/openapi-settlement-wire-artifact-status.json","ARTIFACT_AUDIT")
+        valid=audit.get("status")=="PASS" and audit.get("runId")==run and audit.get("provenance")=="isolated-current-invocation"
+        form_require(name,"ARTIFACT_AUDIT",valid,artifactAudit="PASS" if valid else "FAIL")
+        form_require(name,"CONTAINER_CLEANUP","CI01_CONTAINER_REMOVED "+receipt["containerId"] in output)
+        form_require(name,"NETWORK_CLEANUP","CI01_NETWORK_REMOVED " in output)
+        root=ROOT/"build/api01b/diagnostic-verification-r4/form/runtime"/run
+        def audited(filename,guard):
+            try:path=launcher.bounded_report_path(root/filename);data=path.read_bytes()
+            except Exception:form_require(name,"ARTIFACT_MISSING",False)
+            form_require(name,"ARTIFACT_HASH",audit.get("files",{}).get(path.relative_to(ROOT).as_posix())==digest(data))
+            try:
+                value=json.loads(data,object_pairs_hook=pairs_unique)
+                if not isinstance(value,dict):raise ValueError("Expected object")
+                return value
+            except Exception:form_require(name,"ARTIFACT_JSON",False)
+        observations=audited("wire-matrix.json","CASE_INVENTORY").get("observations",[])
+        form_require(name,"CASE_INVENTORY",isinstance(observations,list) and all(isinstance(x,dict) and isinstance(x.get("case"),str) and type(x.get("status"))==int for x in observations))
+        form_observe(name,observedCases=min(len(observations),100000))
+        form_require(name,"CASE_INVENTORY",len(observations)==25 and len({x["case"] for x in observations})==25 and {x["case"]:x["status"] for x in observations}==policy["formCases"])
+        startup=audited("startup-safety.json","STARTUP_ISOLATION")
+        valid=all(startup.get(k)==v for k,v in {"address":"127.0.0.1","scheduledTasks":0,"databaseGuard":"VERIFIED","storage":"SYNTHETIC_INVALID_ENDPOINT_NO_FILES","push":"LOG_ONLY","backupLifecycle":"NOT_EXECUTED"}.items())
+        form_require(name,"STARTUP_ISOLATION",valid,startupIsolation="PASS" if valid else "FAIL")
+        for index,case in enumerate(policy["formCases"]):
+            good=audited("state-"+case+".json","STATE_ASSERTION").get("assertions")=="PASS"
+            form_require(name,"STATE_ASSERTION",good,stateAssertionCount=index+1 if good else index)
+        cleanup=audited("listener-cleanup.json","FRAMEWORK_CLEANUP")
+        valid=all(cleanup.get(k) is True for k in ("listenerAbsent","contextInactive","datasourceClosed"))
+        form_require(name,"FRAMEWORK_CLEANUP",valid,frameworkCleanup="PASS" if valid else "FAIL")
+        pid=cleanup.get("pid");form_require(name,"JVM_IDENTITY",type(pid)==int and pid>0)
+        absence=owned_jvm_absence(pid)
+        form_require(name,"JVM_ABSENCE",absence=="PASS",jvmAbsence=absence)
+        try:freeze_runtime_audit(audit,output,receipt)
+        except FormRefusal as error:
+            observation={"containerAbsence":"FAIL"} if error.guard=="CONTAINER_ABSENCE" else {"networkAbsence":"FAIL"} if error.guard=="NETWORK_ABSENCE" else {"artifactAudit":"FAIL"}
+            form_require(name,error.guard,False,function="freeze_runtime_audit",**observation)
+        except Exception:form_require(name,"FINAL_ARTIFACT_AUDIT",False,function="freeze_runtime_audit",artifactAudit="FAIL")
+        write_ci_json("build/api01b/ci-hosted/"+name+"-audit.json",audit)
+        form_observe(name,state="PASS",function="ci_form",guard="VERIFIED",processExit=0,containerAbsence="PASS",networkAbsence="PASS")
+        return {"runId":run,"containerId":receipt["containerId"],"cases":25,"cleanup":"PASS","audit":name+"-audit.json"}
+    except FormRefusal:raise
+    except Exception:
+        form_observe(name,state="FAIL",guard="UNKNOWN_REFUSAL");raise FormRefusal("UNKNOWN_REFUSAL") from None
+
+
+def owned_jvm_absence(pid):
+    if os.name!="posix":return "UNKNOWN" # Never use Windows os.kill(pid,0) as a probe.
+    try:os.kill(pid,0)
+    except ProcessLookupError:return "PASS"
+    except OSError:return "UNKNOWN"
+    return "FAIL"
+
+
+def ingest_form_child_output(name,result):
+    lines=[line[len("CI03_FORM_DIAGNOSTIC "):] for line in (result.stdout+result.stderr).splitlines() if line.startswith("CI03_FORM_DIAGNOSTIC ")]
+    form_observe(name,function="ci_fixed_run",processExit=result.returncode,timeout="NONE")
+    if lines:
+        form_require(name,"CHILD_DIAGNOSTIC_INVALID",len(lines)==1,function="ci_fixed_run")
+        try:observed=launcher.validate_form_evidence(json.loads(lines[0],object_pairs_hook=pairs_unique))
+        except Exception:form_require(name,"CHILD_DIAGNOSTIC_INVALID",False,function="ci_fixed_run")
+        observed=dict(observed,processExit=result.returncode)
+        form_observe(name,**observed)
+        if observed["state"]=="FAIL" and not result.returncode:form_require(name,observed["guard"],False,function=observed["function"])
+    elif not result.returncode:form_require(name,"CHILD_DIAGNOSTIC_INVALID",False,function="ci_fixed_run")
+    if result.returncode:
+        current=diagnostic_state()["formEvidence"][name]
+        guard=current["guard"] if current["state"]=="FAIL" else "CHILD_NONZERO"
+        form_require(name,guard,False,function=current["function"])
 
 
 def verify_ci(inputs, image, expected_source=None, expected_policy=None, expected_workflow=None, candidate_sha=None):
@@ -1413,8 +1504,10 @@ def verify_ci(inputs, image, expected_source=None, expected_policy=None, expecte
     qualification_stage("python-safety", lambda: ci_fixed_run([sys.executable,"-X","utf8","-B","-m","unittest","discover","-s","scripts/tests","-v"],"python-safety"))
     qualification_stage("java-safety", lambda: ci_fixed_run([str(ROOT/"gradlew"),"--no-daemon","--console=plain","testSafetyTest","openApiGenerationSafetyTest","openApiAnnotationCompatibilityTest","verifyTestInventory"],"java-safety"))
     qualification_stage("java-safety",verify_bind_negative_inventory)
-    forms=[qualification_stage("form-one",lambda:ci_form(image,"form-one",policy)),qualification_stage("form-two",lambda:ci_form(image,"form-two",policy))]
-    diagnostic_counts(formCases=50)
+    forms=[]
+    for form_name in ("form-one","form-two"):
+        forms.append(qualification_stage(form_name,lambda:ci_form(image,form_name,policy)))
+        diagnostic_counts(formCases=25*len(forms))
     if forms[0]["runId"]==forms[1]["runId"] or forms[0]["containerId"]==forms[1]["containerId"]: raise ValueError("Independent FORM runs required")
     snapshot=qualification_stage("contract-fixtures",lambda:contract_fixture(image));qualification_stage("raw-generation",lambda:generate(image));comparison=load(ROOT/"build/openapi/comparison.json")
     if comparison["status"]!="PASS": raise ValueError("Independent raw generation incomplete")
@@ -1423,7 +1516,9 @@ def verify_ci(inputs, image, expected_source=None, expected_policy=None, expecte
         raise ValueError("Exactly two independent generation identities required")
     private=[];form=[];counts=[]
     for run in comparison["runIds"]:
-        out=ROOT/"build/openapi"/run;refresh=qualification_stage("witness-refresh",lambda:refresh_metadata(run,snapshot));review_run(run)
+        out=ROOT/"build/openapi"/run;refresh=qualification_stage("witness-refresh",lambda:refresh_metadata(run,snapshot))
+        diagnostic_counts(freshWitnesses=sum(counts)+sum(e["disposition"]=="ELIGIBLE" for e in refresh["dispositions"]))
+        qualification_stage("private-form-validation",lambda:review_run(run))
         for mode in ("--candidate","--form-proposal"):
             qualification_stage("private-form-validation",lambda:ci_fixed_run(["bash","ci/validate-openapi.sh",mode,run],mode[2:]+"-"+run,timeout=600))
         private.append((out/"contract-candidate.json").read_bytes());form.append((out/"form-review-candidate.json").read_bytes())
@@ -1486,7 +1581,7 @@ def stable_regular_bytes(path, limit=65536):
 def diagnostic_state():
     path=ci_output("build/api01b/ci-hosted/diagnostic-state.json");binding=qualification_binding()
     if not path.exists():
-        value={"binding":binding,"stages":{stage:{"state":"NOT_RUN","reason":"NOT_STARTED"} for stage in QUALIFICATION_STAGES},"counts":{"formCases":0,"freshWitnesses":0,"pendingDecisions":24,"publicationHolds":305},"observedIdentities":{},"observedRuntime":{},"archiveEvidence":{}}
+        value={"binding":binding,"stages":{stage:{"state":"NOT_RUN","reason":"NOT_STARTED"} for stage in QUALIFICATION_STAGES},"counts":{"formCases":0,"freshWitnesses":0,"pendingDecisions":24,"publicationHolds":305},"observedIdentities":{},"observedRuntime":{},"archiveEvidence":{},"formEvidence":{}}
         value["stages"]["cleanup-artifact-safety"]={"state":"UNKNOWN","reason":"NOT_OBSERVED"}
         return value
     value=json.loads(stable_regular_bytes(path),object_pairs_hook=pairs_unique)
@@ -1496,7 +1591,7 @@ def diagnostic_state():
 
 
 def validate_diagnostic_payload(value):
-    if set(value)!={"binding","stages","counts","observedIdentities","observedRuntime","archiveEvidence"} or value["binding"]!=qualification_binding(): raise ValueError("Diagnostic schema/binding differs")
+    if set(value)!={"binding","stages","counts","observedIdentities","observedRuntime","archiveEvidence","formEvidence"} or value["binding"]!=qualification_binding(): raise ValueError("Diagnostic schema/binding differs")
     if set(value["stages"])!=set(QUALIFICATION_STAGES): raise ValueError("Unexpected diagnostic stage")
     for item in value["stages"].values():
         if set(item)!={"state","reason"} or item["state"] not in DIAGNOSTIC_STATES or item["reason"] not in DIAGNOSTIC_CODES: raise ValueError("Diagnostic enum differs")
@@ -1526,6 +1621,8 @@ def validate_diagnostic_payload(value):
         if record["memberType"] not in {"none","directory","file","symlink","hardlink","special"} or not re.fullmatch(r"(?:[a-f0-9]{64})?",record["memberIdentity"]):raise ValueError("Unsafe archive member diagnostic")
         for key,maximum in (("members",100000),("expandedBytes",2*1024**3)):
             if type(record[key])!=int or not 0<=record[key]<=maximum:raise ValueError("Unbounded archive diagnostic")
+    if not isinstance(value["formEvidence"],dict) or not set(value["formEvidence"])<={"form-one","form-two"}:raise ValueError("Unknown FORM diagnostic slot")
+    for evidence in value["formEvidence"].values():launcher.validate_form_evidence(evidence)
     return value
 
 
@@ -1571,8 +1668,8 @@ def record_tool_identities(identity):
 def audit_qualification_summaries():
     """Independent strict content/path/current-run audit before the two-path upload."""
     state=diagnostic_state();validate_diagnostic_payload(state)
-    summary={"schema":2,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD"}
-    identities={"schema":2,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"],"archiveEvidence":state["archiveEvidence"]}
+    summary={"schema":3,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD","formEvidence":state["formEvidence"]}
+    identities={"schema":3,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"],"archiveEvidence":state["archiveEvidence"]}
     for relative,value in zip(SAFE_SUMMARIES,(summary,identities)):write_ci_json(relative,value)
     return validate_qualification_summaries()
 
@@ -1585,11 +1682,11 @@ def validate_qualification_summaries():
         if canonical(value)!=data: raise ValueError("Noncanonical summary bytes")
         values.append(value);records[relative]=digest(data)
     summary,identities=values
-    if (set(summary)!={"schema","binding","stages","counts","compatibility","publication"}
-            or type(summary["schema"])!=int or summary["schema"]!=2 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
-            or set(identities)!={"schema","binding","observedIdentities","observedRuntime","archiveEvidence"} or type(identities["schema"])!=int or identities["schema"]!=2
+    if (set(summary)!={"schema","binding","stages","counts","compatibility","publication","formEvidence"}
+            or type(summary["schema"])!=int or summary["schema"]!=3 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
+            or set(identities)!={"schema","binding","observedIdentities","observedRuntime","archiveEvidence"} or type(identities["schema"])!=int or identities["schema"]!=3
             or summary["binding"]!=identities["binding"]):raise ValueError("Unsafe summary schema")
-    payload={"binding":summary["binding"],"stages":summary["stages"],"counts":summary["counts"],"observedIdentities":identities["observedIdentities"],"observedRuntime":identities["observedRuntime"],"archiveEvidence":identities["archiveEvidence"]}
+    payload={"binding":summary["binding"],"stages":summary["stages"],"counts":summary["counts"],"observedIdentities":identities["observedIdentities"],"observedRuntime":identities["observedRuntime"],"archiveEvidence":identities["archiveEvidence"],"formEvidence":summary["formEvidence"]}
     validate_diagnostic_payload(payload)
     if payload!=diagnostic_state(): raise ValueError("Summary not exact current invocation")
     for relative in SAFE_SUMMARIES:
@@ -1643,11 +1740,17 @@ def activate_ci_environment():
 
 def verify_expected_parity_block(run, policy):
     expected_pending=load(ROOT/policy["inputs"]["metadata"]["path"])["pendingCandidateIds"]
+    def pending_inventory(ids):
+        if not isinstance(ids,list) or len(ids)!=24 or any(not isinstance(x,str) or not x for x in ids) or len(set(ids))!=24:raise ValueError("Pending inventory count/type/duplicates refused")
+        return sorted(ids)
+    expected_pending=pending_inventory(expected_pending)
     expected={"status":"BLOCKED","threeAxes":{"M-R":"UNKNOWN","G-R":"PARTIAL_FIXTURE_REVIEW_REQUIRED","M-G":"UNKNOWN"},
               "pendingMetadata":expected_pending,"consumerProjection":"BLOCKED_OWNER_DISPOSITIONS"}
     try:parity_gate(run)
     except ValueError:
         gate=load(ROOT/"build/openapi"/run/"parity-gate.json")
+        if not isinstance(gate,dict) or set(gate)!=set(expected):raise ValueError("Unexpected parity disposition schema")
+        gate=dict(gate,pendingMetadata=pending_inventory(gate["pendingMetadata"]))
         if gate!=expected:raise ValueError("Unexpected parity disposition or blocking reason")
     else:raise ValueError("Unresolved compatibility gate was waived")
 
@@ -1690,7 +1793,7 @@ def freeze_runtime_audit(audit, output, receipt):
         ids=re.findall(r"(?m)^CI01_"+prefix+r"_REMOVED ([a-f0-9]{64})\s*$",output)
         if len(ids)!=1 or (kind=="container" and ids[0]!=receipt["containerId"]):raise ValueError("Exact own cleanup identity missing")
         args=[docker,"--context","default",kind,"ls"]+(["--all"] if kind=="container" else [])+["--filter","id="+ids[0],"--format","{{.ID}}"]
-        if launcher.command(args):raise ValueError("Own resource absence not observed")
+        if launcher.command(args):raise FormRefusal("CONTAINER_ABSENCE" if kind=="container" else "NETWORK_ABSENCE")
     root=ci_output("build/api01b/ci-hosted/audit-snapshots/"+run);root.mkdir(parents=True,exist_ok=False)
     for relative,expected in audit["files"].items():
         path=launcher.bounded_report_path(ROOT/relative);data=path.read_bytes()

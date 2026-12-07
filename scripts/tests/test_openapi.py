@@ -730,7 +730,7 @@ class HostedOrchestrationTests(unittest.TestCase):
             stack.enter_context(patch.object(api.launcher,'validate_local_context'))
             stack.enter_context(patch.object(api.launcher,'command',side_effect=docker))
             stack.enter_context(patch.object(api,'qualification_stage',side_effect=lambda name,action:action()))
-            stack.enter_context(patch.object(api,'diagnostic_counts'))
+            count_observer=stack.enter_context(patch.object(api,'diagnostic_counts'))
             stack.enter_context(patch.object(api,'diagnostic_state',return_value={'observedIdentities':{},'observedRuntime':{},'archiveEvidence':{}}))
             stack.enter_context(patch.object(api,'store_diagnostic'))
             stack.enter_context(patch.object(api,'verify_current_runtime_audits'))
@@ -743,6 +743,7 @@ class HostedOrchestrationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):api.verify_ci(api.CI_INPUTS,'synthetic-pinned-image','reviewed','policy','workflow','commit')
                 self.assertFalse((root/'build/api01b/ci-hosted/safe').exists())
                 if failure=='identity':fixed.assert_not_called();form.assert_not_called()
+                if failure=='pending':self.assertIn({'freshWitnesses':176},[call.kwargs for call in count_observer.call_args_list])
             else:
                 result=api.verify_ci(api.CI_INPUTS,'synthetic-pinned-image','reviewed','policy','workflow','commit')
                 self.assertEqual([176,176],result['freshCorrectionCounts'])
@@ -855,7 +856,7 @@ class HostedCorrectionDiagnosticsTests(unittest.TestCase):
             self.assertEqual(b'',Path(files['GITHUB_ENV']).read_bytes());self.assertEqual(b'',Path(files['GITHUB_PATH']).read_bytes())
 
     def test_exact_parity_reasons_required_even_with_same_pending_ids(self):
-        pending=['pending'];policy={'inputs':{'metadata':{'path':'ledger'}}}
+        pending=['pending-'+str(n) for n in range(24)];policy={'inputs':{'metadata':{'path':'ledger'}}}
         expected={'status':'BLOCKED','threeAxes':{'M-R':'UNKNOWN','G-R':'PARTIAL_FIXTURE_REVIEW_REQUIRED','M-G':'UNKNOWN'},'pendingMetadata':pending,'consumerProjection':'BLOCKED_OWNER_DISPOSITIONS'}
         for kind in ('expected','extra','axis','consumer'):
             gate=copy.deepcopy(expected)
@@ -991,6 +992,94 @@ class SDKSafeDiagnosticTests(unittest.TestCase):
     def test_arbitrary_loader_paths_remain_excluded_from_child_environment(self):
         for value in ('/unreviewed','/one:/two','relative','synthetic\nINJECT=value'):
             with patch.dict(os.environ,{'LD_LIBRARY_PATH':value}),self.assertRaises(api.launcher.SafetyError):api.launcher.child_environment()
+
+
+class FormBoundedParentTests(unittest.TestCase):
+    setUp=HostedCorrectionDiagnosticsTests.setUp
+    def fixture(self,root,kind):
+        policy={'formCases':json.loads((Path(__file__).resolve().parents[2]/api.CI_INPUTS).read_text(encoding='utf-8'))['formCases']}
+        run='a'*16;container='b'*64;runtime=root/'build/api01b/diagnostic-verification-r4/form/runtime'/run;runtime.mkdir(parents=True)
+        receipt={'runId':run,'suite':'openapi-settlement-wire','containerId':container,'tests':1,'failures':0,'errors':0,'skipped':0,'exitCode':0,'provenance':'isolated-current-invocation','artifactCredentialCheck':'PASS'}
+        if kind=='skipped':receipt['skipped']=1
+        audit={'status':'PASS','runId':run,'provenance':'isolated-current-invocation','files':{}}
+        def proof(name,value):
+            p=runtime/name;p.write_bytes(api.canonical(value));audit['files'][p.relative_to(root).as_posix()]=api.digest(p.read_bytes())
+        observations=[{'case':name,'status':status} for name,status in policy['formCases'].items()]
+        if kind=='missing-case':observations.pop()
+        if kind=='duplicate-case':observations[-1]=dict(observations[0])
+        proof('wire-matrix.json',{'observations':observations})
+        startup={'address':'127.0.0.1','scheduledTasks':0,'databaseGuard':'VERIFIED','storage':'SYNTHETIC_INVALID_ENDPOINT_NO_FILES','push':'LOG_ONLY','backupLifecycle':'NOT_EXECUTED'}
+        if kind=='startup':startup['address']='0.0.0.0'
+        proof('startup-safety.json',startup)
+        for index,case in enumerate(policy['formCases']):proof('state-'+case+'.json',{'assertions':'FAIL' if kind=='state' and index==0 else 'PASS'})
+        proof('listener-cleanup.json',{'listenerAbsent':True,'contextInactive':kind!='framework','datasourceClosed':True,'pid':12345})
+        if kind=='hash':audit['files'][next(iter(audit['files']))]='0'*64
+        if kind=='audit':audit['status']='BLOCKED'
+        reports=root/'build/reports/ci-runs';reports.mkdir(parents=True)
+        runtime_receipt=dict(receipt)
+        if kind=='receipt-mismatch':runtime_receipt['exitCode']=1
+        (reports/('run-'+run+'-openapi-settlement-wire.json')).write_bytes(api.canonical(runtime_receipt))
+        (reports/'openapi-settlement-wire-artifact-status.json').write_bytes(api.canonical(audit))
+        output='CI02_RESULT '+json.dumps(receipt)+'\nCI01_CONTAINER_REMOVED '+container+'\nCI01_NETWORK_REMOVED '+'c'*64+'\n'
+        if kind=='missing-receipt':output=''
+        if kind=='duplicate-receipt':output+='CI02_RESULT '+json.dumps(receipt)+'\n'
+        if kind=='invalid-receipt':output='CI02_RESULT {invalid json}\n'
+        return policy,output
+    def exercise(self,kind,expected=None):
+        root=self.root/kind;root.mkdir();policy,output=self.fixture(root,kind)
+        def fixed(*args,**kwargs):api.form_observe('form-one',processExit=0,gradleExit=0,timeout='NONE');return output
+        with patch.object(api,'ROOT',root),patch.object(api.launcher,'ROOT',root),patch.object(api,'ci_fixed_run',side_effect=fixed),patch.object(api,'owned_jvm_absence',return_value='UNKNOWN' if kind=='pid-unknown' else 'FAIL' if kind=='pid-present' else 'PASS'),patch.object(api,'freeze_runtime_audit',side_effect=api.FormRefusal('CONTAINER_ABSENCE') if kind=='container' else None):
+            if expected:
+                with self.assertRaises(api.FormRefusal) as error:api.ci_form('pinned','form-one',policy)
+                self.assertEqual(expected,error.exception.guard)
+                record=api.diagnostic_state()['formEvidence']['form-one'];self.assertEqual('FAIL',record['state'])
+                if kind=='pid-unknown':self.assertEqual('UNKNOWN',record['jvmAbsence'])
+            else:
+                result=api.ci_form('pinned','form-one',policy);self.assertEqual(25,result['cases']);self.assertEqual('PASS',api.diagnostic_state()['formEvidence']['form-one']['state'])
+    def test_complete_synthetic_chain_requires_every_original_form_proof(self):self.exercise('valid')
+    def test_representative_form_refusals_have_exact_safe_guard_codes(self):
+        for kind,guard in [('missing-receipt','RECEIPT_COUNT'),('duplicate-receipt','RECEIPT_COUNT'),('invalid-receipt','RECEIPT_INVALID'),('receipt-mismatch','RECEIPT_CORRESPONDENCE'),('skipped','RECEIPT_TEST_COUNTS'),('audit','ARTIFACT_AUDIT'),('hash','ARTIFACT_HASH'),('missing-case','CASE_INVENTORY'),('duplicate-case','CASE_INVENTORY'),('startup','STARTUP_ISOLATION'),('state','STATE_ASSERTION'),('framework','FRAMEWORK_CLEANUP'),('pid-unknown','JVM_ABSENCE'),('pid-present','JVM_ABSENCE'),('container','CONTAINER_ABSENCE')]:
+            with self.subTest(kind=kind):self.exercise(kind,guard)
+    def test_child_failure_is_preserved_and_two_safe_reports_recover_without_private_output(self):
+        import subprocess,contextlib,io
+        child=api.launcher.new_form_evidence();child.update(state='FAIL',function='run_gradle',guard='CHILD_NONZERO',gradleExit=1,runId='a'*16,tests=1,failures=1,errors=0,skipped=0,assertionIds=['JUNIT_ASSERTION_FAILURE'],containerAbsence='PASS',networkAbsence='PASS')
+        result=subprocess.CompletedProcess([],2,'unrestricted-private-body-canary\nCI03_FORM_DIAGNOSTIC '+json.dumps(child)+'\n','')
+        with patch.object(api.launcher,'capture',return_value=result),contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(api.FormRefusal) as error:api.ci_fixed_run(['fixed-child'],'form-one')
+            self.assertEqual('CHILD_NONZERO',error.exception.guard);api.audit_qualification_summaries()
+        summary=json.loads((self.root/api.SAFE_SUMMARIES[0]).read_text());record=summary['formEvidence']['form-one']
+        self.assertEqual(2,record['processExit']);self.assertEqual(1,record['gradleExit']);self.assertEqual('UNKNOWN',record['frameworkCleanup']);self.assertNotIn('private-body',json.dumps(summary))
+    def test_timeout_and_invalid_child_diagnostic_cannot_become_success(self):
+        import subprocess
+        with patch.object(api.launcher,'capture',side_effect=subprocess.TimeoutExpired(['synthetic-private-command'],1)):
+            with self.assertRaises(api.FormRefusal) as error:api.ci_fixed_run(['fixed'],'form-one')
+            self.assertEqual('CHILD_TIMEOUT',error.exception.guard)
+        child=api.launcher.new_form_evidence();child['rawResponse']='never-export'
+        with patch.object(api.launcher,'capture',return_value=subprocess.CompletedProcess([],2,'CI03_FORM_DIAGNOSTIC '+json.dumps(child)+'\n','')):
+            with self.assertRaises(api.FormRefusal) as error:api.ci_fixed_run(['fixed'],'form-two')
+            self.assertEqual('CHILD_DIAGNOSTIC_INVALID',error.exception.guard)
+        self.assertNotIn('rawResponse',json.dumps(api.diagnostic_state()))
+
+
+class PendingInventoryParityTests(unittest.TestCase):
+    def test_reordered_exact24_is_accepted_but_no_other_disposition_is_waived(self):
+        approved=['PENDING-'+str(n) for n in range(24)];policy={'inputs':{'metadata':{'path':'ledger'}}}
+        base={'status':'BLOCKED','pendingMetadata':list(reversed(approved)),'threeAxes':{'M-R':'UNKNOWN','G-R':'PARTIAL_FIXTURE_REVIEW_REQUIRED','M-G':'UNKNOWN'},'consumerProjection':'BLOCKED_OWNER_DISPOSITIONS'}
+        for kind in ('valid','missing','extra','duplicate','foreign','invalid','axes','consumer','reason','pass'):
+            gate=copy.deepcopy(base)
+            if kind=='missing':gate['pendingMetadata'].pop()
+            if kind=='extra':gate['pendingMetadata'].append('OTHER')
+            if kind=='duplicate':gate['pendingMetadata'][-1]=gate['pendingMetadata'][0]
+            if kind=='foreign':gate['pendingMetadata'][-1]='FOREIGN'
+            if kind=='invalid':gate['pendingMetadata'][-1]=None
+            if kind=='axes':gate['threeAxes']['G-R']='FAILED_RUNTIME'
+            if kind=='consumer':gate['consumerProjection']='OTHER'
+            if kind=='reason':gate['unapprovedReason']='not-accepted'
+            if kind=='pass':gate['status']='PASS'
+            with patch.object(api,'load',side_effect=[{'pendingCandidateIds':approved},gate]),patch.object(api,'parity_gate',side_effect=ValueError('expected HOLD')):
+                if kind=='valid':api.verify_expected_parity_block('a'*16,policy)
+                else:
+                    with self.subTest(kind=kind),self.assertRaises(ValueError):api.verify_expected_parity_block('a'*16,policy)
 
 
 if __name__ == "__main__": unittest.main()

@@ -80,6 +80,13 @@
     "unsupported-text": 415,
     "unsupported-urlencoded": 415
   },
+  "formDiagnosticPolicy": {
+    "guards": "SOURCE_FIXED_ALLOWLIST",
+    "pendingIdInventory": "24_UNIQUE_APPROVED_IDS_ORDER_INDEPENDENT_WITH_ALL_OTHER_PARITY_RESTRICTIONS_EXACT",
+    "rawResponsesLogsPaths": "NOT_EXPORTED",
+    "schemaVersion": 3,
+    "verifiedCaseCounts": "INCREMENTAL_COMPLETED_PROOFS_ONLY"
+  },
   "historyPolicy": "Discovery/manual identities anchor reviewed source intent only; historical receipts,fixture snapshots,private specs and caches are never current CI inputs. Runtime evidence must be regenerated.",
   "images": {
     "postgres": "pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f",
@@ -406,7 +413,7 @@
       "compose.test.yml": "6b4e3334925b984b8b6de12b56500f0412fb740771df2d95a913167d53f09b83",
       "gradle/wrapper/gradle-wrapper.jar": "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d",
       "gradle/wrapper/gradle-wrapper.properties": "89c4ae09f7c0973022d5e162d7e18b062463bb65a8927e1c7b619e1f07cf3b85",
-      "scripts/test-db.py": "52423bfaa586d58a6b997ff236a79e53179ebbde0fa5a4c1abf7acad101bc789",
+      "scripts/test-db.py": "fd7c145e82b7d33581744ce4cad54dbcece15a9aa96785c34ecdcff115030e34",
       "settings.gradle.kts": "05a3f93ec62d4538564dc28de657344b2b0c9fdf0920ed6b650ddc1d909b5b68"
     },
     "manual": {
@@ -2607,14 +2614,14 @@
       "sha256": "dc1b62bfc9966afc59e1f0573e77945e9dce8239f775325826e31df6f5bb670b"
     }
   },
-  "inputsSha256": "911f2cb025935c90779cddafc0f54eee77f89addb0577eaa654e1cbec77977bc",
+  "inputsSha256": "85fe6417786b6cb0ee94af63e34c5050a304a40e43c68c1b2c48dc08501134ef",
   "qualification": {
     "architecture": "x86_64",
     "event": "push",
     "identityStrategy": "REVIEWED_SOURCE_PARENT_PLUS_WORKFLOW_ONLY_CHILD",
     "pendingDecisions": 24,
     "publication": "ALL305_HOLD",
-    "ref": "refs/heads/qualification/api01b-ci-foundation-r2",
+    "ref": "refs/heads/qualification/api01b-ci-foundation-r3",
     "repository": "DonThuanUIT/family-management-backend",
     "runner": "ubuntu-24.04",
     "sourceCommitEmbedding": "LITERAL_REVIEWED_SOURCE_COMMIT_AFTER_SEPARATE_COMMIT_AUTHORIZATION",

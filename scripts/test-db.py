@@ -230,12 +230,19 @@ def run_gradle(manifest_path, docker, password, suite):
     if suite not in {"smoke", "migration", "integration", "openapi", "openapi-contract", "openapi-settlement-wire"}:
         raise SafetyError("Unsupported database suite")
     tasks = {"openapi": ["openApiGenerationTest"], "openapi-contract": ["openApiContractParityTest"], "openapi-settlement-wire": ["openApiSettlementWireTest"]}.get(suite, ["test", "-PciSuite=" + suite])
-    result = capture([wrapper, *tasks, *(["--offline"] if suite == "openapi-settlement-wire" else []), "--no-daemon", "--console=plain"],
-                     env=env, timeout=1800 if suite == "integration" else 900)
+    result = form_call("run_gradle","CHILD_EXECUTION",lambda:capture([wrapper, *tasks, *(["--offline"] if suite == "openapi-settlement-wire" else []), "--no-daemon", "--console=plain"],
+                     env=env, timeout=1800 if suite == "integration" else 900))
+    form_note(gradleExit=result.returncode,timeout="NONE")
     output = result.stdout + result.stderr
     if password in output:
+        form_note(state="FAIL",function="run_gradle",guard="STDOUT_CREDENTIAL_AUDIT")
         raise SafetyError("Synthetic database credential detected in Gradle output; output withheld")
-    safe_print(output)
+    form_call("run_gradle","STDOUT_CREDENTIAL_AUDIT",lambda:safe_print(output))
+    if FORM_TRACE is not None and result.returncode:
+        identifiers=list(FORM_TRACE["assertionIds"])
+        for marker,category in (("available for offline mode","GRADLE_OFFLINE_CACHE_MISS"),("No tests found for given includes","GRADLE_TEST_SELECTION"),("No matching tests found","GRADLE_TEST_SELECTION"),("Execution failed for task","GRADLE_TASK_FAILURE"),("Gradle Test Executor","JVM_PROCESS_FAILURE"),("Compilation failed","JAVA_COMPILE_FAILURE")):
+            if marker in output and category not in identifiers:identifiers.append(category)
+        form_note(state="FAIL",function="run_gradle",guard="CHILD_NONZERO",assertionIds=identifiers[:16])
     return result.returncode
 
 
@@ -363,11 +370,14 @@ def run_verified(manifest_path, docker, password, suite):
     validate_container(inspect(docker, manifest["containerId"]), manifest, password)
     safe_print("CI02_VERIFIED " + json.dumps(manifest, sort_keys=True))
     directories = report_directories(suite, manifest["runId"])
-    with current_report_scope(directories, password, suite, manifest["runId"]) as (archive, previous_ids):
+    with form_context("run_verified","REPORT_SCOPE",current_report_scope(directories,password,suite,manifest["runId"])) as (archive,previous_ids):
         started = time.perf_counter()
-        code = run_gradle(manifest_path, docker, password, suite)
-        audited, identities, contents = audited_reports(directories, password, suite)
+        code = form_call("run_verified","CHILD_EXECUTION",lambda:run_gradle(manifest_path, docker, password, suite))
+        audited, identities, contents = form_call("run_verified","REPORT_AUDIT",lambda:audited_reports(directories,password,suite))
+        form_note(artifactAudit="PASS")
+        form_report_observations(contents,manifest["runId"])
         if identities & previous_ids:
+            form_note(state="FAIL",function="run_verified",guard="REPORT_PROVENANCE")
             raise SafetyError("Previous report identity restored; current-run provenance refused")
         prefix = "build/test-results/" + suite + "/"
         files = [name for name in contents if name.startswith(prefix)
@@ -377,20 +387,25 @@ def run_verified(manifest_path, docker, password, suite):
             if not files or any(x.tag != "testsuite" for x in results):
                 raise ValueError("Missing JUnit suites")
             counts = {key: sum(int(x.get(key, "0")) for x in results) for key in ("tests", "failures", "errors")}
+            form_junit_observations(results)
+            if suite=="openapi-settlement-wire":counts["skipped"]=sum(int(x.get("skipped","0")) for x in results)
             if counts["tests"] <= 0 or any(int(x.get("tests", "0")) <= 0 for x in results):
                 raise ValueError("No discovered test cases")
         except (ET.ParseError, ValueError):
+            form_note(state="FAIL",function="run_verified",guard="JUNIT_INVENTORY")
             if code:
                 return code  # Keep BLOCKED; incomplete failed children must retain their exit code.
             raise SafetyError("Required database suite produced no valid current test results") from None
-        if audited_reports(directories, password, suite) != (audited, identities, contents):
+        if form_call("run_verified","REPORT_AUDIT",lambda:audited_reports(directories,password,suite)) != (audited, identities, contents):
+            form_note(state="FAIL",function="run_verified",guard="REPORT_AUDIT",artifactAudit="FAIL")
             raise SafetyError("Reports changed during receipt creation")
         summary = dict(manifest, suite=suite, exitCode=code,
                        elapsedSeconds=round(time.perf_counter() - started, 3), **counts,
                        artifactCredentialCheck="PASS", provenance="isolated-current-invocation",
                        previousReports=archive.relative_to(ROOT).as_posix())
         evidence = ROOT / "build/reports/ci-runs" / ("run-" + manifest["runId"] + "-" + suite + ".json")
-        evidence.write_text(json.dumps(summary, sort_keys=True), encoding="utf-8")
+        form_call("run_verified","RECEIPT_WRITE",lambda:evidence.write_text(json.dumps(summary,sort_keys=True),encoding="utf-8"))
+        form_note(receiptCount=1)
         status_path.write_text(json.dumps({"status": "PASS", "runId": manifest["runId"], "files": audited,
                                           "provenance": summary["provenance"]}), encoding="utf-8")
         safe_print("CI02_RESULT " + json.dumps(summary, sort_keys=True))
@@ -466,20 +481,22 @@ def prepare_artifacts(group):
     print("CI02_ARTIFACT_AUDIT PASS files=" + str(len(exports)), flush=True)
 
 
-def run_local(suite, image=None):
+def _run_local(suite, image=None):
     block_artifacts(suite)
-    selected = select_image(image)
+    selected = form_call("run_local","IMAGE_PIN",lambda:select_image(image))
+    form_note(function="run_local",guard="DOCKER_PREFLIGHT")
     docker = shutil.which("docker")
     if not docker:
         raise SafetyError("Docker CLI unavailable; no database fallback is allowed")
     docker = str(Path(docker).resolve())
-    validate_local_context(docker)
-    command([docker, "--context", "default", "compose", "version"])
+    form_call("run_local","DOCKER_PREFLIGHT",lambda:validate_local_context(docker))
+    form_call("run_local","DOCKER_PREFLIGHT",lambda:command([docker,"--context","default","compose","version"]))
     if suite == "openapi-settlement-wire":
         if image not in APPROVED_IMAGES:
             raise SafetyError("Wire action requires approved local immutable image; no download fallback")
     else:
         command([docker, "--context", "default", "pull", selected], timeout=300)
+    form_note(function="run_local",guard="IMAGE_PIN")
     digests = json.loads(command([docker, "--context", "default", "image", "inspect", selected,
                                  "--format", "{{json .RepoDigests}}"]))
     pinned = next((d for d in digests if re.fullmatch(r"pgvector/pgvector@sha256:[0-9a-f]{64}", d)), None)
@@ -490,6 +507,7 @@ def run_local(suite, image=None):
     if image is not None:
         pinned = selected
     run_id = secrets.token_hex(8)
+    form_note(runId=run_id)
     project = "fmtest-" + run_id
     if command([docker, "--context", "default", "ps", "--all", "--filter",
                 "label=com.docker.compose.project=" + project, "--format", "{{.ID}}"]):
@@ -500,7 +518,7 @@ def run_local(suite, image=None):
     password = secrets.token_hex(32)
     RUN_PASSWORDS.add(password)
     container_id = None
-    with tempfile.TemporaryDirectory(prefix="fm-ci01-") as temporary:
+    with form_context("run_local","TEMPORARY_SCOPE",tempfile.TemporaryDirectory(prefix="fm-ci01-")) as temporary:
         temp = Path(temporary)
         # Compose must never auto-load the repository's .env.
         envfile = temp / "compose.env"
@@ -511,37 +529,160 @@ def run_local(suite, image=None):
         compose = [docker, "--context", "default", "compose", "--env-file", str(envfile),
                    "--project-directory", str(temp), "-f", str(ROOT / "compose.test.yml"), "-p", project]
         try:
-            command(compose + ["up", *(["--pull", "never"] if suite == "openapi-settlement-wire" else []), "-d", "--wait", "--wait-timeout", "90"], env=env)
+            form_call("run_local","DB_START",lambda:command(compose+["up",*(["--pull","never"] if suite=="openapi-settlement-wire" else []),"-d","--wait","--wait-timeout","90"],env=env))
             container_id = command(compose + ["ps", "-q", "postgres"], env=env)
             manifest_path = temp / "run.json"
-            manifest = emit_manifest(docker, container_id, run_id, password, manifest_path, expected_image=pinned)
+            manifest = form_call("run_local","DB_MANIFEST",lambda:emit_manifest(docker,container_id,run_id,password,manifest_path,expected_image=pinned))
             safe_print("CI01_VERIFIED " + json.dumps(manifest, sort_keys=True))
-            return run_verified(manifest_path, docker, password, suite)
+            return form_call("run_verified","VERIFIED_EXECUTION",lambda:run_verified(manifest_path,docker,password,suite))
         finally:
             # Also recover a container created by an unsuccessful health wait.
             if not container_id:
                 container_id = command(compose + ["ps", "--all", "-q", "postgres"], env=env)
             if container_id:
-                cleanup(docker, container_id, run_id)
+                form_call("run_local","CONTAINER_CLEANUP",lambda:cleanup(docker,container_id,run_id))
+                form_note(containerAbsence="PASS")
             # Remove only this run's unoccupied Compose network after checking its labels.
-            network_name = project + "_default"
-            result = capture([docker, "--context", "default", "network", "inspect", network_name],
-                             env=child_environment(), timeout=30)
-            if result.returncode == 0:
-                network = json.loads(result.stdout)[0]
-                labels = network.get("Labels") or {}
-                if (labels.get("com.docker.compose.project") != project
-                        or labels.get(LABEL + "purpose") != PURPOSE
-                        or labels.get(LABEL + "run") != run_id or network.get("Containers")):
-                    raise SafetyError("Network cleanup refused")
-                command([docker, "--context", "default", "network", "rm", network["Id"]])
-                if command([docker, "--context", "default", "network", "ls", "--filter",
-                            "id=" + network["Id"], "--format", "{{.ID}}"]):
-                    raise SafetyError("Network cleanup could not be confirmed")
-                safe_print("CI01_NETWORK_REMOVED " + network["Id"])
-            elif command([docker, "--context", "default", "network", "ls", "--filter",
-                          "label=com.docker.compose.project=" + project, "--format", "{{.ID}}"]):
-                raise SafetyError("Network absence could not be confirmed")
+            def network_cleanup():
+                network_name = project + "_default"
+                result = capture([docker, "--context", "default", "network", "inspect", network_name],
+                                 env=child_environment(), timeout=30)
+                if result.returncode == 0:
+                    network = json.loads(result.stdout)[0]
+                    labels = network.get("Labels") or {}
+                    if (labels.get("com.docker.compose.project") != project
+                            or labels.get(LABEL + "purpose") != PURPOSE
+                            or labels.get(LABEL + "run") != run_id or network.get("Containers")):
+                        raise SafetyError("Network cleanup refused")
+                    command([docker, "--context", "default", "network", "rm", network["Id"]])
+                    if command([docker, "--context", "default", "network", "ls", "--filter",
+                                "id=" + network["Id"], "--format", "{{.ID}}"]):
+                        raise SafetyError("Network cleanup could not be confirmed")
+                    safe_print("CI01_NETWORK_REMOVED " + network["Id"])
+                    form_note(networkAbsence="PASS")
+                elif command([docker, "--context", "default", "network", "ls", "--filter",
+                              "label=com.docker.compose.project=" + project, "--format", "{{.ID}}"]):
+                    form_note(networkAbsence="FAIL",state="FAIL",function="run_local",guard="NETWORK_CLEANUP")
+                    raise SafetyError("Network absence could not be confirmed")
+                else:form_note(networkAbsence="PASS")
+            form_call("run_local","NETWORK_CLEANUP",network_cleanup)
+
+
+# R3: fixed safe FORM observations, independent from private Gradle/HTTP reports.
+FORM_FUNCTIONS={"run_local","run_verified","run_gradle","ci_fixed_run","ci_form","freeze_runtime_audit"}
+FORM_GUARDS={"NOT_STARTED","CHILD_RUNNING","CHILD_COMPLETED","VERIFIED","IMAGE_PIN","DOCKER_PREFLIGHT","DB_START","DB_MANIFEST","REPORT_SCOPE","VERIFIED_EXECUTION","CHILD_EXECUTION","CHILD_TIMEOUT","CHILD_INTERRUPTED","CHILD_NONZERO","STDOUT_CREDENTIAL_AUDIT","REPORT_AUDIT","REPORT_PROVENANCE","JUNIT_INVENTORY","JUNIT_CONTEXT_FAILURE","JUNIT_ASSERTION_FAILURE","JUNIT_ERROR","JUNIT_SKIPPED","RECEIPT_WRITE","CONTAINER_CLEANUP","NETWORK_CLEANUP","CHILD_DIAGNOSTIC_INVALID","RECEIPT_COUNT","RECEIPT_INVALID","RECEIPT_IDENTITY","RECEIPT_CORRESPONDENCE","RECEIPT_TEST_COUNTS","RECEIPT_PROVENANCE","ARTIFACT_AUDIT","ARTIFACT_MISSING","ARTIFACT_JSON","ARTIFACT_HASH","CASE_INVENTORY","STARTUP_ISOLATION","STATE_ASSERTION","FRAMEWORK_CLEANUP","JVM_IDENTITY","JVM_ABSENCE","CONTAINER_ABSENCE","NETWORK_ABSENCE","FINAL_ARTIFACT_AUDIT","UNKNOWN_REFUSAL","TEMPORARY_SCOPE","GRADLE_OFFLINE_CACHE_MISS","GRADLE_TEST_SELECTION","GRADLE_TASK_FAILURE","JVM_PROCESS_FAILURE","JAVA_COMPILE_FAILURE","MOCKITO_INITIALIZATION","MOCKITO_FAILURE","JAVA_CLASS_LOADING","JAVA_NATIVE_LINKAGE","LOOPBACK_BIND_GUARD"}
+FORM_STATUS={"UNKNOWN","PASS","FAIL","BLOCKED"}
+FORM_TRACE=None
+
+
+def new_form_evidence():
+    return {"state":"UNKNOWN","function":"ci_form","guard":"NOT_STARTED","runId":"","processExit":None,"gradleExit":None,"timeout":"UNKNOWN","receiptCount":0,"tests":-1,"failures":-1,"errors":-1,"skipped":-1,"expectedCases":25,"observedCases":-1,"stateAssertionCount":-1,"assertionIds":[],"javaFixtureLines":[],"artifactAudit":"UNKNOWN","startupIsolation":"UNKNOWN","frameworkCleanup":"UNKNOWN","jvmAbsence":"UNKNOWN","containerAbsence":"UNKNOWN","networkAbsence":"UNKNOWN"}
+
+
+def validate_form_evidence(value):
+    if not isinstance(value,dict) or set(value)!=set(new_form_evidence()):raise SafetyError("FORM diagnostic schema refused")
+    if value["state"] not in {"UNKNOWN","PASS","FAIL"} or value["function"] not in FORM_FUNCTIONS or value["guard"] not in FORM_GUARDS:raise SafetyError("FORM diagnostic enum refused")
+    if not isinstance(value["runId"],str) or not re.fullmatch(r"(?:[a-f0-9]{16})?",value["runId"]):raise SafetyError("FORM diagnostic identity refused")
+    for key in ("processExit","gradleExit"):
+        if value[key] is not None and (type(value[key])!=int or not -(2**31)<=value[key]<=2**32-1):raise SafetyError("FORM diagnostic exit refused")
+    if value["timeout"] not in {"UNKNOWN","NONE","TIMEOUT","INTERRUPTED"} or type(value["expectedCases"])!=int or value["expectedCases"]!=25:raise SafetyError("FORM diagnostic expectation refused")
+    for key in ("tests","failures","errors","skipped","observedCases","stateAssertionCount","receiptCount"):
+        if type(value[key])!=int or not (-1 if key!="receiptCount" else 0)<=value[key]<=100000:raise SafetyError("FORM diagnostic count refused")
+    if not isinstance(value["assertionIds"],list) or len(value["assertionIds"])>16 or len(set(value["assertionIds"]))!=len(value["assertionIds"]) or not set(value["assertionIds"])<=FORM_GUARDS:raise SafetyError("FORM diagnostic assertions refused")
+    if not isinstance(value["javaFixtureLines"],list) or len(value["javaFixtureLines"])>16 or len(set(value["javaFixtureLines"]))!=len(value["javaFixtureLines"]) or any(type(n)!=int or not 1<=n<=2000 for n in value["javaFixtureLines"]):raise SafetyError("FORM fixture location refused")
+    for key in ("artifactAudit","startupIsolation","frameworkCleanup","jvmAbsence","containerAbsence","networkAbsence"):
+        if value[key] not in FORM_STATUS:raise SafetyError("FORM diagnostic observation refused")
+    if value["state"]=="PASS" and (value["guard"]!="VERIFIED" or value["processExit"]!=0 or value["gradleExit"]!=0 or value["timeout"]!="NONE" or value["assertionIds"] or value["receiptCount"]!=1 or value["tests"]!=1 or any(value[k]!=0 for k in ("failures","errors","skipped")) or value["observedCases"]!=25 or value["stateAssertionCount"]!=25 or any(value[k]!="PASS" for k in ("artifactAudit","startupIsolation","frameworkCleanup","jvmAbsence","containerAbsence","networkAbsence"))):raise SafetyError("FORM diagnostic success unsupported")
+    return value
+
+
+def form_note(**values):
+    if FORM_TRACE is not None:
+        # Keep the first observed failure when later owned cleanup also executes.
+        if FORM_TRACE["state"]=="FAIL":values={k:v for k,v in values.items() if k not in {"state","function","guard"}}
+        FORM_TRACE.update(values)
+
+
+def form_call(function, guard, action):
+    if FORM_TRACE is None:return action()
+    form_note(function=function,guard=guard)
+    try:return action()
+    except BaseException as error:
+        code="CHILD_TIMEOUT" if isinstance(error,subprocess.TimeoutExpired) else "CHILD_INTERRUPTED" if isinstance(error,(RunInterrupted,KeyboardInterrupt)) else guard
+        form_note(state="FAIL",function=function,guard=code)
+        if code=="CHILD_TIMEOUT":form_note(timeout="TIMEOUT")
+        if code=="CHILD_INTERRUPTED":form_note(timeout="INTERRUPTED")
+        if guard=="CONTAINER_CLEANUP":form_note(containerAbsence="FAIL")
+        if guard=="NETWORK_CLEANUP":form_note(networkAbsence="FAIL")
+        if guard=="REPORT_AUDIT":form_note(artifactAudit="FAIL")
+        raise
+
+
+@contextmanager
+def form_context(function,guard,context):
+    form_note(function=function,guard=guard)
+    try:
+        with context as value:yield value
+    except BaseException:
+        form_note(state="FAIL",function=function,guard=guard);raise
+
+
+def form_junit_observations(results):
+    if FORM_TRACE is None:return
+    values={key:sum(int(x.get(key,"0")) for x in results) for key in ("tests","failures","errors","skipped")}
+    form_note(**{k:min(100000,max(-1,v)) for k,v in values.items()})
+    identifiers=list(FORM_TRACE["assertionIds"]);locations=[]
+    for result in results:
+        for case in result.findall("testcase"):
+            for problem in case:
+                if problem.tag not in {"failure","error","skipped"}:continue
+                text=problem.get("message","")+" "+(problem.text or "")
+                code="JUNIT_CONTEXT_FAILURE" if "Failed to load ApplicationContext" in text else "JUNIT_ASSERTION_FAILURE" if problem.tag=="failure" else "JUNIT_ERROR" if problem.tag=="error" else "JUNIT_SKIPPED"
+                if code not in identifiers:identifiers.append(code)
+                for marker,category in (("MockitoInitializationException","MOCKITO_INITIALIZATION"),("org.mockito.exceptions","MOCKITO_FAILURE"),("NoClassDefFoundError","JAVA_CLASS_LOADING"),("ClassNotFoundException","JAVA_CLASS_LOADING"),("UnsatisfiedLinkError","JAVA_NATIVE_LINKAGE"),("Wire bind refused","LOOPBACK_BIND_GUARD"),("Wire connector bind refused","LOOPBACK_BIND_GUARD")):
+                    if marker in text and category not in identifiers:identifiers.append(category)
+                for location in re.findall(r"OpenApi(?:SettlementWireTest|ContractParityTest)(?:\$[A-Za-z0-9]+)?\.[^( ]+\(OpenApiContractParityTest.java:([0-9]+)\)",text):
+                    number=int(location)
+                    if 1<=number<=2000 and number not in locations:locations.append(number)
+    form_note(assertionIds=identifiers[:16],javaFixtureLines=locations[:16])
+
+
+def form_report_observations(contents,run):
+    if FORM_TRACE is None:return
+    prefix="build/api01b/diagnostic-verification-r4/form/runtime/"+run+"/"
+    local={name[len(prefix):]:data for name,data in contents.items() if name.startswith(prefix) and "/" not in name[len(prefix):]}
+    cases=[name for name in local if name.startswith("case-") and name.endswith(".json")]
+    states=[data for name,data in local.items() if name.startswith("state-") and name.endswith(".json")]
+    form_note(observedCases=min(len(cases),100000))
+    try:
+        passed=sum(json.loads(data).get("assertions")=="PASS" for data in states)
+        form_note(stateAssertionCount=min(passed,100000))
+        if "startup-safety.json" in local:
+            startup=json.loads(local["startup-safety.json"])
+            expected={"address":"127.0.0.1","scheduledTasks":0,"databaseGuard":"VERIFIED","storage":"SYNTHETIC_INVALID_ENDPOINT_NO_FILES","push":"LOG_ONLY","backupLifecycle":"NOT_EXECUTED"}
+            form_note(startupIsolation="PASS" if all(startup.get(k)==v for k,v in expected.items()) else "FAIL")
+        if "listener-cleanup.json" in local:
+            cleanup=json.loads(local["listener-cleanup.json"])
+            form_note(frameworkCleanup="PASS" if all(cleanup.get(k) is True for k in ("listenerAbsent","contextInactive","datasourceClosed")) else "FAIL")
+    except (ValueError,TypeError,AttributeError):pass # Unknown is never converted to PASS.
+
+
+def run_local(suite,image=None):
+    global FORM_TRACE
+    if suite!="openapi-settlement-wire":return _run_local(suite,image)
+    if FORM_TRACE is not None:raise SafetyError("Concurrent FORM diagnostic refused")
+    FORM_TRACE=new_form_evidence()
+    try:
+        try:code=_run_local(suite,image)
+        except BaseException:
+            form_note(state="FAIL");raise
+        if code:form_note(state="FAIL",guard="CHILD_NONZERO")
+        else:form_note(guard="CHILD_COMPLETED")
+        return code
+    finally:
+        value=FORM_TRACE;FORM_TRACE=None
+        validate_form_evidence(value)
+        safe_print("CI03_FORM_DIAGNOSTIC "+json.dumps(value,sort_keys=True,separators=(",",":")))
 
 
 def main():
