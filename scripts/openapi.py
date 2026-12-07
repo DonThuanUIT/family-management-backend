@@ -21,6 +21,123 @@ spec.loader.exec_module(launcher)
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 
 
+WITNESS_GUARDS={"NOT_STARTED","VERIFIED","FIXTURE_SOURCE","DEPENDENCY_IDENTITY","HISTORICAL_BOUNDARY","SOURCE_TRANSFORM","HISTORICAL_SOURCE_CHANGED","SOURCE_RUNTIME","RUNTIME_INVENTORY","OPERATION_INVENTORY","SNAPSHOT_MISSING","FIXTURE_AUDIT","FIXTURE_INVOCATION","JUNIT_IDENTITY","POINTER_REPRESENTATION","RELATED_PROVENANCE","MANUAL_ANCHOR","METADATA_APPLY","DUPLICATE_METADATA","PENDING_INVENTORY","CANDIDATE_VALIDATION","DETERMINISM","FINAL_AUDIT","UNKNOWN_REFUSAL"}
+WITNESS_FUNCTIONS={"validate_boundary","refresh_metadata","fixture_receipt_chain","r2_related_fixture","r2_metadata_value","current_manual","apply_metadata","review_run","verify_ci","verify_current_runtime_audits","checked_source_identity"}
+WITNESS_SLOT=None
+
+
+class WitnessRefusal(ValueError):
+    def __init__(self,guard):
+        if guard not in WITNESS_GUARDS:raise ValueError("Unknown witness guard")
+        self.guard=guard;super().__init__(guard)
+
+
+def new_witness_evidence():
+    return {"state":"UNKNOWN","guard":"NOT_STARTED","function":"refresh_metadata","runId":"","fixtureRunId":"","reviewed":0,"eligible":0,"held":0,"partialFiles":0,"applied":0,"chainsVerified":0,"heldReasons":{},"entryHashes":[],"sourceHash":""}
+
+
+def validate_witness_evidence(value,slot):
+    if not isinstance(value,dict) or set(value)!=set(new_witness_evidence()) or value['state'] not in {'UNKNOWN','PASS','FAIL'} or value['guard'] not in WITNESS_GUARDS or value['function'] not in WITNESS_FUNCTIONS:raise ValueError("Unsafe witness diagnostic schema")
+    for key,pattern in [('runId',r'(?:[a-f0-9]{16})?'),('fixtureRunId',r'(?:[a-f0-9]{16})?'),('sourceHash',r'(?:[a-f0-9]{64})?')]:
+        if not isinstance(value[key],str) or not re.fullmatch(pattern,value[key]):raise ValueError("Unsafe witness diagnostic identity")
+    for key in ('reviewed','eligible','held','partialFiles','applied','chainsVerified'):
+        if type(value[key])!=int or not 0<=value[key]<=176:raise ValueError("Unsafe witness count")
+    if value['eligible']+value['held']>value['reviewed'] or value['applied']>value['eligible'] or value['chainsVerified']>value['applied'] or value['partialFiles']<value['eligible']:raise ValueError("Inconsistent witness count")
+    if not isinstance(value['heldReasons'],dict) or not set(value['heldReasons'])<=WITNESS_GUARDS or any(type(v)!=int or not 0<=v<=176 for v in value['heldReasons'].values()) or sum(value['heldReasons'].values())!=value['held']:raise ValueError("Unsafe held witness reasons")
+    if not isinstance(value['entryHashes'],list) or len(value['entryHashes'])>16 or len(set(value['entryHashes']))!=len(value['entryHashes']) or any(not isinstance(v,str) or not re.fullmatch('[a-f0-9]{64}',v) for v in value['entryHashes']):raise ValueError("Unsafe witness entry identity")
+    if value['state']=='PASS' and (value['guard']!='VERIFIED' or value['held'] or (slot!='final' and any(value[k]!=176 for k in ('reviewed','eligible','partialFiles','applied','chainsVerified')))):raise ValueError("Unsupported witness pipeline success")
+    return value
+
+
+def witness_note(**values):
+    if WITNESS_SLOT is None:return
+    state=diagnostic_state();record=state['witnessEvidence'].setdefault(WITNESS_SLOT,new_witness_evidence())
+    if record['state']=='FAIL':values={k:v for k,v in values.items() if k not in {'state','guard','function'}}
+    record.update(values);validate_witness_evidence(record,WITNESS_SLOT);store_diagnostic(state)
+
+
+def witness_call(guard,action,function):
+    witness_note(guard=guard,function=function)
+    try:return action()
+    except WitnessRefusal as error:
+        witness_note(state='FAIL',guard=error.guard,function=function);raise
+    except Exception:
+        witness_note(state='FAIL',guard=guard,function=function);raise WitnessRefusal(guard) from None
+
+
+def with_witness_slot(slot,action):
+    global WITNESS_SLOT
+    if slot not in {'candidate-one','candidate-two','final'}:raise ValueError("Unknown witness slot")
+    previous=WITNESS_SLOT;WITNESS_SLOT=slot
+    try:return action()
+    except WitnessRefusal as error:witness_note(state='FAIL',guard=error.guard);raise
+    finally:WITNESS_SLOT=previous
+
+
+def source_correspondences():
+    path=ROOT/'ci/api01b-inputs.json'
+    if not path.exists():return {}
+    return load(checked_local_file('ci/api01b-inputs.json')).get('sourceCorrespondence',{}).get('files',{})
+
+
+def git_blob_identity(data):
+    return hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+
+
+def checked_source_identity(path,expected=None,records=None,strict=None):
+    records=source_correspondences() if records is None else records
+    data=checked_local_file(path).read_bytes();actual=digest(data);record=records.get(path)
+    if record is None:
+        if expected is not None and actual!=expected:raise WitnessRefusal('SOURCE_TRANSFORM')
+        return actual
+    strict=os.environ.get('GITHUB_ACTIONS')=='true' if strict is None else strict
+    if actual==record['gitByteSha256']:
+        canonical_bytes=data
+    elif (not strict and actual==record['workingSha256'] and record['workingRepresentation']=='LF_TO_CRLF'):
+        canonical_bytes=data.replace(b'\r\n',b'\n')
+        if data!=canonical_bytes.replace(b'\n',b'\r\n'):raise WitnessRefusal('SOURCE_TRANSFORM')
+    else:
+        witness_note(state='FAIL',guard='SOURCE_TRANSFORM',function='checked_source_identity',sourceHash=digest(path.encode()));raise WitnessRefusal('SOURCE_TRANSFORM')
+    if digest(canonical_bytes)!=record['gitByteSha256'] or git_blob_identity(canonical_bytes)!=record['gitBlobOid']:raise WitnessRefusal('SOURCE_TRANSFORM')
+    if expected is not None and actual!=expected:
+        historical=record['historical'].get(expected)
+        if not historical or historical['relation'] not in {'EXACT_GIT','EXACT_CRLF'}:raise WitnessRefusal('HISTORICAL_SOURCE_CHANGED')
+        represented=canonical_bytes if historical['relation']=='EXACT_GIT' else canonical_bytes.replace(b'\n',b'\r\n')
+        if digest(represented)!=expected:raise WitnessRefusal('SOURCE_TRANSFORM')
+    return actual
+
+
+def validate_source_correspondence_policy(policy):
+    provenance=policy['sourceCorrespondence']
+    if provenance['version']!=1 or not re.fullmatch('[a-f0-9]{40}',provenance['gitRevision']):raise WitnessRefusal('SOURCE_TRANSFORM')
+    boundary=load(checked_local_file(policy['inputs']['boundary']['path']));metadata=load(checked_local_file(policy['inputs']['metadata']['path']));expected={}
+    for entry in boundary['rows']+metadata['entries']:
+        for path,want in entry['sourceHashes'].items():expected.setdefault(path,set()).add(want)
+    if set(expected)!=set(provenance['files']) or len(expected)!=693:raise WitnessRefusal('SOURCE_TRANSFORM')
+    for path,wants in expected.items():
+        record=provenance['files'][path]
+        if set(record)!={'gitBlobOid','gitByteSha256','workingSha256','workingRepresentation','gitAttributes','historical'} or not isinstance(record['gitAttributes'],dict) or any(k in record['gitAttributes'] for k in ('filter','working-tree-encoding','ident')):raise WitnessRefusal('SOURCE_TRANSFORM')
+        if set(record['historical'])!=wants or not re.fullmatch('[a-f0-9]{40}',record['gitBlobOid']) or any(not re.fullmatch('[a-f0-9]{64}',record[k]) for k in ('gitByteSha256','workingSha256')) or record['workingRepresentation'] not in {'IDENTITY','LF_TO_CRLF'}:raise WitnessRefusal('SOURCE_TRANSFORM')
+        for want,historical in record['historical'].items():
+            if historical['relation'] not in {'EXACT_GIT','EXACT_CRLF','SUBSTANTIVE_CURRENT_CHANGE'} or historical['proof']['historicalSha256']!=want:raise WitnessRefusal('SOURCE_TRANSFORM')
+            if set(historical)!={'relation','proof'}:raise WitnessRefusal('SOURCE_TRANSFORM')
+            proof=historical['proof']
+            if 'commit' in proof:
+                if set(proof)!={'commit','gitBlobOid','gitByteSha256','representation','historicalSha256','computedHistoricalBlobOid'} or proof['representation'] not in {'IDENTITY','LF_TO_CRLF'}:raise WitnessRefusal('SOURCE_TRANSFORM')
+                if any(not re.fullmatch('[a-f0-9]{40}',proof[k]) for k in ('commit','gitBlobOid','computedHistoricalBlobOid')) or not re.fullmatch('[a-f0-9]{64}',proof['gitByteSha256']):raise WitnessRefusal('SOURCE_TRANSFORM')
+            else:
+                if set(proof)!={'kind','manifestSha256','R4ArtifactManifestSha256','historicalSha256','historicalBytes','historicalComputedBlobOid','historicalCanonicalBlobOid','gitAncestry','reviewPackage'} or proof['kind']!='ACCEPTED_SOURCE_MANIFEST_AND_INDEPENDENT_R4_PREIMAGE' or type(proof['historicalBytes'])!=int or not 0<proof['historicalBytes']<1048576:raise WitnessRefusal('SOURCE_TRANSFORM')
+                if any(not re.fullmatch('[a-f0-9]{64}',proof[k]) for k in ('manifestSha256','R4ArtifactManifestSha256')) or any(not re.fullmatch('[a-f0-9]{40}',proof[k]) for k in ('historicalComputedBlobOid','historicalCanonicalBlobOid')):raise WitnessRefusal('SOURCE_TRANSFORM')
+
+    return provenance['files']
+
+
+def verify_source_correspondence_checkout(policy,strict=False):
+    records=validate_source_correspondence_policy(policy)
+    for path in records:checked_source_identity(path,records=records,strict=strict)
+    return {'paths':len(records),'boundaryPaths':42,'metadataEntries':176,'historicalBindingMode':'SUBSTANTIVE_HISTORIES_STALE; FRESH_CURRENT_RUNTIME_REQUIRED'}
+
+
 def checked_local_file(relative, *, evidence=False):
     """A metadata record cannot read credentials or escape the source/evidence roots."""
     path = Path(relative)
@@ -48,14 +165,15 @@ def read_pointer(document, pointer):
     return value
 
 
-def fixture_receipt_chain(receipt):
+def fixture_receipt_chain(receipt,expected_source=None):
     """Require audited fixture bytes and a successful targeted JUnit case from the corrected launcher."""
+    if "fullSourceFingerprintAtExecution" in receipt and receipt["fullSourceFingerprintAtExecution"]!=(expected_source if expected_source is not None else source_fingerprint()):raise WitnessRefusal("FIXTURE_SOURCE")
     loaded = {}
     for key in ("runtimeReceipt", "audit", "junit", "fixture"):
         record = receipt[key]
         path = checked_local_file(record["path"], evidence=True)
         if digest(path.read_bytes()) != record["sha256"]:
-            raise ValueError("Changed fixture provenance artifact")
+            raise WitnessRefusal("FIXTURE_AUDIT")
         loaded[key] = path
     runtime, audit = load(loaded["runtimeReceipt"]), load(loaded["audit"])
     run = runtime.get("runId", "")
@@ -64,29 +182,29 @@ def fixture_receipt_chain(receipt):
             or runtime.get("exitCode") != 0 or runtime.get("failures") != 0 or runtime.get("errors") != 0
             or runtime.get("tests", 0) <= 0 or audit.get("status") != "PASS"
             or audit.get("runId") != run or audit.get("provenance") != "isolated-current-invocation"):
-        raise ValueError("Fixture lacks current-invocation runtime audit")
+        raise WitnessRefusal("FIXTURE_INVOCATION")
     for key, prefix in (("fixture", "build/api01b/fixtures/" + run + "/"), ("junit", "build/test-results/openapi-contract/")):
         record = receipt[key]
         original = record["originalPath"]
         if not original.startswith(prefix) or ".." in Path(original).parts or audit.get("files", {}).get(original) != record["sha256"]:
-            raise ValueError("Fixture/JUnit was not part of the run audit")
-    junit = ET.fromstring(loaded["junit"].read_bytes())
+            raise WitnessRefusal("FIXTURE_AUDIT")
+    junit = witness_call("JUNIT_IDENTITY",lambda:ET.fromstring(loaded["junit"].read_bytes()),"fixture_receipt_chain")
     cases = [case for case in junit.findall("testcase")
              if case.get("name") == receipt["testMethod"] and case.get("classname") == receipt["testClass"]]
     if len(cases) != 1 or any(cases[0].find(tag) is not None for tag in ("failure", "error", "skipped")):
-        raise ValueError("Targeted fixture did not execute successfully")
+        raise WitnessRefusal("JUNIT_IDENTITY")
     fixture = load(loaded["fixture"])
     if fixture.get("runId") != run or fixture.get("evidenceLevel") != "NEW_FIXTURE_OBSERVED":
-        raise ValueError("Fixture belongs to another invocation")
+        raise WitnessRefusal("FIXTURE_INVOCATION")
     if read_pointer(fixture, receipt["fixturePointer"]) != receipt["observed"]:
-        raise ValueError("Claimed observation differs from audited fixture")
+        raise WitnessRefusal("POINTER_REPRESENTATION")
 
 
 def validate_discovery_binding(boundary):
     # Accepted immutable row anchors are tracked; historical snapshots are not CI runtime inputs.
     policy = ci_manifest()
     expected = load(checked_local_file(policy["inputs"]["boundary"]["path"]))
-    if boundary != expected: raise ValueError("Boundary differs from reviewed tracked source")
+    if boundary != expected: raise WitnessRefusal("HISTORICAL_BOUNDARY")
 
 
 def mapping_identity(row):
@@ -101,6 +219,7 @@ def validate_boundary(boundary, inventory, document):
     ids, routes, actual, expected = set(), set(), [], []
     primary = set()
     included, held = [], []
+    source_records=source_correspondences();validated_sources=set()
     for row in rows:
         identity, route = row["rowId"], row["route"]
         if identity in ids or route in routes:
@@ -118,8 +237,8 @@ def validate_boundary(boundary, inventory, document):
         if relation == "framework-excluded" and any(not m["controller"].startswith("org.") for m in row["runtimeMappings"]):
             raise ValueError("Business handler disguised as framework")
         for source, expected_hash in row["sourceHashes"].items():
-            if digest(checked_local_file(source).read_bytes()) != expected_hash:
-                raise ValueError("Stale boundary source")
+            if (source,expected_hash) not in validated_sources:
+                checked_source_identity(source,expected_hash,source_records);validated_sources.add((source,expected_hash))
         expected.extend(mapping_identity(m) for m in row["runtimeMappings"])
         if relation in {"matched", "generated-only"}:
             primary.add(route)
@@ -127,9 +246,9 @@ def validate_boundary(boundary, inventory, document):
         if decision == "HOLD": held.append(route)
     actual = [mapping_identity(m) for m in inventory["mappings"]]
     if sorted(actual) != sorted(expected):
-        raise ValueError("Runtime handler/overload missing, unknown or changed")
+        raise WitnessRefusal("RUNTIME_INVENTORY")
     if primary != set(operations_by_route(document)):
-        raise ValueError("Generated operations and explicit boundary disagree")
+        raise WitnessRefusal("OPERATION_INVENTORY")
     return {"status": "INVENTORY_VALIDATED_PUBLICATION_BLOCKED" if held else "INVENTORY_VALIDATED",
             "rows": len(rows), "runtimeDeclarations": len(actual), "included": sorted(included), "held": sorted(held)}
 
@@ -147,17 +266,23 @@ def pointer_parent(document, pointer):
 
 
 
-def r2_related_fixture(receipt, key):
+def r2_related_fixture(receipt,key):
+    return witness_call("RELATED_PROVENANCE",lambda:_r2_related_fixture(receipt,key),"r2_related_fixture")
+
+
+def _r2_related_fixture(receipt, key):
     """A shared mechanism witness must be audited by the same successful fixture invocation."""
     record = receipt[key]
     path = checked_local_file(record["path"], evidence=True)
     if digest(path.read_bytes()) != record["sha256"]:
-        raise ValueError("Changed shared mechanism witness")
-    audit = load(checked_local_file(receipt["audit"]["path"], evidence=True))
+        raise WitnessRefusal("RELATED_PROVENANCE")
+    audit_path=checked_local_file(receipt["audit"]["path"],evidence=True)
+    if digest(audit_path.read_bytes())!=receipt["audit"]["sha256"]:raise WitnessRefusal("RELATED_PROVENANCE")
+    audit=load(audit_path)
     value = load(path)
     if (audit.get("files", {}).get(record["originalPath"]) != record["sha256"]
             or value.get("runId") != audit.get("runId") or value.get("evidenceLevel") != "NEW_FIXTURE_OBSERVED"):
-        raise ValueError("Shared mechanism witness is not from the same audited run")
+        raise WitnessRefusal("RELATED_PROVENANCE")
     return value["facts"]
 
 
@@ -326,7 +451,7 @@ def apply_metadata(document, ledger, inventory, boundary, dependencies, manual_d
     """Apply only receipt-backed explicit values to a copy; UNKNOWN never turns green."""
     validate_boundary(boundary, inventory, document)
     if ledger.get("version") != 1 or ledger.get("dependencyFingerprint") != dependencies:
-        raise ValueError("Stale metadata dependency identity")
+        raise WitnessRefusal("DEPENDENCY_IDENTITY")
     original, candidate = document, copy.deepcopy(document)
     if any(e.get("approval", "").startswith("API01B_CONTRACT_PARITY_R2_") for e in ledger["entries"]):
         review = candidate_intents()
@@ -336,25 +461,26 @@ def apply_metadata(document, ledger, inventory, boundary, dependencies, manual_d
         if (len(original_ids) != 200 or len(set(applied_ids)) != len(applied_ids)
                 or len(set(pending_ids)) != len(pending_ids) or set(applied_ids) & set(pending_ids)
                 or set(applied_ids) | set(pending_ids) != original_ids):
-            raise ValueError("R2 candidate inventory lost, duplicated, overlapping or unknown")
+            raise WitnessRefusal("PENDING_INVENTORY")
         if any(e.get("approval") == "API01B_CONTRACT_PARITY_R2_AUTH_REQUIREMENT_ONLY" for e in ledger["entries"]):
             scheme = document.get("components", {}).get("securitySchemes", {}).get("BearerAuth", {})
             if scheme.get("type") != "http" or scheme.get("scheme") != "bearer" or scheme.get("bearerFormat") != "JWT":
                 raise ValueError("R2 verified authentication scheme changed")
     ids, targets = set(), set()
+    source_records=source_correspondences();execution_fingerprint=None
     boundary_ids = {r["rowId"]: r for r in boundary["rows"]}
     for entry in ledger["entries"]:
         if entry["id"] in ids or entry["pointer"] in targets:
-            raise ValueError("Duplicate or conflicting metadata")
+            raise WitnessRefusal("DUPLICATE_METADATA")
         ids.add(entry["id"]); targets.add(entry["pointer"])
         row = boundary_ids[entry["rowId"]]
         if not row["runtimeMappings"] or entry["handlers"] != sorted({m["handler"] for m in row["runtimeMappings"]}):
-            raise ValueError("Unknown or stale metadata handler")
+            raise WitnessRefusal("RUNTIME_INVENTORY")
         operation, field = pointer_parent(original, entry["pointer"])
         if digest(canonical(operation)) != entry["operationSha256"]:
-            raise ValueError("Stale operation metadata")
+            raise WitnessRefusal("POINTER_REPRESENTATION")
         if operations_by_route(original).get(row["route"]) is not operation:
-            raise ValueError("Metadata pointer targets another boundary row")
+            raise WitnessRefusal("POINTER_REPRESENTATION")
         r2_policy = entry.get("approval") in {"API01B_CONTRACT_PARITY_R2_AUTH_REQUIREMENT_ONLY",
                 "API01B_CONTRACT_PARITY_R2_CREATED_STATUS_ONLY", "API01B_CONTRACT_PARITY_R2_PAGEABLE_BINDING_ONLY",
                 "API01B_CONTRACT_PARITY_R2_EXPORTED_MEDIA_ONLY", "API01B_CONTRACT_PARITY_R2_JSON_MAP_VALUES_ONLY",
@@ -366,22 +492,23 @@ def apply_metadata(document, ledger, inventory, boundary, dependencies, manual_d
         if not entry["sourceHashes"]:
             raise ValueError("Metadata source bindings required")
         for source, expected_hash in entry["sourceHashes"].items():
-            if digest(checked_local_file(source).read_bytes()) != expected_hash:
-                raise ValueError("Stale source/test/manual evidence")
+            checked_source_identity(source,expected_hash,source_records)
         receipt_path = checked_local_file(entry["receipt"], evidence=True)
         if digest(receipt_path.read_bytes()) != entry["receiptSha256"]:
-            raise ValueError("Stale fixture receipt")
+            raise WitnessRefusal("FIXTURE_AUDIT")
         receipt = load(receipt_path)
+        if "historicalIntent" in receipt:validate_historical_intent_link(entry,receipt)
         if receipt.get("status") != "PASS" or receipt.get("evidenceLevel") != "NEW_FIXTURE_OBSERVED" or entry["id"] not in receipt.get("metadataIds", []):
-            raise ValueError("Fixture does not prove this metadata target")
+            raise WitnessRefusal("FIXTURE_AUDIT")
         if receipt.get("sourceHashes") != entry["sourceHashes"] or receipt.get("dependencyFingerprint") != dependencies:
-            raise ValueError("Fixture belongs to different source/dependencies")
+            raise WitnessRefusal("DEPENDENCY_IDENTITY")
         translated_pageable = entry.get("approval") in {"API01B_CONTRACT_PARITY_R2_PAGEABLE_BINDING_ONLY",
                 "API01B_CONTRACT_PARITY_R2_EXPORTED_MEDIA_ONLY", "API01B_CONTRACT_PARITY_R2_JSON_MAP_VALUES_ONLY",
                 "API01B_OWNER_DECISIONS_R3_REPORT_EXPORT_ONLY"}
         if receipt.get("pointer") != entry["pointer"] or (not translated_pageable and receipt.get("observed") != entry["value"]):
-            raise ValueError("Fixture observed a different representation")
-        fixture_receipt_chain(receipt)
+            raise WitnessRefusal("POINTER_REPRESENTATION")
+        if "fullSourceFingerprintAtExecution" in receipt and execution_fingerprint is None:execution_fingerprint=source_fingerprint()
+        witness_call("FIXTURE_AUDIT",lambda:fixture_receipt_chain(receipt,expected_source=execution_fingerprint),"fixture_receipt_chain")
         if r2_policy:
             if r2_metadata_value(entry, receipt, row, operation, original) != entry["value"]:
                 raise ValueError("R2 metadata differs from qualified observation")
@@ -412,6 +539,7 @@ def apply_metadata(document, ledger, inventory, boundary, dependencies, manual_d
         else:
             raise ValueError("Metadata action/target existence mismatch")
     validate(candidate)
+    if execution_fingerprint is not None and source_fingerprint()!=execution_fingerprint:raise WitnessRefusal("FIXTURE_SOURCE")
     return candidate
 
 
@@ -427,9 +555,9 @@ def review_run(run_id):
     provenance = load(out / "provenance.json")
     raw = out / "openapi.json"
     if provenance["sourceFingerprint"] != source_fingerprint() or provenance["rawSha256"] != digest(raw.read_bytes()):
-        raise ValueError("Stale generation evidence")
+        raise WitnessRefusal("FIXTURE_SOURCE")
     if provenance["run"]["runId"] != run_id or provenance["dependencyFingerprint"] != dependency_fingerprint():
-        raise ValueError("Wrong run/dependency evidence")
+        raise WitnessRefusal("DEPENDENCY_IDENTITY")
     audit_path = out / "launcher-audit.json"
     if digest(audit_path.read_bytes()) != provenance["launcherAuditSha256"]:
         raise ValueError("Changed generation audit snapshot")
@@ -450,17 +578,17 @@ def review_run(run_id):
     if (out / "current-metadata.json").exists():
         refresh = load(out / "witness-refresh.json")
         if refresh.get("sourceFingerprint") != source_fingerprint() or refresh.get("dependencyFingerprint") != dependency_fingerprint():
-            raise ValueError("Stale current metadata refresh")
+            raise WitnessRefusal("FIXTURE_SOURCE")
         current = load(out / "current-metadata.json")
         if digest((out / "current-metadata.json").read_bytes()) != refresh.get("ledgerSha256"):
-            raise ValueError("Current ledger bytes changed")
+            raise WitnessRefusal("METADATA_APPLY")
         approved = {e["id"]: e for e in ledger["entries"]}
         for entry in current["entries"]:
             intent = approved.get(entry["id"])
             mutable = {"sourceHashes", "operationSha256", "receipt", "receiptSha256"}
             if (intent is None or {k: v for k, v in entry.items() if k not in mutable} != {k: v for k, v in intent.items() if k not in mutable}
                     or set(entry["sourceHashes"]) != set(intent["sourceHashes"])):
-                raise ValueError("Derived ledger exceeds approved historical intent")
+                raise WitnessRefusal("METADATA_APPLY")
         ledger = current
     validate_discovery_binding(boundary)
     result = validate_boundary(boundary, inventory, document)
@@ -781,63 +909,85 @@ def contract_fixture(image):
     return snapshot
 
 
+def historical_intent_link(entry):
+    return {"id":entry["id"],"intentSha256":digest(canonical(static_intent(entry))),"historicalEntrySha256":digest(canonical(entry)),"historicalSourceBindingsSha256":digest(canonical(entry["sourceHashes"]))}
+
+
+def validate_historical_intent_link(entry,receipt):
+    historical=load(checked_local_file("src/openapi/resources/openapi-contract-metadata.json"))
+    matches=[old for old in historical["entries"] if old["id"]==entry["id"]]
+    if len(matches)!=1 or receipt["historicalIntent"]!=historical_intent_link(matches[0]):raise WitnessRefusal("HISTORICAL_BOUNDARY")
+    mutable={"sourceHashes","operationSha256","receipt","receiptSha256"}
+    if {k:v for k,v in entry.items() if k not in mutable}!={k:v for k,v in matches[0].items() if k not in mutable} or set(entry["sourceHashes"])!=set(matches[0]["sourceHashes"]):raise WitnessRefusal("HISTORICAL_BOUNDARY")
+
+
 def refresh_metadata(run_id, snapshot):
-    """Re-evaluate all historical corrections; unsupported targets remain individually HOLD."""
-    if snapshot["sourceFingerprint"] != source_fingerprint() or snapshot["dependencyFingerprint"] != dependency_fingerprint():
-        raise ValueError("Fixture source/dependency identity changed")
-    out = ROOT / "build/openapi" / run_id
-    document = load(out / "openapi.json")
-    inventory = load(out / "inventory.json")
-    boundary = load(ROOT / "src/openapi/resources/openapi-consumer-boundary.json")
-    validate_discovery_binding(boundary)
-    validate_boundary(boundary, inventory, document)
-    historical = load(ROOT / "src/openapi/resources/openapi-contract-metadata.json")
-    ledger = copy.deepcopy(historical)
-    ledger["dependencyFingerprint"] = dependency_fingerprint()
-    ledger["entries"] = []
-    dispositions = []
-    witness_dir = out / "witnesses"
-    witness_dir.mkdir(exist_ok=False)
-    rows = {r["rowId"]: r for r in boundary["rows"]}
-    for old in historical["entries"]:
-        entry = copy.deepcopy(old)
+    """Fresh chains for immutable historical intent; old byte identities are never rewritten in place."""
+    if not isinstance(snapshot,dict):raise WitnessRefusal('SNAPSHOT_MISSING')
+    if not re.fullmatch('[a-f0-9]{16}',run_id) or not isinstance(snapshot.get('runId'),str) or not re.fullmatch('[a-f0-9]{16}',snapshot['runId']):raise WitnessRefusal('FIXTURE_INVOCATION')
+    witness_note(runId=run_id,fixtureRunId=snapshot.get('runId',''))
+    if snapshot.get('sourceFingerprint')!=source_fingerprint():raise WitnessRefusal('FIXTURE_SOURCE')
+    dependencies=dependency_fingerprint()
+    if snapshot.get('dependencyFingerprint')!=dependencies:raise WitnessRefusal('DEPENDENCY_IDENTITY')
+    if not isinstance(snapshot.get('records'),dict) or not {'runtimeReceipt','audit','junit'}<=set(snapshot['records']):raise WitnessRefusal('SNAPSHOT_MISSING')
+    runtime_record=snapshot['records']['runtimeReceipt']
+    runtime_path=witness_call('SNAPSHOT_MISSING',lambda:checked_local_file(runtime_record['path'],evidence=True),'refresh_metadata')
+    if digest(runtime_path.read_bytes())!=runtime_record.get('sha256'):raise WitnessRefusal('FIXTURE_AUDIT')
+    runtime=witness_call('SNAPSHOT_MISSING',lambda:load(runtime_path),'refresh_metadata')
+    if not isinstance(runtime,dict):raise WitnessRefusal('SNAPSHOT_MISSING')
+    if runtime.get('runId')!=snapshot['runId']:raise WitnessRefusal('FIXTURE_INVOCATION')
+
+    out=ROOT/'build/openapi'/run_id
+    document=witness_call('SNAPSHOT_MISSING',lambda:load(out/'openapi.json'),'refresh_metadata')
+    inventory=witness_call('SNAPSHOT_MISSING',lambda:load(out/'inventory.json'),'refresh_metadata')
+    boundary=load(ROOT/'src/openapi/resources/openapi-consumer-boundary.json')
+    witness_call('HISTORICAL_BOUNDARY',lambda:validate_discovery_binding(boundary),'refresh_metadata')
+    witness_call('RUNTIME_INVENTORY',lambda:validate_boundary(boundary,inventory,document),'validate_boundary')
+    historical=load(ROOT/'src/openapi/resources/openapi-contract-metadata.json')
+    if len(historical['entries'])!=176 or len(set(e['id'] for e in historical['entries']))!=176 or len(historical['pendingCandidateIds'])!=24:raise WitnessRefusal('PENDING_INVENTORY')
+    records=source_correspondences()
+    current_sources={path:checked_source_identity(path,records=records) for path in {p for e in historical['entries'] for p in e['sourceHashes']}}
+    ledger=copy.deepcopy(historical);ledger['dependencyFingerprint']=dependencies;ledger['entries']=[]
+    dispositions=[];held_reasons={};held_hashes=[];written=0
+    witness_dir=out/'witnesses';witness_call('SNAPSHOT_MISSING',lambda:witness_dir.mkdir(exist_ok=False),'refresh_metadata')
+    rows={r['rowId']:r for r in boundary['rows']}
+    for index,old in enumerate(historical['entries']):
+        entry=copy.deepcopy(old);witness_note(reviewed=index+1)
         try:
-            intent = entry["witnessIntent"]
-            fixture = snapshot["records"][intent["fixtureName"]]
-            observed = read_pointer(load(checked_local_file(fixture["path"], evidence=True)), intent["fixturePointer"])
-            sources = {path: digest(checked_local_file(path).read_bytes()) for path in entry["sourceHashes"]}
-            witness = {"status": "PASS", "evidenceLevel": "NEW_FIXTURE_OBSERVED", "metadataIds": [entry["id"]],
-                "sourceHashes": sources, "dependencyFingerprint": ledger["dependencyFingerprint"], "pointer": entry["pointer"],
-                "observed": observed, "fixturePointer": intent["fixturePointer"], "testClass": intent["testClass"], "testMethod": intent["testMethod"],
-                "fullSourceFingerprintAtExecution": snapshot["sourceFingerprint"], "fixture": fixture,
-                **{key: snapshot["records"][key] for key in ("runtimeReceipt", "audit", "junit")}}
-            for key in ("authenticationMechanism", "pageableResolver"):
-                if key in intent: witness[key] = snapshot["records"][intent[key]]
-            fixture_receipt_chain(witness)
-            operation, field = pointer_parent(document, entry["pointer"])
-            entry.update(sourceHashes=sources, operationSha256=digest(canonical(operation)))
-            if entry["approval"] != "API01B_RECON_R1_CONDITIONAL_G_R_STATUS_ONLY":
-                if r2_metadata_value(entry, witness, rows[entry["rowId"]], operation, document) != entry["value"]:
-                    raise ValueError("Current representation differs")
-            elif observed != entry["value"]:
-                raise ValueError("Current status differs")
-            wp = witness_dir / (entry["id"] + ".json")
-            wp.write_bytes(canonical(witness))
-            entry.update(receipt=wp.relative_to(ROOT).as_posix(), receiptSha256=digest(wp.read_bytes()))
-            ledger["entries"].append(entry)
-            dispositions.append({"id": entry["id"], "disposition": "ELIGIBLE", "dimension": entry.get("scope", "EXACT_PRIVATE_REPRESENTATION_ONLY"), "publication": "HOLD"})
-        except (ValueError, KeyError, AssertionError, IndexError):
-            dispositions.append({"id": entry["id"], "disposition": "HOLD", "reason": "CURRENT_TARGET_WITNESS_UNSUPPORTED_OR_INVALIDATED", "publication": "HOLD"})
-    applied = {e["id"] for e in ledger["entries"]}
-    original_ids = {e["id"] for e in historical["entries"]} | set(historical["pendingCandidateIds"])
-    ledger["pendingCandidateIds"] = sorted(original_ids - applied)
-    apply_metadata(document, ledger, inventory, boundary, ledger["dependencyFingerprint"], manual_document=current_manual(out))
-    (out / "current-metadata.json").write_bytes(canonical(ledger))
-    report = {"sourceFingerprint": source_fingerprint(), "dependencyFingerprint": dependency_fingerprint(),
-        "ledgerSha256": digest((out / "current-metadata.json").read_bytes()), "fixtureRun": snapshot["runId"], "historicalCorrectionsReviewed": len(historical["entries"]), "dispositions": dispositions,
-        "pendingCandidateIds": ledger["pendingCandidateIds"], "publication": "ALL305_HOLD", "FORM": "PRIVATE_PROPOSAL_NOT_ACTIVATED"}
-    (out / "witness-refresh.json").write_bytes(canonical(report))
-    return report
+            intent=entry['witnessIntent']
+            fixture=witness_call('SNAPSHOT_MISSING',lambda:snapshot['records'][intent['fixtureName']],'refresh_metadata')
+            observed=witness_call('POINTER_REPRESENTATION',lambda:read_pointer(load(checked_local_file(fixture['path'],evidence=True)),intent['fixturePointer']),'refresh_metadata')
+            sources={path:current_sources[path] for path in entry['sourceHashes']}
+            witness={'status':'PASS','evidenceLevel':'NEW_FIXTURE_OBSERVED','metadataIds':[entry['id']],'sourceHashes':sources,'dependencyFingerprint':dependencies,'pointer':entry['pointer'],'observed':observed,'fixturePointer':intent['fixturePointer'],'testClass':intent['testClass'],'testMethod':intent['testMethod'],'fullSourceFingerprintAtExecution':snapshot['sourceFingerprint'],'fixture':fixture,'historicalIntent':historical_intent_link(old),**{key:snapshot['records'][key] for key in ('runtimeReceipt','audit','junit')}}
+            for key in ('authenticationMechanism','pageableResolver'):
+                if key in intent:witness[key]=witness_call('RELATED_PROVENANCE',lambda:snapshot['records'][intent[key]],'refresh_metadata')
+            witness_call('FIXTURE_AUDIT',lambda:fixture_receipt_chain(witness,expected_source=snapshot['sourceFingerprint']),'fixture_receipt_chain')
+            operation,field=witness_call('POINTER_REPRESENTATION',lambda:pointer_parent(document,entry['pointer']),'refresh_metadata')
+            entry.update(sourceHashes=sources,operationSha256=digest(canonical(operation)))
+            if entry['approval']!='API01B_RECON_R1_CONDITIONAL_G_R_STATUS_ONLY':
+                value=witness_call('POINTER_REPRESENTATION',lambda:r2_metadata_value(entry,witness,rows[entry['rowId']],operation,document),'r2_metadata_value')
+                if value!=entry['value']:raise WitnessRefusal('POINTER_REPRESENTATION')
+            elif observed!=entry['value']:raise WitnessRefusal('POINTER_REPRESENTATION')
+            wp=witness_dir/(entry['id']+'.json');wp.write_bytes(canonical(witness));written+=1
+            entry.update(receipt=wp.relative_to(ROOT).as_posix(),receiptSha256=digest(wp.read_bytes()))
+            ledger['entries'].append(entry);dispositions.append({'id':entry['id'],'disposition':'ELIGIBLE','dimension':entry.get('scope','EXACT_PRIVATE_REPRESENTATION_ONLY'),'publication':'HOLD'})
+        except (ValueError,KeyError,AssertionError,IndexError) as error:
+            guard=error.guard if isinstance(error,WitnessRefusal) else 'UNKNOWN_REFUSAL';held_reasons[guard]=held_reasons.get(guard,0)+1
+            if len(held_hashes)<16:held_hashes.append(digest(entry['id'].encode()))
+            witness_note(state='FAIL',guard=guard,entryHashes=held_hashes)
+            dispositions.append({'id':entry['id'],'disposition':'HOLD','reason':guard,'publication':'HOLD'})
+        witness_note(eligible=len(ledger['entries']),partialFiles=written,held=sum(held_reasons.values()),heldReasons=held_reasons,entryHashes=held_hashes)
+    if len(ledger['entries'])!=176:raise WitnessRefusal('METADATA_APPLY')
+    original_ids={e['id'] for e in historical['entries']}|set(historical['pendingCandidateIds'])
+    ledger['pendingCandidateIds']=sorted(original_ids-{e['id'] for e in ledger['entries']})
+    if set(ledger['pendingCandidateIds'])!=set(historical['pendingCandidateIds']):raise WitnessRefusal('PENDING_INVENTORY')
+    manual=witness_call('MANUAL_ANCHOR',lambda:current_manual(out),'current_manual')
+    witness_call('METADATA_APPLY',lambda:apply_metadata(document,ledger,inventory,boundary,dependencies,manual_document=manual),'apply_metadata')
+    if source_fingerprint()!=snapshot['sourceFingerprint']:raise WitnessRefusal('FIXTURE_SOURCE')
+    witness_note(applied=176,chainsVerified=176)
+    (out/'current-metadata.json').write_bytes(canonical(ledger))
+    report={'sourceFingerprint':source_fingerprint(),'dependencyFingerprint':dependencies,'ledgerSha256':digest((out/'current-metadata.json').read_bytes()),'fixtureRun':snapshot['runId'],'historicalCorrectionsReviewed':176,'dispositions':dispositions,'pendingCandidateIds':ledger['pendingCandidateIds'],'publication':'ALL305_HOLD','FORM':'PRIVATE_PROPOSAL_NOT_ACTIVATED'}
+    (out/'witness-refresh.json').write_bytes(canonical(report));return report
 
 
 CI_INPUTS = "ci/api01b-inputs.json"
@@ -903,6 +1053,7 @@ def ci_manifest(*, strict_checkout=False):
         raise ValueError("Unreviewed container identity")
     if len(policy["formCases"]) != 25 or list(policy["formCases"].values()).count(201) != 6:
         raise ValueError("FORM case inventory changed")
+    validate_source_correspondence_policy(policy)
     return policy
 
 
@@ -937,7 +1088,7 @@ def validate_manual_intent(document):
     operations = operations_by_route(document)
     for route, expected in anchors.items():
         if route not in operations or digest(canonical(operations[route])) != expected:
-            raise ValueError("Current bundled manual intent differs")
+            raise WitnessRefusal("MANUAL_ANCHOR")
     return document
 
 
@@ -970,6 +1121,7 @@ def write_ci_json(relative, value):
 def prepare_ci_inputs(inputs=CI_INPUTS):
     if inputs != CI_INPUTS: raise ValueError("Fixed CI manifest required")
     policy = ci_manifest()
+    verify_source_correspondence_checkout(policy)
     result = {"status": "TRACKED_SOURCE_INPUTS_VALIDATED_NOT_RUNTIME_PASS", "sourceFingerprint": source_fingerprint(),
               "ciPolicyFingerprint": ci_policy_fingerprint(), "manifestSha256": digest(ci_source_file(CI_INPUTS).read_bytes()),
               "boundaryRows": 305, "metadataIntents": 176, "candidateIds": 200, "pendingDecisions": 24,
@@ -984,6 +1136,7 @@ def hosted_preflight(expected_source, expected_policy, expected_workflow, candid
     policy=ci_manifest(strict_checkout=True);q=policy["qualification"]
     required={"GITHUB_ACTIONS":"true","RUNNER_ENVIRONMENT":"github-hosted","GITHUB_EVENT_NAME":"push", "GITHUB_REPOSITORY":q["repository"],"GITHUB_REF":q["ref"]}
     if any(os.environ.get(k)!=v for k,v in required.items()):raise ValueError("Unapproved hosted push context")
+    verify_source_correspondence_checkout(policy,strict=True)
     if any(not re.fullmatch(r"[A-Za-z0-9._-]{1,80}",os.environ.get(k,"")) for k in ("ImageOS","ImageVersion")):raise ValueError("Actual runner identity missing")
     if expected_workflow is not None:raise ValueError("Self-referential workflow hash input prohibited")
     if not re.fullmatch(r"[a-f0-9]{40}",candidate_sha or "") or candidate_sha=="0"*40:raise ValueError("Exact reviewed source commit required")
@@ -1602,22 +1755,27 @@ def verify_ci(inputs, image, expected_source=None, expected_policy=None, expecte
     if len(runs) != 2 or len(set(runs)) != 2 or any(not re.fullmatch(r"[a-f0-9]{16}", run) for run in runs):
         raise ValueError("Exactly two independent generation identities required")
     private=[];form=[];counts=[]
-    for run in comparison["runIds"]:
-        out=ROOT/"build/openapi"/run;refresh=qualification_stage("witness-refresh",lambda:refresh_metadata(run,snapshot))
+    for candidate_index,run in enumerate(comparison["runIds"]):
+        slot=("candidate-one","candidate-two")[candidate_index]
+        out=ROOT/"build/openapi"/run;refresh=qualification_stage("witness-refresh",lambda:with_witness_slot(slot,lambda:refresh_metadata(run,snapshot)))
         diagnostic_counts(freshWitnesses=sum(counts)+sum(e["disposition"]=="ELIGIBLE" for e in refresh["dispositions"]))
-        qualification_stage("private-form-validation",lambda:review_run(run))
+        qualification_stage("private-form-validation",lambda:with_witness_slot(slot,lambda:witness_call("CANDIDATE_VALIDATION",lambda:review_run(run),"review_run")))
         for mode in ("--candidate","--form-proposal"):
-            qualification_stage("private-form-validation",lambda:ci_fixed_run(["bash","ci/validate-openapi.sh",mode,run],mode[2:]+"-"+run,timeout=600))
+            qualification_stage("private-form-validation",lambda:with_witness_slot(slot,lambda:witness_call("CANDIDATE_VALIDATION",lambda:ci_fixed_run(["bash","ci/validate-openapi.sh",mode,run],mode[2:]+"-"+run,timeout=600),"verify_ci")))
         private.append((out/"contract-candidate.json").read_bytes());form.append((out/"form-review-candidate.json").read_bytes())
-        qualification_stage("parity-disposition",lambda:verify_expected_parity_block(run,policy))
+        qualification_stage("parity-disposition",lambda:with_witness_slot(slot,lambda:witness_call("PENDING_INVENTORY",lambda:verify_expected_parity_block(run,policy),"verify_ci")))
+        with_witness_slot(slot,lambda:witness_note(state="PASS",guard="VERIFIED"))
         counts.append(sum(e["disposition"]=="ELIGIBLE" for e in refresh["dispositions"]))
     if counts != [176,176]: raise ValueError("Not all approved private corrections have fresh supported witnesses")
-    if private[0]!=private[1] or form[0]!=form[1] or source_fingerprint()!=expected_source: raise ValueError("Private determinism/source changed")
+    def require_determinism():
+        if private[0]!=private[1] or form[0]!=form[1] or source_fingerprint()!=expected_source:raise WitnessRefusal("DETERMINISM")
+    with_witness_slot("final",lambda:witness_call("DETERMINISM",require_determinism,"verify_ci"))
     summary={"status":"HOSTED_TECHNICAL_EXECUTION_PASS_OWNER_REVIEW_REQUIRED","sourceFingerprint":expected_source,"ciPolicyFingerprint":expected_policy,
              "rawRuns":2,"privateDeterministic":True,"formReviewDeterministic":True,"formCasesPerRun":25,"freshCorrectionCounts":counts,
              "pendingDecisions":24,"publicationHolds":305,"FORMMetadata":"NOT_ACTIVATED","actualDart":"NOT_RUN","fullCompatibility":"HOLD","CI_FOUNDATION_VERIFIED":"REQUIRES_OWNER_REVIEW_OF_RUN"}
     diagnostic_counts(freshWitnesses=sum(counts))
-    qualification_stage("cleanup-artifact-safety",lambda: verify_current_runtime_audits(forms, snapshot, runs))
+    qualification_stage("cleanup-artifact-safety",lambda:with_witness_slot("final",lambda:witness_call("FINAL_AUDIT",lambda:verify_current_runtime_audits(forms,snapshot,runs),"verify_current_runtime_audits")))
+    with_witness_slot("final",lambda:witness_note(state="PASS",guard="VERIFIED"))
     return summary
 
 
@@ -1668,7 +1826,7 @@ def stable_regular_bytes(path, limit=65536):
 def diagnostic_state():
     path=ci_output("build/api01b/ci-hosted/diagnostic-state.json");binding=qualification_binding()
     if not path.exists():
-        value={"binding":binding,"stages":{stage:{"state":"NOT_RUN","reason":"NOT_STARTED"} for stage in QUALIFICATION_STAGES},"counts":{"formCases":0,"freshWitnesses":0,"pendingDecisions":24,"publicationHolds":305},"observedIdentities":{},"observedRuntime":{},"archiveEvidence":{},"formEvidence":{},"helperEvidence":{}}
+        value={"binding":binding,"stages":{stage:{"state":"NOT_RUN","reason":"NOT_STARTED"} for stage in QUALIFICATION_STAGES},"counts":{"formCases":0,"freshWitnesses":0,"pendingDecisions":24,"publicationHolds":305},"observedIdentities":{},"observedRuntime":{},"archiveEvidence":{},"formEvidence":{},"helperEvidence":{},"witnessEvidence":{}}
         value["stages"]["cleanup-artifact-safety"]={"state":"UNKNOWN","reason":"NOT_OBSERVED"}
         return value
     value=json.loads(stable_regular_bytes(path),object_pairs_hook=pairs_unique)
@@ -1678,7 +1836,7 @@ def diagnostic_state():
 
 
 def validate_diagnostic_payload(value):
-    if set(value)!={"binding","stages","counts","observedIdentities","observedRuntime","archiveEvidence","formEvidence","helperEvidence"} or value["binding"]!=qualification_binding(): raise ValueError("Diagnostic schema/binding differs")
+    if set(value)!={"binding","stages","counts","observedIdentities","observedRuntime","archiveEvidence","formEvidence","helperEvidence","witnessEvidence"} or value["binding"]!=qualification_binding(): raise ValueError("Diagnostic schema/binding differs")
     if set(value["stages"])!=set(QUALIFICATION_STAGES): raise ValueError("Unexpected diagnostic stage")
     for item in value["stages"].values():
         if set(item)!={"state","reason"} or item["state"] not in DIAGNOSTIC_STATES or item["reason"] not in DIAGNOSTIC_CODES: raise ValueError("Diagnostic enum differs")
@@ -1710,6 +1868,8 @@ def validate_diagnostic_payload(value):
             if type(record[key])!=int or not 0<=record[key]<=maximum:raise ValueError("Unbounded archive diagnostic")
     if not isinstance(value["formEvidence"],dict) or not set(value["formEvidence"])<={"form-one","form-two"}:raise ValueError("Unknown FORM diagnostic slot")
     for evidence in value["formEvidence"].values():launcher.validate_form_evidence(evidence)
+    if not isinstance(value["witnessEvidence"],dict) or not set(value["witnessEvidence"])<={"candidate-one","candidate-two","final"}:raise ValueError("Unsafe witness slots")
+    for slot,record in value["witnessEvidence"].items():validate_witness_evidence(record,slot)
     if not isinstance(value["helperEvidence"],dict):raise ValueError("Helper evidence type differs")
     if value["helperEvidence"]:validate_helper_evidence(value["helperEvidence"])
     if value["stages"]["jvm-helper-preflight"]["state"]=="PASS":
@@ -1760,8 +1920,8 @@ def record_tool_identities(identity):
 def audit_qualification_summaries():
     """Independent strict content/path/current-run audit before the two-path upload."""
     state=diagnostic_state();validate_diagnostic_payload(state)
-    summary={"schema":5,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD","formEvidence":state["formEvidence"],"helperEvidence":state["helperEvidence"]}
-    identities={"schema":5,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"],"archiveEvidence":state["archiveEvidence"]}
+    summary={"schema":6,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD","formEvidence":state["formEvidence"],"helperEvidence":state["helperEvidence"],"witnessEvidence":state["witnessEvidence"]}
+    identities={"schema":6,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"],"archiveEvidence":state["archiveEvidence"]}
     for relative,value in zip(SAFE_SUMMARIES,(summary,identities)):write_ci_json(relative,value)
     return validate_qualification_summaries()
 
@@ -1774,11 +1934,11 @@ def validate_qualification_summaries():
         if canonical(value)!=data: raise ValueError("Noncanonical summary bytes")
         values.append(value);records[relative]=digest(data)
     summary,identities=values
-    if (set(summary)!={"schema","binding","stages","counts","compatibility","publication","formEvidence","helperEvidence"}
-            or type(summary["schema"])!=int or summary["schema"]!=5 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
-            or set(identities)!={"schema","binding","observedIdentities","observedRuntime","archiveEvidence"} or type(identities["schema"])!=int or identities["schema"]!=5
+    if (set(summary)!={"schema","binding","stages","counts","compatibility","publication","formEvidence","helperEvidence","witnessEvidence"}
+            or type(summary["schema"])!=int or summary["schema"]!=6 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
+            or set(identities)!={"schema","binding","observedIdentities","observedRuntime","archiveEvidence"} or type(identities["schema"])!=int or identities["schema"]!=6
             or summary["binding"]!=identities["binding"]):raise ValueError("Unsafe summary schema")
-    payload={"binding":summary["binding"],"stages":summary["stages"],"counts":summary["counts"],"observedIdentities":identities["observedIdentities"],"observedRuntime":identities["observedRuntime"],"archiveEvidence":identities["archiveEvidence"],"formEvidence":summary["formEvidence"],"helperEvidence":summary["helperEvidence"]}
+    payload={"binding":summary["binding"],"stages":summary["stages"],"counts":summary["counts"],"observedIdentities":identities["observedIdentities"],"observedRuntime":identities["observedRuntime"],"archiveEvidence":identities["archiveEvidence"],"formEvidence":summary["formEvidence"],"helperEvidence":summary["helperEvidence"],"witnessEvidence":summary["witnessEvidence"]}
     validate_diagnostic_payload(payload)
     if payload!=diagnostic_state(): raise ValueError("Summary not exact current invocation")
     for relative in SAFE_SUMMARIES:

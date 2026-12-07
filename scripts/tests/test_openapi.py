@@ -558,6 +558,7 @@ class HostedReadinessInputTests(unittest.TestCase):
         files.update(self.policy['inputs']['fixedSourceFiles'])
         files.update(self.policy['rebaselineHistory']['integratedFiles'])
         files.update(self.policy['privateHelperPolicy']['testSupportFiles'])
+        files.update(self.policy['sourceCorrespondence']['files'])
         files.update(self.policy['inputs'][k]['path'] for k in ('boundary','metadata','manual'))
         for name in files:
             target=self.root/name; target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes((source/name).read_bytes())
@@ -735,6 +736,7 @@ class HostedOrchestrationTests(unittest.TestCase):
             count_observer=stack.enter_context(patch.object(api,'diagnostic_counts'))
             stack.enter_context(patch.object(api,'diagnostic_state',return_value={'observedIdentities':{},'observedRuntime':{},'archiveEvidence':{}}))
             stack.enter_context(patch.object(api,'store_diagnostic'))
+            stack.enter_context(patch.object(api,'witness_note'))
             stack.enter_context(patch.object(api,'verify_current_runtime_audits'))
             stack.enter_context(patch.object(api,'verify_bind_negative_inventory'))
             fixed=stack.enter_context(patch.object(api,'ci_fixed_run',return_value=''))
@@ -1142,8 +1144,110 @@ class HelperEvidenceSafetyTests(unittest.TestCase):
         state=api.diagnostic_state();state['helperEvidence']=value;api.store_diagnostic(state)
         with self.assertRaises(ValueError):api.qualification_stage('form-one',lambda:(_ for _ in ()).throw(ValueError('private-canary')))
         api.audit_qualification_summaries();summary=json.loads((self.root/api.SAFE_SUMMARIES[0]).read_text())
-        self.assertEqual(5,summary['schema']);self.assertEqual(value,summary['helperEvidence']);self.assertNotIn('private-canary',json.dumps(summary))
+        self.assertEqual(6,summary['schema']);self.assertEqual(value,summary['helperEvidence']);self.assertNotIn('private-canary',json.dumps(summary))
 
+
+
+class ExactSourceCorrespondenceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
+        patcher=patch.object(api,'ROOT',self.root);patcher.start();self.addCleanup(patcher.stop)
+        self.path='src/main/java/Synthetic.java';file=self.root/self.path;file.parent.mkdir(parents=True)
+        self.native=b'class Synthetic {\n}\n';self.windows=self.native.replace(b'\n',b'\r\n');file.write_bytes(self.native)
+        self.record={'gitBlobOid':api.git_blob_identity(self.native),'gitByteSha256':api.digest(self.native),'workingSha256':api.digest(self.windows),'workingRepresentation':'LF_TO_CRLF','historical':{api.digest(self.windows):{'relation':'EXACT_CRLF'}}}
+    def test_approved_native_and_exact_windows_bytes_have_distinct_actual_hashes(self):
+        records={self.path:self.record};historical=api.digest(self.windows)
+        self.assertEqual(api.digest(self.native),api.checked_source_identity(self.path,historical,records,strict=True))
+        (self.root/self.path).write_bytes(self.windows)
+        self.assertEqual(historical,api.checked_source_identity(self.path,historical,records,strict=False))
+        with self.assertRaises(api.WitnessRefusal) as error:api.checked_source_identity(self.path,historical,records,strict=True)
+        self.assertEqual('SOURCE_TRANSFORM',error.exception.guard)
+    def test_mutation_wrong_blob_and_unapproved_newline_variants_are_refused(self):
+        for data in (self.native+b'// private-canary',self.native.replace(b'\n',b'\r'),self.windows.replace(b'\r\n',b'\n',1)):
+            (self.root/self.path).write_bytes(data)
+            with self.subTest(data=data),self.assertRaises(api.WitnessRefusal):api.checked_source_identity(self.path,api.digest(self.windows),{self.path:self.record},strict=False)
+        (self.root/self.path).write_bytes(self.native);wrong=dict(self.record,gitBlobOid='0'*40)
+        with self.assertRaises(api.WitnessRefusal):api.checked_source_identity(self.path,api.digest(self.windows),{self.path:wrong},strict=True)
+    def test_substantive_historical_hash_is_never_normalized_into_current_proof(self):
+        historical=api.digest(b'class Different {\r\n}\r\n');self.record['historical'][historical]={'relation':'SUBSTANTIVE_CURRENT_CHANGE'}
+        with self.assertRaises(api.WitnessRefusal) as error:api.checked_source_identity(self.path,historical,{self.path:self.record},strict=True)
+        self.assertEqual('HISTORICAL_SOURCE_CHANGED',error.exception.guard)
+        self.assertEqual(api.digest(self.native),api.checked_source_identity(self.path,records={self.path:self.record},strict=True))
+    def test_stale_fixture_source_dependency_and_missing_snapshot_have_exact_guards(self):
+        snapshot={'runId':'a'*16,'sourceFingerprint':'old','dependencyFingerprint':'old-deps'}
+        with patch.object(api,'source_fingerprint',return_value='current'),patch.object(api,'dependency_fingerprint',return_value='current-deps'):
+            with self.assertRaises(api.WitnessRefusal) as error:api.refresh_metadata('b'*16,snapshot)
+            self.assertEqual('FIXTURE_SOURCE',error.exception.guard)
+            snapshot['sourceFingerprint']='current'
+            with self.assertRaises(api.WitnessRefusal) as error:api.refresh_metadata('b'*16,snapshot)
+            self.assertEqual('DEPENDENCY_IDENTITY',error.exception.guard)
+            snapshot['dependencyFingerprint']='current-deps'
+            with self.assertRaises(api.WitnessRefusal) as error:api.refresh_metadata('b'*16,snapshot)
+            self.assertEqual('SNAPSHOT_MISSING',error.exception.guard)
+    def test_full_305_row_boundary_uses_exact_reviewed_native_source_projection(self):
+        source=Path(__file__).resolve().parents[2];policy=json.loads((source/api.CI_INPUTS).read_text(encoding='utf-8'));records=policy['sourceCorrespondence']['files']
+        for path,record in records.items():
+            raw=(source/path).read_bytes()
+            if api.digest(raw)!=record['gitByteSha256']:
+                self.assertEqual(record['workingSha256'],api.digest(raw));self.assertEqual('LF_TO_CRLF',record['workingRepresentation']);raw=raw.replace(b'\r\n',b'\n')
+            self.assertEqual(record['gitByteSha256'],api.digest(raw));self.assertEqual(record['gitBlobOid'],api.git_blob_identity(raw))
+            dest=self.root/path;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(raw)
+        target=self.root/api.CI_INPUTS;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(api.canonical(policy))
+        boundary=json.loads((source/policy['inputs']['boundary']['path']).read_text(encoding='utf-8'));inventory={'mappings':[m for row in boundary['rows'] for m in row['runtimeMappings']]};document={'paths':{}}
+        for row in boundary['rows']:
+            if row['relation'] in {'matched','generated-only'}:
+                method,path=row['route'].split(' ',1);document['paths'].setdefault(path,{})[method.lower()]={}
+        with patch.dict(os.environ,{'GITHUB_ACTIONS':'true'}):
+            result=api.validate_boundary(boundary,inventory,document)
+            self.assertEqual(305,result['rows']);self.assertEqual(305,len(result['held']))
+            for path,record in records.items():
+                for expected,historical in record['historical'].items():
+                    if historical['relation']=='SUBSTANTIVE_CURRENT_CHANGE':
+                        with self.assertRaises(api.WitnessRefusal):api.checked_source_identity(path,expected,records,strict=True)
+                    else:api.checked_source_identity(path,expected,records,strict=True)
+
+
+class WitnessDiagnosticSafetyTests(unittest.TestCase):
+    setUp=HostedCorrectionDiagnosticsTests.setUp
+    def test_precise_failure_preserves_partial_and_verified_counts_without_private_data(self):
+        def failure():
+            api.witness_note(runId='a'*16,fixtureRunId='b'*16,reviewed=2,eligible=1,partialFiles=1,held=1,heldReasons={'FIXTURE_AUDIT':1},entryHashes=[api.digest(b'approved-entry-id')])
+            raise api.WitnessRefusal('FIXTURE_AUDIT')
+        with self.assertRaises(api.WitnessRefusal):api.qualification_stage('witness-refresh',lambda:api.with_witness_slot('candidate-one',failure))
+        api.audit_qualification_summaries();summary=json.loads((self.root/api.SAFE_SUMMARIES[0]).read_text())
+        record=summary['witnessEvidence']['candidate-one'];self.assertEqual(6,summary['schema']);self.assertEqual('FIXTURE_AUDIT',record['guard']);self.assertEqual(1,record['partialFiles']);self.assertEqual(0,record['chainsVerified']);self.assertEqual(0,summary['counts']['freshWitnesses']);self.assertNotIn('approved-entry-id',json.dumps(summary))
+    def test_unknown_guard_unbounded_counts_and_false_success_are_rejected(self):
+        for key,value in [('guard','private-canary'),('reviewed',177),('state','PASS'),('sourceHash','private-path'),('entryHashes',['raw-private-id'])]:
+            record=api.new_witness_evidence();record[key]=value
+            with self.subTest(key=key),self.assertRaises(ValueError):api.validate_witness_evidence(record,'candidate-one')
+        record=api.new_witness_evidence();record.update(reviewed=1,eligible=1,partialFiles=1,chainsVerified=1)
+        with self.assertRaises(ValueError):api.validate_witness_evidence(record,'candidate-one')
+    def test_historical_intent_link_preserves_all_immutable_fields(self):
+        import copy
+        historical={'id':'synthetic','sourceHashes':{'src/main/Synthetic.java':'a'*64},'pointer':'/paths/~1x/get/security','value':[{'BearerAuth':[]}],'handlers':['Synthetic.handler'],'scope':'AUTHENTICATION_ONLY','approval':'OWNER','action':'ADD'}
+        path=self.root/'src/openapi/resources/openapi-contract-metadata.json';path.parent.mkdir(parents=True);path.write_bytes(api.canonical({'entries':[historical]}))
+        current=copy.deepcopy(historical);current['sourceHashes']={'src/main/Synthetic.java':'b'*64};receipt={'historicalIntent':api.historical_intent_link(historical)}
+        api.validate_historical_intent_link(current,receipt)
+        for key,value in [('value',[]),('handlers',['Other.handler']),('scope','OTHER'),('pointer','/paths/~1other/get/security')]:
+            bad=copy.deepcopy(current);bad[key]=value
+            with self.subTest(key=key),self.assertRaises(api.WitnessRefusal):api.validate_historical_intent_link(bad,receipt)
+
+
+
+class WitnessFixtureGuardTests(unittest.TestCase):
+    setUp=ContractReviewTests.setUp
+    def test_malformed_target_junit_has_fixed_guard(self):
+        receipt=api.load(self.root/self.entry['receipt']);path=self.root/receipt['junit']['path'];path.write_bytes(b'<malformed private-canary')
+        receipt['junit']['sha256']=api.digest(path.read_bytes());audit_path=self.root/receipt['audit']['path'];audit=api.load(audit_path);audit['files'][receipt['junit']['originalPath']]=receipt['junit']['sha256'];audit_path.write_bytes(api.canonical(audit));receipt['audit']['sha256']=api.digest(audit_path.read_bytes())
+        with self.assertRaises(api.WitnessRefusal) as error:api.fixture_receipt_chain(receipt)
+        self.assertEqual('JUNIT_IDENTITY',error.exception.guard);self.assertNotIn('private-canary',str(error.exception))
+    def test_wrong_fixture_invocation_and_changed_audit_have_distinct_guards(self):
+        receipt=api.load(self.root/self.entry['receipt']);path=self.root/receipt['fixture']['path'];data=api.load(path);data['runId']='c'*16;path.write_bytes(api.canonical(data));receipt['fixture']['sha256']=api.digest(path.read_bytes());audit_path=self.root/receipt['audit']['path'];audit=api.load(audit_path);audit['files'][receipt['fixture']['originalPath']]=receipt['fixture']['sha256'];audit_path.write_bytes(api.canonical(audit));receipt['audit']['sha256']=api.digest(audit_path.read_bytes())
+        with self.assertRaises(api.WitnessRefusal) as error:api.fixture_receipt_chain(receipt)
+        self.assertEqual('FIXTURE_INVOCATION',error.exception.guard)
+        receipt['audit']['sha256']='0'*64
+        with self.assertRaises(api.WitnessRefusal) as error:api.fixture_receipt_chain(receipt)
+        self.assertEqual('FIXTURE_AUDIT',error.exception.guard)
 
 
 if __name__ == "__main__": unittest.main()
