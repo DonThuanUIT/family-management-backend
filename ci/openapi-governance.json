@@ -34,5 +34,22 @@
   "timeoutSeconds": 30,
   "maxInputBytes": 8388608,
   "maxOutputBytes": 8388608,
-  "reportFiles": ["result.json", "changes.json", "summary.md"]
+  "reportFiles": [
+    "result.json",
+    "changes.json",
+    "summary.md"
+  ],
+  "parser": {
+    "name": "yaml",
+    "version": "2.8.2",
+    "url": "https://registry.npmjs.org/yaml/-/yaml-2.8.2.tgz",
+    "asset": "yaml-2.8.2.tgz",
+    "sha256": "bf99551503fa80b353bab949227e18bd05f28b4f3117b593614f478e37c443b2",
+    "integrity": "sha512-mplynKqc1C2hTVYxd0PU2xQAc22TI1vShAYGksCCfxbn/dFwnHTNi1bvYsBTkhdUNtGIf5xNOg938rrSSYvS9A==",
+    "shasum": "5694f25eca0ce9c3e7a9d9e00ce0ddabbd9e35c5",
+    "manifestSha256": "a2388a2284bc4ea52c010f068c7a01a384717783b27518d21a8584294a275a63",
+    "entry": "package/dist/index.js",
+    "node": ">= 14.6",
+    "dependencies": {}
+  }
 }

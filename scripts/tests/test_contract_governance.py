@@ -241,7 +241,7 @@ class ManualAdapterTests(unittest.TestCase):
         def container(work, command, node=False):
             calls.append(command)
             if node:
-                guard = {"schemaVersion": 1, "files": [{"path": f["path"], "sha256": f["sha256"]} for f in snapshot["files"]], "references": [], "parserVersion": "model"}
+                guard = {"schemaVersion": 1, "files": [{"path": f["path"], "sha256": f["sha256"]} for f in snapshot["files"]], "references": [], "parserVersion": g.PARSER["version"], "parserArchiveSha256": g.PARSER["sha256"], "parserManifestSha256": g.PARSER["manifestSha256"]}
                 if fail == "guard-hash": guard["files"][0]["sha256"] = "0" * 64
                 if fail == "guard-outside": guard["references"] = [{"from": "docker/swagger/openapi.yaml", "target": "ci/redocly.yaml", "sha256": "0" * 64}]
                 (work / "out/reference-guard.json").write_bytes(g.canonical(guard))
@@ -253,7 +253,7 @@ class ManualAdapterTests(unittest.TestCase):
                 if fail == "source-mutated": (work / "input/docker/swagger/openapi.yaml").write_bytes(b"tampered")
                 return subprocess.CompletedProcess([], 1 if fail == "bundle" else 0, b"", b"")
             return subprocess.CompletedProcess([], 1 if fail == "lint" else 0, b"[]", b"")
-        with patch.object(g, "manual_snapshot", return_value=(snapshot, contents)), patch.object(g, "git_blob", return_value=config), patch.dict(g.MANUAL_ADAPTER, {"configSha256": g.digest(config)}), patch.object(g, "verify_redocly_image", return_value={"image": g.MANUAL_ADAPTER["image"], "imageId": "sha256:" + "1" * 64, "platform": "linux-amd64"}), patch.object(g, "redocly_container", side_effect=container):
+        with patch.object(g, "materialize_parser", return_value={"version":g.PARSER["version"],"archiveSha256":g.PARSER["sha256"],"manifestSha256":g.PARSER["manifestSha256"],"files":[]}), patch.object(g, "manual_snapshot", return_value=(snapshot, contents)), patch.object(g, "git_blob", return_value=config), patch.dict(g.MANUAL_ADAPTER, {"configSha256": g.digest(config)}), patch.object(g, "verify_redocly_image", return_value={"image": g.MANUAL_ADAPTER["image"], "imageId": "sha256:" + "1" * 64, "platform": "linux-amd64"}), patch.object(g, "redocly_container", side_effect=container):
             result = g.bundle_manual("repo", "a" * 40)
         return result, calls
 
@@ -299,12 +299,12 @@ class ManualAdapterTests(unittest.TestCase):
         with patch.object(g, "docker_call", return_value=remote), self.assertRaises(g.Rejected): g.verify_redocly_image()
 
     def test_container_is_offline_readonly_and_never_pulls(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(g, "docker_call", return_value=subprocess.CompletedProcess([], 0, b"", b"")) as call:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(g, "owned_container_user", return_value="1001:1001"), patch.object(g, "docker_call", return_value=subprocess.CompletedProcess([], 0, b"", b"")) as call:
             g.redocly_container(Path(tmp), ["--version"])
             args = call.call_args.args[0]
             self.assertEqual("none", args[args.index("--network") + 1]); self.assertEqual("never", args[args.index("--pull") + 1])
             self.assertIn("--read-only", args); self.assertIn("no-new-privileges", args)
-            self.assertEqual(3, sum(x.endswith(",readonly") for x in args))
+            self.assertEqual(4, sum(x.endswith(",readonly") for x in args)); self.assertEqual("1001:1001", args[args.index("--user")+1])
 
     def test_timeout_cleanup_only_owns_recorded_cid_and_label(self):
         calls = []; cid = "c" * 64; run_id = None
@@ -318,7 +318,7 @@ class ManualAdapterTests(unittest.TestCase):
             if args[:2] == ["container", "inspect"]:
                 return subprocess.CompletedProcess([], 0, g.canonical([{"Id": cid, "Config": {"Labels": {"api01c.c0.run": run_id}}}]), b"")
             return subprocess.CompletedProcess([], 0, b"", b"")
-        with tempfile.TemporaryDirectory() as tmp, patch.object(g, "docker_call", side_effect=docker), self.assertRaises(g.Rejected): g.redocly_container(Path(tmp), ["--version"])
+        with tempfile.TemporaryDirectory() as tmp, patch.object(g, "owned_container_user", return_value="1001:1001"), patch.object(g, "docker_call", side_effect=docker), self.assertRaises(g.Rejected): g.redocly_container(Path(tmp), ["--version"])
         self.assertEqual(["container", "rm", "--force", cid], calls[-1])
         self.assertFalse(any("prune" in c or "ps" in c for c in calls))
 
@@ -330,14 +330,14 @@ class ManualAdapterTests(unittest.TestCase):
         data = g.canonical(document())
         provenance = {"source": {"revision": "a" * 40, "manifestSha256": "1" * 64}, "sourceYamlSha256": "2" * 64,
                       "referencedFiles": [], "config": {"revision": g.MANUAL_ADAPTER["trustedConfigRevision"], "sha256": g.MANUAL_ADAPTER["configSha256"]},
-                      "validatorBundler": {"image": g.MANUAL_ADAPTER["image"], "version": "2.81.0", "guardSha256": "3" * 64},
+                      "validatorBundler": {"image": g.MANUAL_ADAPTER["image"], "version": "2.81.0", "guardSha256": "3" * 64, "parserArchiveSha256": g.PARSER["sha256"], "parserManifestSha256": g.PARSER["manifestSha256"]},
                       "bundleSha256": g.digest(data), "validation": {"yamlReportSha256": "4" * 64, "jsonReportSha256": "5" * 64}}
         modeled, _ = ProtocolTests().compare()
         private_provenance = []
         with patch.object(g, "bundle_manual", return_value=(data, provenance)) as bundle, patch.object(g, "compare", return_value=modeled):
             receipt = g.compare_manual(POLICY, g.digest(POLICY), "repo", "a" * 40, "b" * 40, "archive", "linux-amd64", provenance_sink=private_provenance)
         self.assertEqual([provenance, provenance], private_provenance)
-        self.assertEqual([("repo", "a" * 40), ("repo", "b" * 40)], [c.args for c in bundle.call_args_list])
+        self.assertEqual([("repo", "a" * 40, None), ("repo", "b" * 40, None)], [c.args for c in bundle.call_args_list])
         self.assertEqual(2, len(receipt["manualInputs"]))
         self.assertNotIn(b"docker/swagger", b"".join(g.report_bytes(receipt).values()))
         receipt["manualInputs"][0]["configSha256"] = "0" * 64
@@ -387,7 +387,7 @@ LIMITS = {"abnormalCleanup": "NOT_RUN", "hostileProcessContainment": "NOT_RUN", 
 def empty_evidence():
     return {"tool": {"version": "NOT_RUN", "versionOutputSha256": "NOT_RUN"},
             "redocly": {"imageSha256": g.MANUAL_ADAPTER["image"].split("sha256:")[1], "imageId": "NOT_RUN", "version": "NOT_RUN", "parserVersion": "NOT_RUN", "nodeVersion": "NOT_RUN", "nodeBinarySha256": "NOT_RUN", "inputReadable": False, "outputWritable": False},
-            "manual": [], "comparisons": [], "native101Disposition": dict(NATIVE101_DISPOSITION), "nativeDiagnostics": [], "stageDiagnostics": [], "determinism": [], "cleanup": {"status": "NOT_RUN", "resources": []}, "limitations": dict(LIMITS)}
+            "manual": [], "comparisons": [], "permissions": {}, "parserIdentity": {}, "native101Disposition": dict(NATIVE101_DISPOSITION), "nativeDiagnostics": [], "stageDiagnostics": [], "determinism": [], "cleanup": {"status": "NOT_RUN", "resources": []}, "limitations": dict(LIMITS)}
 
 
 def safe_manual_evidence(p):
@@ -399,7 +399,7 @@ def safe_manual_evidence(p):
             "references": [{"from": g.digest(f["from"].encode()), "target": g.digest(f["target"].encode()), "sha256": f["sha256"]} for f in p["referencedFiles"]],
             "configRevision": p["config"]["revision"], "configSha256": p["config"]["sha256"],
             "imageSha256": image["image"].split("sha256:")[1], "imageId": image["imageId"].removeprefix("sha256:"),
-            "validatorVersion": image["version"], "parserVersion": image["parserVersion"], "guardSha256": image["guardSha256"],
+            "validatorVersion": image["version"], "parserVersion": image["parserVersion"], "guardSha256": image["guardSha256"], "parserArchiveSha256": image["parserArchiveSha256"], "parserManifestSha256": image["parserManifestSha256"],
             "bundleSha256": p["bundleSha256"], "validation": dict(p["validation"])}
 
 
@@ -426,9 +426,9 @@ def expected_case_observation(name, observed, exits):
     return observed == "CHECK" and exits == []
 
 
-NATIVE_PROBES = {"ROOT_VERSION_STANDALONE": ("VERSION", [0]), "ROOT_VERSION_CONFIG": ("VERSION_CONFIG", [0]),
-                 "ROOT_LONG_VERSION_CONFIG": ("VERSION_CONFIG", [0]), "VALID_COMPARISON": ("BREAKING", [0]),
-                 "PARSER_UNKNOWN_OPTION": ("PARSER_OPTION", [100]), "PARSER_INVALID_ENUM": ("PARSER_ENUM", [100]),
+NATIVE_PROBES = {"ROOT_VERSION_STANDALONE": ("VERSION", [0]), "ROOT_VERSION_CONFIG": ("VERSION_CONFIG", [100]),
+                 "ROOT_LONG_VERSION_CONFIG": ("VERSION_CONFIG", [100]), "VALID_COMPARISON": ("BREAKING", [0]),
+                 "PARSER_UNKNOWN_OPTION": ("PARSER_OPTION", [100]), "PARSER_INVALID_ENUM": ("PARSER_ENUM", [100]), "VALID_DIFF_COMPARISON": ("DIFF", [0]),
                  "MISSING_COMPARISON_OPERAND": ("MISSING_OPERAND", [100]), "NODE_STARTUP": ("NODE_STARTUP", [0])}
 REFERENCE_REASONS = {"REFERENCE_ROOT_ALLOWED_LOCAL": "GUARD_OK", "REFERENCE_ROOT_ESCAPE_REJECTED": "GUARD_REF_OUTSIDE_ROOT",
                      "REFERENCE_REMOTE_REJECTED": "GUARD_REF_EXTERNAL", "REFERENCE_ABSOLUTE_REJECTED": "GUARD_REF_EXTERNAL",
@@ -439,11 +439,13 @@ def native_probe_pass(diagnostic):
     g.validate_process_diagnostic(diagnostic)
     if diagnostic["observedExit"] not in diagnostic["expectedExits"]: return False
     category = diagnostic["category"]
-    if category in {"VERSION", "VERSION_CONFIG"}:
+    if category == "VERSION_CONFIG":
+        return diagnostic["stdoutClass"] == "EMPTY" and diagnostic["stderrClass"] == "OTHER"
+    if category == "VERSION":
         return diagnostic["stdoutClass"] == "VERSION" and diagnostic["stderrClass"] == "EMPTY"
     if category == "NODE_STARTUP":
         return diagnostic["stdoutClass"] == "NODE_VERSION" and diagnostic["stderrClass"] == "EMPTY"
-    if category == "BREAKING":
+    if category in {"BREAKING", "DIFF"}:
         return diagnostic["stdoutClass"] == "JSON" and diagnostic["stderrClass"] == "EMPTY"
     if category == "PARSER_OPTION": return diagnostic["stderrClass"] == "INVALID_OPTION"
     if category == "PARSER_ENUM": return diagnostic["stderrClass"] == "INVALID_ENUM"
@@ -474,9 +476,14 @@ def validate_recoverable_evidence(evidence, ids, cases, aggregate):
     g.require(isinstance(evidence, dict) and set(evidence) == set(empty_evidence()))
     g.require(evidence["limitations"] == LIMITS)
     g.require(evidence["native101Disposition"] == NATIVE101_DISPOSITION)
+    parser_expected = {"version":g.PARSER["version"],"archiveSha256":g.PARSER["sha256"],"manifestSha256":g.PARSER["manifestSha256"]}
+    if evidence["parserIdentity"]: g.require(evidence["parserIdentity"] == parser_expected)
+    if aggregate == "PASS": g.require(evidence["parserIdentity"] == parser_expected)
+    if evidence["permissions"]: g.validate_permissions(evidence["permissions"])
+    if aggregate == "PASS": g.validate_permissions(evidence["permissions"])
     for key in ("nativeDiagnostics", "stageDiagnostics"):
         rows = evidence[key]
-        g.require(isinstance(rows, list) and len(rows) <= (8 if key == "nativeDiagnostics" else 64))
+        g.require(isinstance(rows, list) and len(rows) <= (9 if key == "nativeDiagnostics" else 64))
         g.require(len({r["id"] for r in rows}) == len(rows))
         for row in rows:
             g.require(set(row) == {"id", "diagnostic"})
@@ -512,7 +519,7 @@ def validate_recoverable_evidence(evidence, ids, cases, aggregate):
     manual = evidence["manual"]
     g.require(isinstance(manual, list) and len(manual) <= 4)
     for item in manual:
-        expected_keys = {"sourceRevision", "sourceYamlSha256", "sourceManifestSha256", "files", "references", "configRevision", "configSha256", "imageSha256", "imageId", "validatorVersion", "parserVersion", "guardSha256", "bundleSha256", "validation"}
+        expected_keys = {"sourceRevision", "sourceYamlSha256", "sourceManifestSha256", "files", "references", "configRevision", "configSha256", "imageSha256", "imageId", "validatorVersion", "parserVersion", "guardSha256", "parserArchiveSha256", "parserManifestSha256", "bundleSha256", "validation"}
         g.require(isinstance(item, dict) and set(item) == expected_keys)
         for key in {"sourceYamlSha256", "sourceManifestSha256", "configSha256", "imageSha256", "imageId", "guardSha256", "bundleSha256"}:
             g.require(isinstance(item[key], str) and bool(g.HEX.fullmatch(item[key])))
@@ -520,9 +527,9 @@ def validate_recoverable_evidence(evidence, ids, cases, aggregate):
         snapshot, contents = g.manual_snapshot(MODULE.parents[1], item["sourceRevision"])
         g.require(item["sourceManifestSha256"] == snapshot["manifestSha256"] and item["sourceYamlSha256"] == g.digest(contents["docker/swagger/openapi.yaml"]))
         g.require(item["files"] == [{"id": g.digest(f["path"].encode()), "sha256": f["sha256"], "blob": f["blob"], "bytes": f["bytes"]} for f in snapshot["files"]])
-        g.require(item["configSha256"] == g.MANUAL_ADAPTER["configSha256"] and item["guardSha256"] == g.digest(g.MANUAL_REFERENCE_GUARD.encode()))
+        g.require(item["configSha256"] == g.MANUAL_ADAPTER["configSha256"] and item["guardSha256"] == g.digest(g.MANUAL_REFERENCE_GUARD.encode()) and item["parserArchiveSha256"] == g.PARSER["sha256"] and item["parserManifestSha256"] == g.PARSER["manifestSha256"])
         g.require(item["imageSha256"] == image["imageSha256"] and item["imageId"] == image["imageId"])
-        g.require(item["validatorVersion"] == image["version"] == "2.81.0" and item["parserVersion"] == image["parserVersion"] and bool(re.fullmatch(r"\d+\.\d+\.\d+", item["parserVersion"])))
+        g.require(item["validatorVersion"] == image["version"] == "2.81.0" and item["parserVersion"] == image["parserVersion"] == g.PARSER["version"])
         g.require(isinstance(item["files"], list) and 0 < len(item["files"]) <= 64 and len({f["id"] for f in item["files"]}) == len(item["files"]))
         file_map = {}
         for f in item["files"]:
@@ -678,10 +685,11 @@ def actual_linux_qualification(args):
             operands = [work / "probe-base.json", work / "probe-candidate.json"]
             for path in operands: path.write_bytes(base_bytes)
             semantic_command = ["breaking", "--format", "json", "--fail-on", "WARN", "--allow-external-refs=false", *map(str, operands)]
+            diff_command = ["diff", "--format", "json", "--allow-external-refs=false", *map(str, operands)]
             probe_commands = [("ROOT_VERSION_STANDALONE", ["-v"], True), ("ROOT_VERSION_CONFIG", ["-v"], False),
                               ("ROOT_LONG_VERSION_CONFIG", ["--version"], False), ("VALID_COMPARISON", semantic_command, False),
                               ("PARSER_UNKNOWN_OPTION", [*semantic_command, "--api01c-unsupported-flag"], False),
-                              ("PARSER_INVALID_ENUM", [*semantic_command, "--exclude-elements", "xxx"], False),
+                              ("VALID_DIFF_COMPARISON", diff_command, False), ("PARSER_INVALID_ENUM", [*diff_command, "--exclude-elements", "xxx"], False),
                               ("MISSING_COMPARISON_OPERAND", semantic_command[:-1], False)]
             native_results = {}
             for probe_id, command, standalone in probe_commands:
@@ -760,10 +768,13 @@ def actual_linux_qualification(args):
                 root_doc = document(); root_doc["components"] = {"schemas": {"Item": {"$ref": ref}}}
                 files = {"docker/swagger/openapi.yaml": g.canonical(root_doc), "docker/swagger/parts/item.yaml": b'{"type":"string"}\n'}
                 for name, data in files.items(): (work / "input" / name).write_bytes(data)
+                parser = g.materialize_parser(args.parser_archive, work / "parser")
+                result["evidence"]["parserIdentity"] = {k:parser[k] for k in ("version","archiveSha256","manifestSha256")}
+                (work / "guard/parser.json").write_bytes(g.canonical(parser))
                 (work / "guard/guard.cjs").write_bytes(g.MANUAL_REFERENCE_GUARD.encode())
                 (work / "guard/inputs.json").write_bytes(g.canonical({"files": [{"path": n, "sha256": g.digest(d)} for n, d in files.items()]}))
                 if label == "REFERENCE_ROOT_ALLOWED_LOCAL":
-                    node_script = "const fs=require('fs'),c=require('crypto');let inputReadable=false,outputWritable=false;try{const m=JSON.parse(fs.readFileSync('/guard/inputs.json'));for(const f of m.files)fs.accessSync('/input/'+f.path,fs.constants.R_OK);inputReadable=true}catch(_){}try{fs.writeFileSync('/out/node-permission-probe','NODE_PERMISSION_PROBE\\n',{flag:'wx'});outputWritable=true}catch(_){}process.stdout.write(JSON.stringify({nodeVersion:process.versions.node,nodeBinarySha256:c.createHash('sha256').update(fs.readFileSync(process.execPath)).digest('hex'),inputReadable,outputWritable}))"
+                    node_script = "const fs=require('fs'),c=require('crypto');let inputReadable=false,outputWritable=false;const ro=p=>{try{fs.writeFileSync(p+'/c0-readonly-probe','probe',{flag:'wx'});return false}catch(e){return e.code==='EROFS'}};try{const m=JSON.parse(fs.readFileSync('/guard/inputs.json'));for(const f of m.files)fs.accessSync('/input/'+f.path,fs.constants.R_OK);inputReadable=true}catch(_){}try{fs.writeFileSync('/out/node-permission-probe','NODE_PERMISSION_PROBE\\n',{flag:'wx',mode:0o600});const d=fs.statSync('/out'),f=fs.lstatSync('/out/node-permission-probe');const proof={uid:process.getuid(),gid:process.getgid(),outputUid:d.uid,outputGid:d.gid,outputMode:d.mode&511,outputFileUid:f.uid,outputFileGid:f.gid,outputFileMode:f.mode&511,outputRegular:f.isFile()&&f.nlink===1,inputReadOnly:ro('/input'),guardReadOnly:ro('/guard'),configReadOnly:ro('/config'),parserReadOnly:ro('/parser')};fs.writeFileSync('/out/permission-identity.json',JSON.stringify(proof),{flag:'wx',mode:0o600});outputWritable=true}catch(_){}process.stdout.write(JSON.stringify({nodeVersion:process.versions.node,nodeBinarySha256:c.createHash('sha256').update(fs.readFileSync(process.execPath)).digest('hex'),inputReadable,outputWritable}))"
                     node = g.redocly_container(work, ["-e", node_script], node=True)
                     try:
                         identity = g.strict_json(node.stdout)
@@ -774,11 +785,15 @@ def actual_linux_qualification(args):
                     except (ValueError, KeyError, TypeError):
                         result["evidence"]["redocly"].update(nodeVersion="UNKNOWN", nodeBinarySha256="UNKNOWN")
                     result["evidence"]["nativeDiagnostics"].append({"id": "NODE_STARTUP", "diagnostic": g.process_diagnostic("NODE_STARTUP", [0], node.returncode, node.stdout, node.stderr)})
+                    result["evidence"]["permissions"] = g.verify_output_probe(work)
                 guard_result = g.redocly_container(work, ["/guard/guard.cjs"], node=True)
                 diagnostic = g.guard_observation(guard_result)
                 result["evidence"]["stageDiagnostics"].append({"id": label, "diagnostic": diagnostic})
                 if should_pass:
                     allowed = g.strict_json((work / "out/reference-guard.json").read_bytes()) if guard_result.returncode == 0 else {}
+                    if guard_result.returncode == 0:
+                        g.require(allowed.get("parserVersion") == g.PARSER["version"] and allowed.get("parserArchiveSha256") == g.PARSER["sha256"] and allowed.get("parserManifestSha256") == g.PARSER["manifestSha256"])
+                        result["evidence"]["redocly"]["parserVersion"] = allowed["parserVersion"]
                     passed = diagnostic["reason"] == "GUARD_OK" and guard_result.returncode == 0 and allowed.get("references") == [{"from": "docker/swagger/openapi.yaml", "target": "docker/swagger/parts/item.yaml", "sha256": g.digest(files["docker/swagger/parts/item.yaml"])}]
                 else:
                     passed = guard_result.returncode == 1 and diagnostic["reason"] == REFERENCE_REASONS[label]
@@ -789,7 +804,7 @@ def actual_linux_qualification(args):
         manual_receipts = []
         for number in (1, 2):
             try:
-                manual = g.compare_manual(policy, args.policy_sha256, repo, args.manual_revision, args.manual_revision, args.archive, "linux-amd64", provenance_sink=manual_provenance)
+                manual = g.compare_manual(policy, args.policy_sha256, repo, args.manual_revision, args.manual_revision, args.archive, "linux-amd64", provenance_sink=manual_provenance, parser_archive=args.parser_archive)
                 manual_receipts.append(manual)
                 result["evidence"]["comparisons"].append({"id": "MANUAL_" + str(number), "receipt": manual})
                 (private / ("manual-" + str(number) + ".json")).write_bytes(g.canonical(manual))
@@ -931,15 +946,17 @@ class EvidenceHardeningTests(unittest.TestCase):
             rc = 0 if reason == "GUARD_OK" else 1
             evidence["stageDiagnostics"].append({"id": name, "diagnostic": g.process_diagnostic("REFERENCE_GUARD", [0], rc, g.canonical({"stage": reason}), b"", reason)})
         for name, (category, exits) in NATIVE_PROBES.items():
-            out = b"oasdiff version 1.42.0\n" if category in {"VERSION", "VERSION_CONFIG"} else b"24.0.0" if category == "NODE_STARTUP" else b"[]" if category == "BREAKING" else b""
-            err = b"unknown flag" if category == "PARSER_OPTION" else b"not one of the allowed values" if category == "PARSER_ENUM" else b"missing operand" if category == "MISSING_OPERAND" else b""
+            out = b"oasdiff version 1.42.0\n" if category == "VERSION" else b"24.0.0" if category == "NODE_STARTUP" else b"[]" if category in {"BREAKING", "DIFF"} else b""
+            err = b"unknown flag" if category == "PARSER_OPTION" else b"not one of the allowed values" if category == "PARSER_ENUM" else b"missing operand" if category in {"MISSING_OPERAND", "VERSION_CONFIG"} else b""
             evidence["nativeDiagnostics"].append({"id": name, "diagnostic": g.process_diagnostic(category, exits, exits[0], out, err)})
+        evidence["parserIdentity"] = {"version":g.PARSER["version"],"archiveSha256":g.PARSER["sha256"],"manifestSha256":g.PARSER["manifestSha256"]}
+        evidence["permissions"] = {**{k: True for k in g.PERMISSION_FLAGS}, "uid":1001,"gid":1001,"outputUid":1001,"outputGid":1001,"outputMode":0o700,"outputFileUid":1001,"outputFileGid":1001,"outputFileMode":0o600}
         evidence["tool"] = {"version": "1.42.0", "versionOutputSha256": "d" * 64}
-        evidence["redocly"].update(imageId="e" * 64, version="2.81.0", parserVersion="2.8.0", nodeVersion="24.0.0", nodeBinarySha256="9"*64, inputReadable=True, outputWritable=True)
+        evidence["redocly"].update(imageId="e" * 64, version="2.81.0", parserVersion=g.PARSER["version"], nodeVersion="24.0.0", nodeBinarySha256="9"*64, inputReadable=True, outputWritable=True)
         snapshot, contents = g.manual_snapshot(MODULE.parents[1], g.MANUAL_ADAPTER["trustedConfigRevision"])
         p = {"source": snapshot, "sourceYamlSha256": g.digest(contents["docker/swagger/openapi.yaml"]), "referencedFiles": [],
              "config": {"revision": g.MANUAL_ADAPTER["trustedConfigRevision"], "sha256": g.MANUAL_ADAPTER["configSha256"]},
-             "validatorBundler": {"image": g.MANUAL_ADAPTER["image"], "imageId": "sha256:" + "e" * 64, "version": "2.81.0", "parserVersion": "2.8.0", "guardSha256": g.digest(g.MANUAL_REFERENCE_GUARD.encode())},
+             "validatorBundler": {"image": g.MANUAL_ADAPTER["image"], "imageId": "sha256:" + "e" * 64, "version": "2.81.0", "parserVersion": g.PARSER["version"], "guardSha256": g.digest(g.MANUAL_REFERENCE_GUARD.encode()), "parserArchiveSha256": g.PARSER["sha256"], "parserManifestSha256": g.PARSER["manifestSha256"]},
              "bundleSha256": "f" * 64, "validation": {"yamlExit": 0, "jsonExit": 0, "yamlReportSha256": "1" * 64, "jsonReportSha256": "2" * 64}}
         evidence["manual"] = [safe_manual_evidence(p) for _ in range(4)]
         repeat = copy.deepcopy(next(row["receipt"] for row in comparisons if row["id"] == "REQUEST_TYPE"))
@@ -1113,14 +1130,80 @@ class R3CorrectionTests(unittest.TestCase):
 
     def test_supplementary_probes_remain_separate_and_required_inventory_unchanged(self):
         self.assertEqual(32,len(expected_actual_cases()))
-        self.assertEqual(8,len(NATIVE_PROBES)); self.assertFalse(set(NATIVE_PROBES)&expected_actual_cases())
+        self.assertEqual(9,len(NATIVE_PROBES)); self.assertFalse(set(NATIVE_PROBES)&expected_actual_cases())
+
+
+class R4AdapterTests(unittest.TestCase):
+    def tar(self, rows):
+        import io,tarfile
+        stream=io.BytesIO()
+        with tarfile.open(fileobj=stream,mode="w:gz") as tar:
+            for name,data,kind in rows:
+                item=tarfile.TarInfo(name);item.type=kind;item.size=len(data)
+                if kind in {tarfile.SYMTYPE,tarfile.LNKTYPE}:item.linkname="/outside"
+                tar.addfile(item,io.BytesIO(data))
+        return stream.getvalue()
+
+    def model_archive(self, root, changes=None):
+        import tarfile,base64
+        package={"name":"yaml","version":"2.8.2","main":"./dist/index.js","engines":{"node":">= 14.6"}}
+        package.update(changes or {})
+        contents={"package/package.json":g.canonical(package),"package/dist/index.js":b"synthetic data only, never executed"}
+        data=self.tar([(n,b,tarfile.REGTYPE) for n,b in contents.items()]);archive=root/g.PARSER["asset"];archive.write_bytes(data)
+        files=sorted([{"path":n,"sha256":g.digest(b),"bytes":len(b)} for n,b in contents.items()],key=lambda r:r["path"])
+        pins={"sha256":g.digest(data),"shasum":g.hashlib.sha1(data).hexdigest(),"integrity":"sha512-"+base64.b64encode(g.hashlib.sha512(data).digest()).decode(),"manifestSha256":g.digest(g.canonical(files))}
+        return archive,pins
+
+    def test_parser_materialization_verifies_all_bytes_without_installation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);archive,pins=self.model_archive(root)
+            with patch.dict(g.PARSER,pins),patch.object(g.subprocess,"run") as execute:
+                value=g.materialize_parser(archive,root/"parser")
+                self.assertEqual(2,len(value["files"]));self.assertTrue((root/"parser/package/dist/index.js").is_file());execute.assert_not_called()
+                with self.assertRaises(g.Rejected):g.materialize_parser(archive,root/"parser")
+
+    def test_parser_integrity_name_and_content_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);archive,pins=self.model_archive(root)
+            for change in ["sha256","integrity","shasum"]:
+                with self.subTest(change=change),patch.dict(g.PARSER,{**pins,change:"invalid"}),self.assertRaises(g.Rejected):g.materialize_parser(archive,root/change)
+            with patch.dict(g.PARSER,pins):
+                wrong=root/"wrong.tgz";wrong.write_bytes(archive.read_bytes())
+                with self.assertRaises(g.Rejected):g.materialize_parser(wrong,root/"out")
+
+    def test_parser_structural_rejection(self):
+        import tarfile
+        for rows in [[("package/../escape",b"x",tarfile.REGTYPE)],[("/escape",b"x",tarfile.REGTYPE)],[("package/link",b"",tarfile.SYMTYPE)],[("package/link",b"",tarfile.LNKTYPE)],[("package/device",b"",tarfile.CHRTYPE)],[("package/a",b"1",tarfile.REGTYPE),("package/a",b"2",tarfile.REGTYPE)]]:
+            with tempfile.TemporaryDirectory() as tmp,self.assertRaises(g.Rejected):g.materialize_parser_bytes(self.tar(rows),Path(tmp)/"parser")
+
+    def test_parser_rejects_dependencies_and_wrong_package_identity(self):
+        for change in [{"dependencies":{"untrusted":"*"}},{"optionalDependencies":{"untrusted":"1"}},{"peerDependencies":{"untrusted":"1"}},{"version":"other"},{"engines":{"node":"*"}}]:
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);archive,pins=self.model_archive(root,change)
+                with patch.dict(g.PARSER,pins),self.assertRaises(g.Rejected):g.materialize_parser(archive,root/"parser")
+
+    def test_permission_and_parser_provenance_cannot_be_self_waived(self):
+        fixture=EvidenceHardeningTests()
+        for key,value in [("uid",0),("outputUid",2),("outputMode",0o777),("parserReadOnly",False),("inputReadOnly",False),("outputRegular",False),("outputFileMode",0o666)]:
+            r,c=fixture.successful_report();r["evidence"]["permissions"][key]=value
+            with self.subTest(key=key),self.assertRaises(ValueError):fixture.audit(r,c)
+        for key in ["parserArchiveSha256","parserManifestSha256","parserVersion"]:
+            r,c=fixture.successful_report();r["evidence"]["manual"][0][key]="0"*64
+            with self.subTest(key=key),self.assertRaises(ValueError):fixture.audit(r,c)
+
+    def test_revised_native_hypotheses_do_not_become_compatible_api_results(self):
+        self.assertTrue(native_probe_pass(g.process_diagnostic("VERSION_CONFIG",[100],100,b"",b"opaque observed diagnostic")))
+        with self.assertRaises(g.Rejected):g.classify_breaking(100,b"[]")
+        self.assertFalse(native_probe_pass(g.process_diagnostic("PARSER_ENUM",[100],100,b"usage",b"unknown flag")))
+        self.assertTrue(native_probe_pass(g.process_diagnostic("PARSER_ENUM",[100],100,b"usage",b"not one of the allowed values")))
+        self.assertEqual(9,len(NATIVE_PROBES));self.assertIn("VALID_DIFF_COMPARISON",NATIVE_PROBES)
 
 
 if __name__ == "__main__":
     if "--actual-linux" in sys.argv:
         parser = argparse.ArgumentParser()
         parser.add_argument("--actual-linux", action="store_true", required=True)
-        for name in ("archive", "repo", "source-revision", "manual-revision", "policy-sha256", "host-netns", "output", "invocation"):
+        for name in ("archive", "repo", "source-revision", "manual-revision", "policy-sha256", "host-netns", "output", "invocation", "parser-archive"):
             parser.add_argument("--" + name, required=True)
         raise SystemExit(actual_linux_qualification(parser.parse_args()))
     elif "--audit-actual" in sys.argv:

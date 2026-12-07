@@ -7,11 +7,13 @@ Future CI must call load_baseline_policy against immutable Git objects, not head
 No YAML parser or network resolver is installed implicitly.
 """
 import argparse
+import base64
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -26,6 +28,8 @@ MANUAL_ADAPTER = {
     "image": "redocly/cli@sha256:912aba196b6879cf69b872946c89db937ea4ef663670cfae5a1dc87f743978fc",
     "version": "2.81.0", "network": "none", "maxFiles": 64, "maxTotalBytes": 16777216,
 }
+PARSER = {'name': 'yaml', 'version': '2.8.2', 'url': 'https://registry.npmjs.org/yaml/-/yaml-2.8.2.tgz', 'asset': 'yaml-2.8.2.tgz', 'sha256': 'bf99551503fa80b353bab949227e18bd05f28b4f3117b593614f478e37c443b2', 'integrity': 'sha512-mplynKqc1C2hTVYxd0PU2xQAc22TI1vShAYGksCCfxbn/dFwnHTNi1bvYsBTkhdUNtGIf5xNOg938rrSSYvS9A==', 'shasum': '5694f25eca0ce9c3e7a9d9e00ce0ddabbd9e35c5', 'manifestSha256': 'a2388a2284bc4ea52c010f068c7a01a384717783b27518d21a8584294a275a63', 'entry': 'package/dist/index.js', 'node': '>= 14.6', 'dependencies': {}}
+
 PINS = {
     "windows-amd64": ("oasdiff_1.42.0_windows_amd64.tar.gz", "c21ac4963a53db2429740608df996ee97a29db91664b5b5fedccbe06ba8560ac", "oasdiff.exe"),
     "linux-amd64": ("oasdiff_1.42.0_linux_amd64.tar.gz", "38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462", "oasdiff"),
@@ -42,7 +46,7 @@ SAFE_CODES = {"UNCOMPLETED", "DECLARED_DOCUMENTS_ONLY", "INPUT_MISSING_OR_LINK",
               "UNEXPECTED_TOOL_EXIT", "UNEXPECTED_BREAKING_SEVERITY", "EXIT_RESULT_CONTRADICTION", "SPEC_HASH_MISMATCH",
               "SPEC_TOO_LARGE", "TOOL_VERSION_UNQUALIFIED", "VALIDATOR_TOOL_EXIT", "VALIDATOR_EXIT_CONTRADICTION",
               "TOOL_VALIDATION_FINDINGS", "UNSUPPORTED_DIFF_RESULT", "INPUT_BYTES_CHANGED"}
-SAFE_CODES.update({"MANUAL_TREE_UNAVAILABLE", "MANUAL_INPUT_MANIFEST_INVALID", "MANUAL_CONFIG_IDENTITY_MISMATCH",
+SAFE_CODES.update({"PARSER_ARTIFACT_IDENTITY_MISMATCH", "PARSER_PACKAGE_INVALID", "PARSER_MATERIALIZATION_FAILED", "MANUAL_OUTPUT_IDENTITY_MISMATCH", "MANUAL_TREE_UNAVAILABLE", "MANUAL_INPUT_MANIFEST_INVALID", "MANUAL_CONFIG_IDENTITY_MISMATCH",
                    "MANUAL_DOCKER_UNAVAILABLE", "MANUAL_IMAGE_IDENTITY_MISMATCH", "MANUAL_RUNTIME_FAILED",
                    "MANUAL_REFERENCE_GUARD_FAILED", "MANUAL_VALIDATION_FAILED", "MANUAL_PROVENANCE_MISMATCH"})
 HEX = re.compile(r"[a-f0-9]{64}\Z")
@@ -59,7 +63,7 @@ def digest(data):
 
 
 INVOCATIONS = {"VERSION", "VERSION_CONFIG", "BREAKING", "VALIDATE", "DIFF", "PARSER_OPTION", "PARSER_ENUM", "MISSING_OPERAND", "REFERENCE_GUARD", "NODE_STARTUP", "HELP", "SCHEMA"}
-PROCESS_REASONS = {"OBSERVED", "UNEXPECTED_TOOL_DIAGNOSTIC", "GUARD_OK", "GUARD_NODE", "GUARD_PARSER_MODULE", "GUARD_INPUT_IDENTITY", "GUARD_YAML_PARSE", "GUARD_REF_EXTERNAL", "GUARD_REF_OUTSIDE_ROOT", "GUARD_OUTPUT", "GUARD_UNCLASSIFIED", "DOCKER_INVOCATION"}
+PROCESS_REASONS = {"OBSERVED", "UNEXPECTED_TOOL_DIAGNOSTIC", "GUARD_OK", "GUARD_NODE", "GUARD_PARSER_MODULE", "GUARD_PARSER_IDENTITY", "GUARD_INPUT_IDENTITY", "GUARD_YAML_PARSE", "GUARD_REF_EXTERNAL", "GUARD_REF_OUTSIDE_ROOT", "GUARD_OUTPUT", "GUARD_UNCLASSIFIED", "DOCKER_INVOCATION"}
 STREAM_CLASSES = {"EMPTY", "JSON", "VERSION", "INVALID_OPTION", "INVALID_ENUM", "NODE_VERSION", "OTHER"}
 
 
@@ -136,11 +140,11 @@ def policy_from_bytes(data, expected_sha256):
         raise Rejected("PROVENANCE_FAILED", "POLICY_HASH_MISMATCH")
     try:
         p = strict_json(data)
-        expected_keys = {"schemaVersion", "mode", "specPath", "inputFormat", "manualAdapter", "tool", "failOn", "allowExternalRefs", "waivers", "timeoutSeconds", "maxInputBytes", "maxOutputBytes", "reportFiles"}
+        expected_keys = {"schemaVersion", "mode", "specPath", "inputFormat", "manualAdapter", "parser", "tool", "failOn", "allowExternalRefs", "waivers", "timeoutSeconds", "maxInputBytes", "maxOutputBytes", "reportFiles"}
         require(isinstance(p, dict) and set(p) == expected_keys)
         require(type(p["schemaVersion"]) is int and p["schemaVersion"] == 1 and p["mode"] == "C0_QUALIFICATION_ONLY")
         require(p["specPath"] == "docker/swagger/openapi.yaml" and p["inputFormat"] == "OPENAPI_3_0_JSON")
-        require(p["manualAdapter"] == MANUAL_ADAPTER)
+        require(p["manualAdapter"] == MANUAL_ADAPTER and p["parser"] == PARSER)
         require(p["failOn"] == "WARN" and p["allowExternalRefs"] is False and p["waivers"] == [])
         require(p["timeoutSeconds"] == 30 and p["maxInputBytes"] == p["maxOutputBytes"] == 8388608)
         require(p["reportFiles"] == ["result.json", "changes.json", "summary.md"])
@@ -183,9 +187,20 @@ MANUAL_REFERENCE_GUARD = r"""'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 let stage = 'GUARD_PARSER_MODULE';
 try {
-const {createRequire} = require('module');
-const cliRequire = createRequire('/usr/local/lib/node_modules/@redocly/cli/package.json');
-const YAML = cliRequire('yaml');
+stage = 'GUARD_PARSER_IDENTITY';
+const parser = JSON.parse(fs.readFileSync('/guard/parser.json', 'utf8'));
+for (const file of parser.files) {
+  if (!/^package\/[A-Za-z0-9_./-]+$/.test(file.path) || file.path.split('/').includes('..')) throw Error('parser-path');
+  const stat = fs.lstatSync('/parser/' + file.path);
+  if (!stat.isFile() || stat.nlink !== 1) throw Error('parser-type');
+  const bytes = fs.readFileSync('/parser/' + file.path);
+  if (bytes.length !== file.bytes || crypto.createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw Error('parser-hash');
+}
+const cliRequire = require;
+stage = 'GUARD_PARSER_MODULE';
+const YAML = require('/parser/package/dist/index.js');
+const packageVersion = require('/parser/package/package.json').version;
+if (packageVersion !== '2.8.2') throw Error('parser-version');
 stage = 'GUARD_INPUT_IDENTITY';
 const manifest = JSON.parse(fs.readFileSync('/guard/inputs.json', 'utf8'));
 const entries = new Map(manifest.files.map(x => [x.path, x]));
@@ -221,7 +236,7 @@ for (const [name, entry] of entries) {
 }
 references.sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b), 'en'));
 const result = {schemaVersion: 1, files: hashes, references,
-  parserVersion: cliRequire('yaml/package.json').version};
+  parserVersion: packageVersion, parserArchiveSha256: parser.archiveSha256, parserManifestSha256: parser.manifestSha256};
 stage = 'GUARD_OUTPUT';
 fs.writeFileSync('/out/reference-guard.json', JSON.stringify(result));
 process.stdout.write(JSON.stringify({stage:'GUARD_OK'}));
@@ -260,6 +275,90 @@ def manual_snapshot(repo, source_revision):
         raise Rejected("PROVENANCE_FAILED", "MANUAL_INPUT_MANIFEST_INVALID") from None
 
 
+def materialize_parser(archive, destination):
+    """No install/execute/extractall: verify official bytes and every regular member."""
+    if archive is None: raise Rejected("PROVENANCE_FAILED", "PARSER_ARTIFACT_IDENTITY_MISMATCH")
+    data = read_file(archive, 2097152)
+    if (Path(archive).name != PARSER["asset"] or digest(data) != PARSER["sha256"]
+            or "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode() != PARSER["integrity"]
+            or hashlib.sha1(data).hexdigest() != PARSER["shasum"]):
+        raise Rejected("PROVENANCE_FAILED", "PARSER_ARTIFACT_IDENTITY_MISMATCH")
+    return materialize_parser_bytes(data, destination)
+
+
+def materialize_parser_bytes(data, destination):
+    # Called only after archive identity verification. Separate structural check
+    # supports malicious synthetic archives without authorizing their execution.
+    import io
+    destination = Path(destination)
+    try:
+        require(not destination.exists() and not any(x.is_symlink() for x in destination.parents))
+        contents = {}; seen = set(); total = 0
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            for index, member in enumerate(tar):
+                require(index < 512 and len(member.name) <= 200 and member.name not in seen)
+                seen.add(member.name)
+                require(bool(re.fullmatch(r"package/[A-Za-z0-9_./-]+", member.name)))
+                require(".." not in member.name.split("/") and "//" not in member.name)
+                require(member.isfile() or member.isdir())
+                if member.isdir(): continue
+                require(0 <= member.size <= 2097152); total += member.size; require(total <= 4194304)
+                content = tar.extractfile(member).read(member.size + 1); require(len(content) == member.size)
+                contents[member.name] = content
+        files = sorted([{"path": n, "sha256": digest(b), "bytes": len(b)} for n, b in contents.items()], key=lambda r: r["path"])
+        require(digest(canonical(files)) == PARSER["manifestSha256"])
+        package = strict_json(contents["package/package.json"])
+        require(package["name"] == PARSER["name"] and package["version"] == PARSER["version"])
+        require(package["engines"] == {"node": PARSER["node"]} and package["main"] == "./dist/index.js")
+        require(not any(package.get(k) for k in ("dependencies", "optionalDependencies", "peerDependencies")))
+        require(PARSER["entry"] in contents)
+        destination.mkdir(mode=0o700)
+        for name, content in contents.items():
+            target = destination / name; target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as stream: stream.write(content)
+            require(read_file(target) == content)
+        return {"version": PARSER["version"], "archiveSha256": PARSER["sha256"], "manifestSha256": PARSER["manifestSha256"], "files": files}
+    except (ValueError, TypeError, KeyError, OSError, tarfile.TarError):
+        raise Rejected("PROVENANCE_FAILED", "PARSER_PACKAGE_INVALID") from None
+
+
+PERMISSION_FLAGS = {"inputReadOnly", "guardReadOnly", "configReadOnly", "parserReadOnly", "outputRegular"}
+PERMISSION_NUMBERS = {"uid", "gid", "outputUid", "outputGid", "outputMode", "outputFileUid", "outputFileGid", "outputFileMode"}
+
+
+def validate_permissions(proof):
+    require(isinstance(proof, dict) and set(proof) == PERMISSION_FLAGS | PERMISSION_NUMBERS)
+    require(all(proof[k] is True for k in PERMISSION_FLAGS))
+    require(all(type(proof[k]) is int and 0 <= proof[k] <= 4294967295 for k in PERMISSION_NUMBERS))
+    require(proof["uid"] > 0 and proof["uid"] == proof["outputUid"] == proof["outputFileUid"])
+    require(proof["gid"] == proof["outputGid"] == proof["outputFileGid"])
+    require(proof["outputMode"] == 0o700 and proof["outputFileMode"] == 0o600)
+
+
+def verify_output_probe(work):
+    try:
+        target = Path(work) / "out/node-permission-probe"; meta = target.lstat()
+        require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and not target.is_symlink())
+        require(read_file(target) == b"NODE_PERMISSION_PROBE\n")
+        proof = strict_json(read_file(Path(work) / "out/permission-identity.json"))
+        validate_permissions(proof)
+        require(meta.st_uid == proof["uid"] == os.getuid() and meta.st_gid == proof["gid"] == os.getgid())
+        return proof
+    except (OSError, ValueError, TypeError, KeyError):
+        raise Rejected("PROVENANCE_FAILED", "MANUAL_OUTPUT_IDENTITY_MISMATCH") from None
+
+
+def owned_container_user(work):
+    if not hasattr(os, "getuid") or os.getuid() == 0 or os.getuid() != os.geteuid():
+        raise Rejected("PROVENANCE_FAILED", "MANUAL_OUTPUT_IDENTITY_MISMATCH")
+    output = Path(work) / "out"
+    meta = output.stat()
+    if meta.st_uid != os.getuid() or meta.st_gid != os.getgid() or not output.is_dir() or output.is_symlink():
+        raise Rejected("PROVENANCE_FAILED", "MANUAL_OUTPUT_IDENTITY_MISMATCH")
+    output.chmod(0o700)
+    return str(os.getuid()) + ":" + str(os.getgid())
+
+
 def docker_call(args, timeout=120):
     env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "WINDIR", "HOME") if k in os.environ}
     try:
@@ -291,12 +390,12 @@ def redocly_container(work, command, node=False):
     run_id = uuid.uuid4().hex
     cidfile = work / ("cid-" + run_id)
     label = "api01c.c0.run=" + run_id
-    args = ["run", "--pull", "never", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+    args = ["run", "--user", owned_container_user(work), "--pull", "never", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges", "--pids-limit", "128", "--memory", "512m", "--cpus", "2",
             "--tmpfs", "/tmp:rw,noexec,nosuid,size=128m", "--cidfile", str(cidfile), "--label", label,
-            "--env", "REDOCLY_TELEMETRY=off"]
+            "--env", "REDOCLY_TELEMETRY=off", "--env", "HOME=/tmp"]
     for source, target, readonly in [(work / "input", "/input", True), (work / "guard", "/guard", True),
-                                      (work / "config", "/config", True), (work / "out", "/out", False)]:
+                                      (work / "config", "/config", True), (work / "parser", "/parser", True), (work / "out", "/out", False)]:
         args += ["--mount", f"type=bind,source={source},target={target}" + (",readonly" if readonly else "")]
     if node:
         args += ["--entrypoint", "node"]
@@ -338,7 +437,7 @@ def validation_passed(result):
         raise Rejected("VALIDATION_FAILED", "MANUAL_VALIDATION_FAILED") from None
 
 
-def bundle_manual(repo, source_revision):
+def bundle_manual(repo, source_revision, parser_archive=None):
     """Immutable YAML + approved local refs -> required Redocly checks -> JSON.
 
     Actual Docker/tool execution belongs to hosted qualification, not DB-free tests.
@@ -356,6 +455,8 @@ def bundle_manual(repo, source_revision):
         for name, data in contents.items():
             target = work / "input" / name
             target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)
+        parser = materialize_parser(parser_archive, work / "parser")
+        (work / "guard/parser.json").write_bytes(canonical(parser))
         (work / "guard/guard.cjs").write_bytes(MANUAL_REFERENCE_GUARD.encode())
         (work / "guard/inputs.json").write_bytes(canonical(snapshot))
         (work / "config/redocly.yaml").write_bytes(config)
@@ -364,6 +465,7 @@ def bundle_manual(repo, source_revision):
             raise Rejected("VALIDATION_FAILED", "MANUAL_REFERENCE_GUARD_FAILED", guard_observation(preflight))
         try:
             guard = strict_json(read_file(work / "out/reference-guard.json"))
+            require(guard["parserVersion"] == PARSER["version"] and guard["parserArchiveSha256"] == PARSER["sha256"] and guard["parserManifestSha256"] == PARSER["manifestSha256"])
             require(guard["schemaVersion"] == 1 and guard["files"] == [{"path": f["path"], "sha256": f["sha256"]} for f in snapshot["files"]])
             require(isinstance(guard["references"], list) and isinstance(guard["parserVersion"], str))
             for ref in guard["references"]:
@@ -392,7 +494,7 @@ def bundle_manual(repo, source_revision):
         provenance = {"source": snapshot, "referencedFiles": guard["references"],
                       "sourceYamlSha256": digest(contents["docker/swagger/openapi.yaml"]),
                       "config": {"revision": MANUAL_ADAPTER["trustedConfigRevision"], "path": MANUAL_ADAPTER["configPath"], "sha256": digest(config)},
-                      "validatorBundler": {**image, "version": "2.81.0", "parserVersion": guard["parserVersion"], "guardSha256": digest(MANUAL_REFERENCE_GUARD.encode())},
+                      "validatorBundler": {**image, "version": "2.81.0", "parserVersion": guard["parserVersion"], "guardSha256": digest(MANUAL_REFERENCE_GUARD.encode()), "parserArchiveSha256": PARSER["sha256"], "parserManifestSha256": PARSER["manifestSha256"]},
                       "validation": {"yamlExit": lint.returncode, "yamlReportSha256": digest(lint.stdout), "jsonExit": lint_json.returncode, "jsonReportSha256": digest(lint_json.stdout)},
                       "bundleSha256": digest(json_data), "comparison": "NOT_EXECUTED_BY_ADAPTER"}
         return json_data, provenance
@@ -640,12 +742,13 @@ def report_bytes(receipt):
     if "manualInputs" in receipt:
         try:
             require(isinstance(receipt["manualInputs"], list) and len(receipt["manualInputs"]) == 2)
-            hashes = {"sourceYamlSha256", "sourceManifestSha256", "referencedManifestSha256", "configSha256", "validatorImageSha256", "bundleSha256", "yamlValidationReportSha256", "jsonValidationReportSha256", "guardSha256"}
+            hashes = {"sourceYamlSha256", "sourceManifestSha256", "referencedManifestSha256", "configSha256", "validatorImageSha256", "bundleSha256", "yamlValidationReportSha256", "jsonValidationReportSha256", "guardSha256", "parserArchiveSha256", "parserManifestSha256"}
             for item in receipt["manualInputs"]:
                 require(set(item) == hashes | {"sourceRevision", "configRevision", "validatorVersion"})
                 require(all(isinstance(item[k], str) and HEX.fullmatch(item[k]) for k in hashes))
                 require(all(re.fullmatch(r"[a-f0-9]{40}", item[k]) for k in ("sourceRevision", "configRevision")))
                 require(item["validatorVersion"] == "2.81.0" and item["configSha256"] == MANUAL_ADAPTER["configSha256"])
+                require(item["parserArchiveSha256"] == PARSER["sha256"] and item["parserManifestSha256"] == PARSER["manifestSha256"])
                 require(item["validatorImageSha256"] == MANUAL_ADAPTER["image"].split("sha256:")[1])
         except (ValueError, TypeError, KeyError):
             raise Rejected("AUDIT_FAILED", "REPORT_SCHEMA_REJECTED") from None
@@ -665,11 +768,11 @@ def write_reports(receipt, destination):
             stream.write(data)
 
 
-def compare_manual(policy_bytes, policy_sha, repo, base_revision, candidate_revision, archive, platform, provenance_sink=None):
+def compare_manual(policy_bytes, policy_sha, repo, base_revision, candidate_revision, archive, platform, provenance_sink=None, parser_archive=None):
     """C0 reviewed seed policy + immutable manual objects; never B candidates."""
     policy_from_bytes(policy_bytes, policy_sha)
-    base, base_provenance = bundle_manual(repo, base_revision)
-    candidate, candidate_provenance = bundle_manual(repo, candidate_revision)
+    base, base_provenance = bundle_manual(repo, base_revision, parser_archive)
+    candidate, candidate_provenance = bundle_manual(repo, candidate_revision, parser_archive)
     if provenance_sink is not None:
         provenance_sink.extend((base_provenance, candidate_provenance))
     receipt = compare(policy_bytes, policy_sha, base, candidate, digest(base), digest(candidate), archive, platform)
@@ -679,16 +782,16 @@ def compare_manual(policy_bytes, policy_sha, repo, base_revision, candidate_revi
             "sourceManifestSha256": p["source"]["manifestSha256"], "referencedManifestSha256": digest(canonical(p["referencedFiles"])),
             "configRevision": p["config"]["revision"], "configSha256": p["config"]["sha256"],
             "validatorImageSha256": p["validatorBundler"]["image"].split("sha256:")[1], "validatorVersion": p["validatorBundler"]["version"],
-            "guardSha256": p["validatorBundler"]["guardSha256"], "bundleSha256": p["bundleSha256"],
+            "guardSha256": p["validatorBundler"]["guardSha256"], "parserArchiveSha256": p["validatorBundler"]["parserArchiveSha256"], "parserManifestSha256": p["validatorBundler"]["parserManifestSha256"], "bundleSha256": p["bundleSha256"],
             "yamlValidationReportSha256": p["validation"]["yamlReportSha256"], "jsonValidationReportSha256": p["validation"]["jsonReportSha256"]})
     return receipt
 
 
-def compare_immutable(repo, base_revision, candidate_revision, policy_sha, archive, platform):
+def compare_immutable(repo, base_revision, candidate_revision, policy_sha, archive, platform, parser_archive=None):
     """Baseline-owned policy path: no seed or candidate-controlled fallback."""
     load_baseline_policy(repo, base_revision, candidate_revision, policy_sha)
     policy_bytes = git_blob(repo, base_revision, POLICY_PATH)
-    return compare_manual(policy_bytes, policy_sha, repo, base_revision, candidate_revision, archive, platform)
+    return compare_manual(policy_bytes, policy_sha, repo, base_revision, candidate_revision, archive, platform, parser_archive=parser_archive)
 
 
 def main():
@@ -696,7 +799,7 @@ def main():
     parser.add_argument("action", choices=["qualify", "compare", "manual"])
     for name in ("policy-sha256", "tool-archive", "platform", "report-dir"):
         parser.add_argument("--" + name, required=True)
-    for name in ("policy", "base", "base-sha256", "candidate", "candidate-sha256", "repo", "base-revision", "candidate-revision"):
+    for name in ("policy", "base", "base-sha256", "candidate", "candidate-sha256", "repo", "base-revision", "candidate-revision", "parser-archive"):
         parser.add_argument("--" + name)
     args = parser.parse_args()
     local = (args.policy, args.base, args.base_sha256, args.candidate, args.candidate_sha256)
@@ -710,10 +813,10 @@ def main():
     try:
         if args.action == "compare":
             receipt = compare_immutable(args.repo, args.base_revision, args.candidate_revision, args.policy_sha256,
-                                        args.tool_archive, args.platform)
+                                        args.tool_archive, args.platform, parser_archive=args.parser_archive)
         elif args.action == "manual":
             receipt = compare_manual(read_file(args.policy), args.policy_sha256, args.repo, args.base_revision,
-                                     args.candidate_revision, args.tool_archive, args.platform)
+                                     args.candidate_revision, args.tool_archive, args.platform, parser_archive=args.parser_archive)
         else:
             receipt = compare(read_file(args.policy), args.policy_sha256, read_file(args.base), read_file(args.candidate),
                               args.base_sha256, args.candidate_sha256, args.tool_archive, args.platform)
