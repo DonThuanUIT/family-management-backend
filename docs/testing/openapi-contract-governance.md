@@ -111,3 +111,108 @@ Acquire trước offline execution; helper kiểm identity rồi materialize reg
 Pinned OCI image config mặc định root; với cap-drop ALL, root không có DAC override để ghi output directory mode755 thuộc runner khác UID. R4 chạy container bằng exact UID/GID của nonroot host runner, kiểm owned output owner/group và mode700. Input/guard/config/parser mounts vẫn read-only, rootfs read-only, network none, các resource/capability/cleanup guards giữ nguyên. Node probe ghi file mode600 và host đối chiếu regular-file bytes/link count; structured proof gồm actual UID/GID, ownership/modes và các readonly-mount checks. Không privileged/chmod777 hoặc writable input mounts.
 
 R4 có chín supplementary probes: thêm VALID_DIFF_COMPARISON làm baseline cho PARSER_INVALID_ENUM; chỉ bổ sung `--exclude-elements xxx` vào valid diff command theo pinned upstream example. Có stdout usage vẫn có thể là valid parser-error evidence; enum reason phải đúng, unknown-option không được coi enum PASS. Root `-v` là operational version path. R3 đã quan sát cả version+config combinations exit100; R4 ghi expected100/empty stdout/bounded OTHER diagnostic cho exploratory combinations. Điều này không tạo compatible API result: semantic commands vẫn giữ trusted explicit config, unexpected exits/diagnostics vẫn fail closed. Không đổi golden fixture bytes, severity hoặc waiver policy. Actual R4 acceptance đòi hỏi hosted evidence riêng.
+
+
+## C0 accepted baseline và C1 manual report-only
+
+C0 R4 đã được owner nghiệm thu theo bounded revised criteria, source
+`82cf6f96732e2d539bc5ba0a7212c785e4d85f91`, qualification run `47840715841`.
+PR #68 được merge bằng two-parent commit
+`01a0a19bbc853a0a4ec4ced310d889fbe31ed460` (tree
+`7a408024cf99cd0837c177c2b02723e89880b332`); post-merge CI
+`47857335043` successful. Các checkpoint lịch sử phía trên vẫn là evidence tại
+thời điểm thực hiện, không được suy diễn thành kết quả mới.
+Native application exit101 giữ **NOT_QUALIFIED**. Abnormal cleanup và hostile-process
+containment giữ **NOT_RUN**. Hosted Python counts của qualification R4 vẫn UNKNOWN;
+normal repository CI counts là evidence riêng.
+
+C1 chỉ so sánh official manual `docker/swagger/openapi.yaml` cùng approved
+`docker/swagger/` reference root tại immutable revisions. Không dùng generated
+candidate, không promote YAML, không tuyên bố runtime parity, consumer compatibility,
+tenant isolation, financial correctness hay application security.
+
+### Event và trust boundary
+
+Permanent `.github/workflows/openapi-report.yml` chỉ nhận normal `pull_request`
+(opened, synchronize, reopened, ready_for_review) targeting main, repository
+`DonThuanUIT/family-management-backend`. Adapter kiểm numeric PR identity,
+full base/head/execution SHA, `refs/pull/<number>/merge`, exact two merge parents,
+Git object availability và approved C0 ancestry. Fork identity không được thay
+base repository; fork operation thực tế chưa được hosted qualification riêng.
+Không dùng mutable refs làm comparison input; checkout full history để lấy Git objects.
+Push-main và workflow_dispatch không được permanent workflow hỗ trợ.
+
+Qualification riêng chỉ nhận push vào
+`qualification/api01c-c1-reporting-r1`: workflow-only child phải có đúng source
+commit làm parent, source phải có approved main làm parent; delta child đúng một
+`.github/workflows/openapi-c1-qualification.yml`. Actual unchanged comparison là
+approved main versus source commit, không giả làm pull_request. Temporary workflow
+không thuộc source PR. Synthetic negatives được ghi riêng với actual comparison.
+
+Trusted C0 helper được lấy bằng Git blob tại
+`01a0a19bbc853a0a4ec4ced310d889fbe31ed460`, SHA-256
+`71b8065c45ab15b4e02f84e40e4a2a779e6a48827df5172b49a8b1ac7af582d3`,
+không execute candidate helper hoặc checkout bytes bị đổi line endings.
+Policy trust anchor là approved baseline-owned SHA-256
+`e9d1a23e6cc8e49dcef8a36d61410f9265890e7d540583b2e1a1824eb85a4795`.
+`compare_immutable` kiểm base policy và exact candidate correspondence trước
+bundle. Missing/modified baseline fails closed; candidate policy changes trả
+`CANDIDATE_POLICY_CHANGE_REQUIRES_SEPARATE_ROLLOUT`. Không reviewed-seed/manual
+fallback, không digest candidate policy để tự cấp quyền waiver.
+
+Workflow definition/inline C1 adapter trên pull_request vẫn chịu candidate control.
+Readonly contents permission, pinned actions, persist-credentials false, no secrets
+và không pull_request_target giới hạn quyền của job; C1 **không phải trusted
+required enforcement boundary**. C2 cần approval riêng, trusted orchestration,
+accepted contract baseline, qualification failure policy và review required checks.
+Không sửa hoặc thêm dependency vào existing backend-merge-gate trong C1.
+
+### Runtime và report safety
+
+Pins giữ C0: Python 3.12.12 / Ubuntu 24.04 x86_64; oasdiff 1.42.0 official
+linux-amd64 archive SHA-256
+`38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462`,
+extracted binary SHA-256
+`72c03c2a10423f9f897d4eb68b60e21752da0bf92e3c211f4f54e2834e5cbe0c`;
+Redocly CLI 2.81.0 image và yaml 2.8.2 archive/content manifest giữ exact policy.
+Acquisition chỉ official pinned artifacts trước offline execution. Comparator chạy
+network namespace riêng; Redocly giữ default local Docker guards, exact nonroot
+UID/GID, network none, readonly mounts/rootfs, capability/resource limits và normal
+owned cleanup. Không cài dependencies, không application/DB/live-consumer startup.
+
+C1 có export schema riêng: result identity binds current run-attempt, base/candidate/
+execution/trusted revisions, helper/policy/archive/binary/parser hashes. Comparison
+receipt giữ C0 strict fields, manual source/bundle hashes và actual child exits.
+C1 auditor đối chiếu exact fields/enums/types, outcome/exit, policy/tool identities,
+manual revision/bundle correspondence, canonical JSON và fixed summary. Success
+phải có full successful child exits; BREAKING phải giữ breaking exit và ERR finding.
+Missing/acquisition/policy/validation failures dùng fixed safe code + UNKNOWN,
+không tạo compatible result. Raw tool text, schema/example/path và exception text
+không được export. Provenance/audit failure chỉ fixed console code, không upload
+fallback.
+
+Fresh owned directories chỉ chứa đúng `result.json`, `changes.json`, `summary.md`.
+Auditor reject symlink/reparse parent, hardlink, nonregular/oversized/extra/missing
+files, duplicate JSON keys, stale identity, noncanonical bytes và sensitive patterns.
+Audited bytes được snapshot sang fresh export directory, re-read và re-audit bằng
+same event identity cùng exact hashes trước pinned upload-artifact. ZIP cần độc lập
+reconcile đúng ba names/bytes/hashes; retention 7 ngày. Không publish private logs,
+raw contracts hoặc runtime artifacts.
+
+Breaking/tool failure làm comparison step failure, safe audited upload vẫn có thể
+chạy với always(); original failed step giữ workflow failure. Không blanket
+continue-on-error và không kết nối repository required checks. Tool/provenance/
+validation/audit failure không thể được diễn giải thành no-breaking-change.
+
+### Verification và giới hạn
+
+Local DB-free tests gồm unchanged/additive/breaking protocol, policy/history/event/
+helper substitution negatives, report schema/freshness/link/size/tamper refusal,
+breaking report recovery và gate isolation. Đây là synthetic protocol tests;
+accepted C0 real golden semantics không được thay bằng mocks. POSIX-only guards
+được exercise trên hosted Ubuntu; Windows không chứng minh Linux execution.
+One bounded hosted qualification phải chạy actual immutable official manual compare,
+strict export audit và independent downloaded ZIP correspondence. Sau success mới
+mở source-only PR và theo dõi normal five-job CI cùng reporting riêng. Không tự
+rerun/correct hosted failures, không merge và không truy cập API01B.
+C1 source acceptance, serialized main integration và C2 vẫn cần owner decision riêng.

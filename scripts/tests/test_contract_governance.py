@@ -1199,6 +1199,168 @@ class R4AdapterTests(unittest.TestCase):
         self.assertEqual(9,len(NATIVE_PROBES));self.assertIn("VALID_DIFF_COMPARISON",NATIVE_PROBES)
 
 
+
+
+# C1 modeled event/audit tests do not qualify production or consumers.
+def c1_module():
+    import types
+    workflow = (MODULE.parents[1] / ".github/workflows/openapi-report.yml").read_text(encoding="utf-8")
+    inline = workflow.split("<<'C1_ADAPTER_BODY'\n", 1)[1].split("          C1_ADAPTER_BODY\n", 1)[0]
+    module = types.ModuleType("c1_adapter")
+    exec(compile("\n".join(line[10:] for line in inline.splitlines()), "C1_REVIEWED_INLINE", "exec"), module.__dict__)
+    return module
+
+
+class C1ReportingTests(unittest.TestCase):
+    def setUp(self):
+        self.c = c1_module()
+        self.bound = {"invocation": "123-1", "repository": self.c.REPO, "event": "PULL_REQUEST", "baseRevision": "a" * 40,
+                      "candidateRevision": "b" * 40, "executionRevision": "c" * 40, "trustedRevision": self.c.TRUSTED,
+                      "helperSha256": self.c.HELPER, "policySha256": self.c.POLICY, "toolArchiveSha256": self.c.ARCHIVE,
+                      "toolBinarySha256": self.c.BINARY, "parserArchiveSha256": self.c.PARSER}
+        self.env = {"GITHUB_REPOSITORY": self.c.REPO, "GITHUB_EVENT_NAME": "pull_request", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": "c" * 40, "GITHUB_REF": "refs/pull/70/merge"}
+        self.event = {"repository": {"full_name": self.c.REPO}, "action": "opened", "number": 70, "pull_request": {"number": 70,
+                      "base": {"sha": "a" * 40, "ref": "main", "repo": {"full_name": self.c.REPO}}, "head": {"sha": "b" * 40}}}
+
+    def receipt(self, outcome="NON_BREAKING_DECLARED_CONTRACT", additive=False):
+        rows = []
+        for revision in ("a" * 40, "b" * 40):
+            row = {key: "d" * 64 for key in ("sourceYamlSha256", "sourceManifestSha256", "referencedManifestSha256", "bundleSha256", "yamlValidationReportSha256", "jsonValidationReportSha256", "guardSha256")}
+            row.update(sourceRevision=revision, configRevision=g.MANUAL_ADAPTER["trustedConfigRevision"], configSha256=g.MANUAL_ADAPTER["configSha256"], validatorImageSha256=g.MANUAL_ADAPTER["image"].split("sha256:")[1], validatorVersion="2.81.0", parserArchiveSha256=g.PARSER["sha256"], parserManifestSha256=g.PARSER["manifestSha256"])
+            rows.append(row)
+        return {"schemaVersion": 1, "scope": "C0_QUALIFICATION_ONLY", "outcome": outcome, "code": "DECLARED_DOCUMENTS_ONLY", "policySha256": self.c.POLICY,
+                "baseSha256": "d" * 64, "candidateSha256": "d" * 64, "tool": {"archiveSha256": self.c.ARCHIVE, "binarySha256": self.c.BINARY},
+                "childExits": [0, 0, 0, int(outcome == "BREAKING"), 0], "changes": [{"id": "e" * 64, "severity": "ERR"}] if outcome == "BREAKING" else [], "diffEmpty": not additive and outcome != "BREAKING", "manualInputs": rows}
+
+    def git(self, repo, *args):
+        return ("c" * 40 + " " + "a" * 40 + " " + "b" * 40).encode() if args[0] == "rev-list" else b""
+
+    def test_c1_pr_event_and_merge_parent_binding(self):
+        with patch.object(self.c, "git", side_effect=self.git):
+            self.assertEqual(self.bound, self.c.identity(self.event, self.env, "."))
+        with patch.object(self.c, "git", return_value=b"wrong parents"):
+            with self.assertRaises(self.c.Refused): self.c.identity(self.event, self.env, ".")
+
+    def test_c1_invalid_event_sha_repository_ref_and_missing_history(self):
+        variants = []
+        for key, value in (("GITHUB_REPOSITORY", "attacker/repo"), ("GITHUB_EVENT_NAME", "pull_request_target"), ("GITHUB_EVENT_NAME", "push"), ("GITHUB_SHA", "main"), ("GITHUB_REF", "refs/heads/main"), ("GITHUB_RUN_ID", "1;echo private")):
+            env = dict(self.env); env[key] = value; variants.append((self.event, env))
+        for key, value in (("action", "closed"), ("number", True), ("repository", {"full_name": "other/repo"})):
+            event = copy.deepcopy(self.event); event[key] = value; variants.append((event, self.env))
+        for target in ("base", "head"):
+            event = copy.deepcopy(self.event); event["pull_request"][target]["sha"] = "main"; variants.append((event, self.env))
+        with patch.object(self.c, "git", side_effect=self.git):
+            for event, env in variants:
+                with self.subTest(event=event, env=env), self.assertRaises(self.c.Refused): self.c.identity(event, env, ".")
+        with patch.object(self.c, "git", side_effect=self.c.Refused("HISTORY_UNAVAILABLE")):
+            with self.assertRaises(self.c.Refused): self.c.identity(self.event, self.env, ".")
+
+    def test_c1_qualification_push_requires_workflow_only_child(self):
+        source, execution = "b" * 40, "c" * 40
+        env = dict(self.env, GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/qualification/api01c-c1-reporting-r1", C1_QUALIFICATION_SOURCE=source)
+        event = {"repository": {"full_name": self.c.REPO}, "ref": env["GITHUB_REF"], "after": execution, "deleted": False}
+        def git(repo, *args):
+            if args[0] == "rev-list": return ((execution + " " + source) if args[-1] == execution else (source + " " + self.c.TRUSTED)).encode()
+            if args[0] == "diff": return b".github/workflows/openapi-c1-qualification.yml\n"
+            return b""
+        with patch.object(self.c, "git", side_effect=git): self.assertEqual("QUALIFICATION_PUSH", self.c.identity(event, env, ".")["event"])
+        with patch.object(self.c, "git", return_value=b"unexpected"):
+            with self.assertRaises(self.c.Refused): self.c.identity(event, env, ".")
+
+    def test_c1_trusted_helper_ignores_candidate_executable(self):
+        source = subprocess.check_output(["git", "-C", str(MODULE.parents[1]), "show", self.c.TRUSTED + ":scripts/contract-governance.py"])
+        policy = subprocess.check_output(["git", "-C", str(MODULE.parents[1]), "show", self.c.TRUSTED + ":ci/openapi-governance.json"])
+        self.assertEqual(self.c.HELPER, g.digest(source))
+        calls = []
+        def blob(repo, revision, path):
+            calls.append(revision); return source if path.endswith(".py") else policy
+        with tempfile.TemporaryDirectory() as temporary, patch.object(self.c, "blob", side_effect=blob):
+            self.assertEqual(g.OUTCOMES, self.c.load_helper(".", Path(temporary)).OUTCOMES)
+        self.assertEqual({self.c.TRUSTED}, set(calls))
+        with tempfile.TemporaryDirectory() as temporary, patch.object(self.c, "blob", return_value=b"raise RuntimeError('candidate')"):
+            with self.assertRaises(self.c.Refused): self.c.load_helper(".", Path(temporary))
+
+    def test_c1_unchanged_additive_breaking_canonical_reports_and_exits(self):
+        for receipt in (self.receipt(), self.receipt(additive=True), self.receipt("BREAKING")):
+            reports = self.c.render(g, self.bound, receipt)
+            self.assertEqual(int(receipt["outcome"] == "BREAKING"), self.c.strict(reports["result.json"])["exit"])
+            with tempfile.TemporaryDirectory() as temporary:
+                path = Path(temporary) / "fresh"; self.c.write_fresh(path, reports)
+                self.assertEqual(reports, self.c.audit(g, path, self.bound, reports))
+
+    def test_c1_forged_success_tool_policy_exit_and_provenance_refused(self):
+        for key, value in (("childExits", [0, 0, 0, 1, 0]), ("tool", {}), ("policySha256", "f" * 64), ("changes", [{"id": "f" * 64, "severity": "ERR"}]), ("manualInputs", []), ("code", "TOOL_TIMEOUT"), ("diffEmpty", "yes")):
+            receipt = self.receipt(); receipt[key] = value
+            with self.subTest(key=key), self.assertRaises((self.c.Refused, g.Rejected)): self.c.render(g, self.bound, receipt)
+        receipt = self.receipt(); receipt["manualInputs"][0]["sourceRevision"] = "f" * 40
+        with self.assertRaises(self.c.Refused): self.c.render(g, self.bound, receipt)
+
+    def test_c1_safe_tool_policy_validation_failure_reports_are_not_compatible(self):
+        for code in ("ACQUISITION_FAILED", "TOOL_TIMEOUT", "TOOL_EXECUTION_BLOCKED_OR_MISSING", "POLICY_HASH_MISMATCH", "BASELINE_OBJECT_UNAVAILABLE", "CANDIDATE_POLICY_CHANGE_REQUIRES_SEPARATE_ROLLOUT", "INVALID_DOCUMENT_OR_UNRESOLVED_REFERENCE", "EXTERNAL_REFERENCE_REJECTED"):
+            reports = self.c.render(g, self.bound, failure=code); result = self.c.strict(reports["result.json"])
+            self.assertEqual(("UNKNOWN", 1, None), (result["outcome"], result["exit"], result["comparison"]))
+            with tempfile.TemporaryDirectory() as temporary:
+                path = Path(temporary) / "fresh"; self.c.write_fresh(path, reports); self.c.audit(g, path, self.bound)
+        with self.assertRaises(self.c.Refused): self.c.render(g, self.bound, failure="authorization: Bearer PRIVATE")
+
+    def test_c1_compare_immutable_only_no_seed_fallback(self):
+        with patch.object(g, "compare_immutable") as compare, patch.object(g, "compare_manual") as manual:
+            self.assertEqual("ACQUISITION_FAILED", self.c.execute_comparison(g, ".", self.bound, "missing", "missing", "failure")[1]); compare.assert_not_called(); manual.assert_not_called()
+        with tempfile.TemporaryDirectory() as temporary:
+            archive, parser = Path(temporary) / "archive", Path(temporary) / "parser"; archive.write_bytes(b"archive"); parser.write_bytes(b"parser")
+            with patch.object(self.c, "digest", side_effect=[self.c.ARCHIVE, self.c.PARSER]), patch.object(g, "compare_immutable", side_effect=g.Rejected("PROVENANCE_FAILED", "CANDIDATE_POLICY_CHANGE_REQUIRES_SEPARATE_ROLLOUT")) as compare, patch.object(g, "compare_manual") as manual:
+                self.assertEqual("CANDIDATE_POLICY_CHANGE_REQUIRES_SEPARATE_ROLLOUT", self.c.execute_comparison(g, ".", self.bound, archive, parser, "success")[1]); manual.assert_not_called()
+                self.assertEqual(self.bound["baseRevision"], compare.call_args.args[1])
+
+    def test_c1_stale_unknown_fields_malformed_duplicates_and_noncanonical_refused(self):
+        reports = self.c.render(g, self.bound, self.receipt()); variants = []
+        for key, value in (("outcome", "PASS"), ("code", "RAW PRIVATE"), ("exit", False), ("schemaVersion", True), ("private", "secret")):
+            result = self.c.strict(reports["result.json"]); result[key] = value; variants.append(dict(reports, **{"result.json": self.c.canonical(result)}))
+        variants += [dict(reports, **{"result.json": b'{"x":1,"x":2}'}), dict(reports, **{"changes.json": b"NaN"}), dict(reports, **{"result.json": reports["result.json"] + b" "}), dict(reports, **{"summary.md": b"raw private text"}), self.c.render(g, dict(self.bound, invocation="123-2"), self.receipt())]
+        for modified in variants:
+            with tempfile.TemporaryDirectory() as temporary:
+                path = Path(temporary) / "fresh"; self.c.write_fresh(path, modified)
+                with self.assertRaises((self.c.Refused, g.Rejected, ValueError)): self.c.audit(g, path, self.bound)
+
+    def test_c1_freshness_missing_extra_size_hardlink_symlink_and_redirected_parent(self):
+        reports = self.c.render(g, self.bound, self.receipt())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); path = root / "fresh"; self.c.write_fresh(path, reports)
+            with self.assertRaises(self.c.Refused): self.c.write_fresh(path, reports)
+            (path / "extra").write_bytes(b"private")
+            with self.assertRaises(self.c.Refused): self.c.audit(g, path, self.bound)
+            (path / "extra").unlink(); (path / "summary.md").unlink()
+            with self.assertRaises(self.c.Refused): self.c.audit(g, path, self.bound)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); path = root / "fresh"; self.c.write_fresh(path, reports); os.link(path / "result.json", root / "hardlink")
+            with self.assertRaises(self.c.Refused): self.c.audit(g, path, self.bound)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "fresh"; self.c.write_fresh(path, reports); (path / "result.json").write_bytes(b"x" * 4194305)
+            with self.assertRaises(self.c.Refused): self.c.audit(g, path, self.bound)
+        if os.name == "posix":
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary); (root / "real").mkdir(); (root / "redirected").symlink_to(root / "real", target_is_directory=True)
+                with self.assertRaises(self.c.Refused): self.c.write_fresh(root / "redirected/new", reports)
+                path = root / "fresh"; self.c.write_fresh(path, reports); (path / "summary.md").unlink(); (path / "summary.md").symlink_to(path / "result.json")
+                with self.assertRaises(self.c.Refused): self.c.audit(g, path, self.bound)
+
+    def test_c1_changed_bytes_during_audit_refused(self):
+        reports = self.c.render(g, self.bound, self.receipt())
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "fresh"; self.c.write_fresh(path, reports); original = self.c.render
+            def mutate(*args, **kwargs):
+                result = original(*args, **kwargs); (path / "summary.md").write_bytes(b"changed"); return result
+            with patch.object(self.c, "render", side_effect=mutate):
+                with self.assertRaises(self.c.Refused): self.c.audit(g, path, self.bound)
+
+    def test_c1_workflow_is_separate_pinned_readonly_not_blanket_success(self):
+        repo = MODULE.parents[1]; workflow = (repo / ".github/workflows/openapi-report.yml").read_text(); normal = (repo / ".github/workflows/ci.yml").read_text()
+        self.assertNotIn("manual-contract-report", normal)
+        for value in ("continue-on-error", "pull_request_target:", "secrets.", "backend-merge-gate:"): self.assertNotIn(value, workflow)
+        for value in ("persist-credentials: false", "fetch-depth: 0", "contents: read", "unshare --net", "3.12.12"): self.assertIn(value, workflow)
+        self.assertEqual(3, len(re.findall(r"uses: [^@]+@[a-f0-9]{40}", workflow)))
+
+
 if __name__ == "__main__":
     if "--actual-linux" in sys.argv:
         parser = argparse.ArgumentParser()
