@@ -542,7 +542,98 @@ class ArtifactIdentityTests(unittest.TestCase):
                     launcher.prepare_artifacts("regression")
 
 
+    def test_contract_fixture_credentials_are_audited_even_with_old_mtime(self):
+        relative = "build/api01b/fixtures/" + self.manifest["runId"] + "/facts.json"
+        def child(*args):
+            self.result(suite="openapi-contract")
+            self.write(relative, self.password.encode("utf-16-be"), timestamp=1)
+            return 0
+        with self.assertRaises(launcher.SafetyError):
+            self.run_child(child, "openapi-contract")
+        self.assertEqual("BLOCKED", self.status("openapi-contract")["status"])
+
+    def test_contract_fixture_token_pattern_is_audited_with_old_mtime(self):
+        def child(*args):
+            self.result(suite="openapi-contract")
+            self.write("build/api01b/fixtures/" + self.manifest["runId"] + "/facts.json", b"ghp_" + b"x" * 24, timestamp=1)
+            return 0
+        with self.assertRaises(launcher.SafetyError):
+            self.run_child(child, "openapi-contract")
+        self.assertEqual("BLOCKED", self.status("openapi-contract")["status"])
+
+    def test_contract_private_and_fixture_directories_are_not_reused(self):
+        for relative in ["build/openapi/", "build/api01b/fixtures/"]:
+            with self.subTest(root=relative):
+                old = self.write(relative + self.manifest["runId"] + "/old.json", b"{}")
+                with patch.object(launcher, "run_gradle") as child:
+                    with self.assertRaises(launcher.SafetyError):
+                        launcher.run_verified(self.manifest_path, "docker", self.password, "openapi-contract")
+                    child.assert_not_called()
+                self.assertEqual("BLOCKED", self.status("openapi-contract")["status"])
+                old.unlink()
+                old.parent.rmdir()
+
+    def test_clean_contract_receipt_covers_both_private_output_roots(self):
+        private = "build/openapi/" + self.manifest["runId"] + "/openapi.json"
+        fixture = "build/api01b/fixtures/" + self.manifest["runId"] + "/facts.json"
+        def child(*args):
+            self.result(suite="openapi-contract")
+            self.write(private, b"{}", timestamp=1)
+            self.write(fixture, b"{}", timestamp=1)
+            return 0
+        self.assertEqual(0, self.run_child(child, "openapi-contract"))
+        receipt = self.status("openapi-contract")
+        self.assertEqual("isolated-current-invocation", receipt["provenance"])
+        self.assertIn(private, receipt["files"])
+        self.assertIn(fixture, receipt["files"])
+
+
+    def test_wire_credential_and_token_patterns_fail_closed_in_own_root(self):
+        suite="openapi-settlement-wire";relative="build/api01b/diagnostic-verification-r4/form/runtime/"+self.manifest["runId"]+"/case.json"
+        for payload in [self.password.encode("utf-16-be"), b"ghp_"+b"x"*24]:
+            def child(*args):
+                self.result(suite=suite);self.write(relative,payload,timestamp=1);return 0
+            with self.assertRaises(launcher.SafetyError):self.run_child(child,suite)
+            self.assertEqual("BLOCKED",self.status(suite)["status"])
+            (self.root/relative).unlink();(self.root/relative).parent.rmdir()
+
+    def test_wire_current_provenance_and_failed_child_audit(self):
+        suite="openapi-settlement-wire";relative="build/api01b/diagnostic-verification-r4/form/runtime/"+self.manifest["runId"]+"/case.json"
+        def child(*args):
+            self.result(suite=suite);self.write(relative,b"{}",timestamp=1);return 7
+        self.assertEqual(7,self.run_child(child,suite));receipt=self.status(suite)
+        self.assertEqual("PASS",receipt["status"]);self.assertEqual("isolated-current-invocation",receipt["provenance"])
+        self.assertIn(relative,receipt["files"])
+        # Audit PASS does not mean fixture success; child failure is retained separately.
+        (self.root/relative).write_bytes(b"changed")
+        self.assertNotEqual(receipt["files"][relative],launcher.hashlib.sha256((self.root/relative).read_bytes()).hexdigest())
+
+    def test_wire_stale_own_root_rejected_before_child(self):
+        suite="openapi-settlement-wire";relative="build/api01b/diagnostic-verification-r4/form/runtime/"+self.manifest["runId"]+"/old.json"
+        self.write(relative,b"{}")
+        with patch.object(launcher,"run_gradle") as child:
+            with self.assertRaises(launcher.SafetyError):launcher.run_verified(self.manifest_path,"docker",self.password,suite)
+            child.assert_not_called()
+
+
 class OpenApiLauncherTests(unittest.TestCase):
+    def test_contract_verification_is_fixed_private_action(self):
+        image = next(iter(launcher.APPROVED_IMAGES))
+        with patch.object(sys, "argv", ["test-db.py", "verify-openapi-contract", "--image", image]), patch.object(launcher, "run_local", return_value=7) as run:
+            self.assertEqual(7, launcher.main())
+            run.assert_called_once_with("openapi-contract", image)
+        with patch.object(launcher, "capture", return_value=subprocess.CompletedProcess([], 0, "", "")) as call, patch("builtins.print"):
+            launcher.run_gradle(Path("run.json"), "docker", "a"*64, "openapi-contract")
+            self.assertIn("openApiContractParityTest", call.call_args.args[0])
+            self.assertNotIn("test", call.call_args.args[0])
+
+
+    def test_contract_action_rejects_arbitrary_task_and_public_suite(self):
+        for args in (["verify-openapi-contract", "--task", "bootRun"], ["run", "--suite", "openapi-contract"]):
+            with self.subTest(args=args), patch.object(sys, "argv", ["test-db.py", *args]), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                launcher.main()
+
+
     def test_private_candidate_is_credential_audited_before_password_disposal(self):
         fixture = DisposablePolicyTest()
         fixture.setUp()
@@ -579,6 +670,38 @@ class OpenApiLauncherTests(unittest.TestCase):
     def test_generation_is_not_a_public_ci_suite(self):
         with patch.object(sys, "argv", ["test-db.py", "run", "--suite", "openapi"]), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             launcher.main()
+
+
+class SettlementWireLauncherTests(unittest.TestCase):
+    def test_fixed_wire_action_and_offline_task_only(self):
+        image=next(iter(launcher.APPROVED_IMAGES))
+        with patch.object(sys,"argv",["test-db.py","verify-openapi-settlement-wire","--image",image]), patch.object(launcher,"run_local",return_value=7) as run:
+            self.assertEqual(7,launcher.main());run.assert_called_once_with("openapi-settlement-wire",image)
+        with patch.object(launcher,"capture",return_value=subprocess.CompletedProcess([],0,"","")) as call, patch("builtins.print"):
+            launcher.run_gradle(Path("run.json"),"docker","a"*64,"openapi-settlement-wire")
+            args=call.call_args.args[0]
+            self.assertIn("openApiSettlementWireTest",args);self.assertIn("--offline",args)
+            for forbidden in ["bootRun","test","openApiContractParityTest"]:self.assertNotIn(forbidden,args)
+
+    def test_wire_rejects_all_arbitrary_targets_and_public_suite(self):
+        for args in [["verify-openapi-settlement-wire","--image",next(iter(launcher.APPROVED_IMAGES)),flag,"anything"] for flag in ["--task","--command","--tests","--suite"]]+[["run","--suite","openapi-settlement-wire"],["verify-openapi-settlement-wire"]]:
+            with self.subTest(args=args),patch.object(sys,"argv",["test-db.py",*args]),redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):launcher.main()
+
+    def test_wire_local_image_missing_never_downloads(self):
+        calls=[]
+        def command(args,**kwargs):
+            calls.append(args)
+            if "image" in args and "inspect" in args:raise launcher.SafetyError("Synthetic local image unavailable")
+            return ""
+        with patch.object(launcher.shutil,"which",return_value="docker"),patch.object(launcher,"validate_local_context"),patch.object(launcher,"command",side_effect=command),patch.object(launcher,"block_artifacts"):
+            with self.assertRaises(launcher.SafetyError):launcher.run_local("openapi-settlement-wire",next(iter(launcher.APPROVED_IMAGES)))
+        self.assertFalse(any("pull" in c for c in calls))
+
+    def test_wire_evidence_uses_new_root_and_same_credential_kernel(self):
+        suite="openapi-settlement-wire";run="a"*16
+        roots=launcher.report_directories(suite,run)
+        self.assertEqual(launcher.ROOT/"build/api01b/diagnostic-verification-r4/form/runtime"/run,roots[-1])
+        self.assertFalse(any("build/openapi" in str(r).replace(chr(92),"/") for r in roots))
 
 
 if __name__ == "__main__":

@@ -210,3 +210,11 @@ fun registerOpenApiTest(name: String, testClass: String, reportGroup: String) = 
 }
 registerOpenApiTest("openApiGenerationTest", "com.familyfund.openapi.OpenApiGenerationTest", "openapi")
 registerOpenApiTest("openApiGenerationSafetyTest", "com.familyfund.openapi.OpenApiGenerationSafetyTest", "openapi-safety")
+registerOpenApiTest("openApiAnnotationCompatibilityTest", "com.familyfund.openapi.OpenApiAnnotationCompatibilityTest", "openapi-annotations")
+registerOpenApiTest("openApiContractParityTest", "com.familyfund.openapi.OpenApiContractParityTest", "openapi-contract")
+
+// R4: fixed isolated true-wire class; generation and existing parity contexts stay MOCK.
+registerOpenApiTest("openApiSettlementWireTest", "com.familyfund.openapi.OpenApiSettlementWireTest", "openapi-settlement-wire")
+tasks.named<Test>("openApiGenerationSafetyTest") {
+    filter.includeTestsMatching("com.familyfund.openapi.OpenApiSettlementWireSafetyTest")
+}

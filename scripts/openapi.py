@@ -1,5 +1,6 @@
 """API-01A private generation: fixed launcher, independent runs, fail-closed comparison."""
 import argparse
+import copy
 import hashlib
 import importlib.util
 import json
@@ -7,7 +8,9 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import sys
+import xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +18,471 @@ spec = importlib.util.spec_from_file_location("api01_launcher", ROOT / "scripts/
 launcher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(launcher)
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
+
+
+def checked_local_file(relative, *, evidence=False):
+    """A metadata record cannot read credentials or escape the source/evidence roots."""
+    path = Path(relative)
+    permitted = ("build/openapi/", "build/api01b/") if evidence else ("src/main/", "src/test/", "src/openapi/", "docker/swagger/", "ci/")
+    if path.is_absolute() or ".." in path.parts or not path.as_posix().startswith(permitted):
+        raise ValueError("Metadata file outside controlled roots")
+    resolved = (ROOT / path).resolve(strict=True)
+    if not resolved.is_relative_to(ROOT.resolve()) or not resolved.is_file():
+        raise ValueError("Metadata file escape or missing file")
+    current = ROOT / path
+    if any(p.is_symlink() or getattr(p.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+           for p in [current, *current.parents] if p != ROOT.parent):
+        raise ValueError("Symlink or reparse-point metadata input refused")
+    return resolved
+
+
+def read_pointer(document, pointer):
+    if not isinstance(pointer, str) or not pointer.startswith("/"):
+        raise ValueError("Explicit JSON pointer required")
+    value = document
+    for part in pointer[1:].split("/"):
+        if re.search(r"~(?![01])", part): raise ValueError("Invalid pointer escape")
+        key = part.replace("~1", "/").replace("~0", "~")
+        value = value[int(key)] if isinstance(value, list) else value[key]
+    return value
+
+
+def fixture_receipt_chain(receipt):
+    """Require audited fixture bytes and a successful targeted JUnit case from the corrected launcher."""
+    loaded = {}
+    for key in ("runtimeReceipt", "audit", "junit", "fixture"):
+        record = receipt[key]
+        path = checked_local_file(record["path"], evidence=True)
+        if digest(path.read_bytes()) != record["sha256"]:
+            raise ValueError("Changed fixture provenance artifact")
+        loaded[key] = path
+    runtime, audit = load(loaded["runtimeReceipt"]), load(loaded["audit"])
+    run = runtime.get("runId", "")
+    if (not re.fullmatch(r"[a-f0-9]{16}", run) or runtime.get("suite") != "openapi-contract"
+            or runtime.get("provenance") != "isolated-current-invocation"
+            or runtime.get("exitCode") != 0 or runtime.get("failures") != 0 or runtime.get("errors") != 0
+            or runtime.get("tests", 0) <= 0 or audit.get("status") != "PASS"
+            or audit.get("runId") != run or audit.get("provenance") != "isolated-current-invocation"):
+        raise ValueError("Fixture lacks current-invocation runtime audit")
+    for key, prefix in (("fixture", "build/api01b/fixtures/" + run + "/"), ("junit", "build/test-results/openapi-contract/")):
+        record = receipt[key]
+        original = record["originalPath"]
+        if not original.startswith(prefix) or ".." in Path(original).parts or audit.get("files", {}).get(original) != record["sha256"]:
+            raise ValueError("Fixture/JUnit was not part of the run audit")
+    junit = ET.fromstring(loaded["junit"].read_bytes())
+    cases = [case for case in junit.findall("testcase")
+             if case.get("name") == receipt["testMethod"] and case.get("classname") == receipt["testClass"]]
+    if len(cases) != 1 or any(cases[0].find(tag) is not None for tag in ("failure", "error", "skipped")):
+        raise ValueError("Targeted fixture did not execute successfully")
+    fixture = load(loaded["fixture"])
+    if fixture.get("runId") != run or fixture.get("evidenceLevel") != "NEW_FIXTURE_OBSERVED":
+        raise ValueError("Fixture belongs to another invocation")
+    if read_pointer(fixture, receipt["fixturePointer"]) != receipt["observed"]:
+        raise ValueError("Claimed observation differs from audited fixture")
+
+
+def validate_discovery_binding(boundary):
+    # Accepted immutable row anchors are tracked; historical snapshots are not CI runtime inputs.
+    policy = ci_manifest()
+    expected = load(checked_local_file(policy["inputs"]["boundary"]["path"]))
+    if boundary != expected: raise ValueError("Boundary differs from reviewed tracked source")
+
+
+def mapping_identity(row):
+    # Retain overload conditions and literal path variables, not only normalized URL.
+    return canonical({k: row[k] for k in ("method", "path", "controller", "handler", "consumes", "produces", "params", "headers")})
+
+
+def validate_boundary(boundary, inventory, document):
+    if boundary.get("version") != 1 or not isinstance(boundary.get("rows"), list):
+        raise ValueError("Unsupported boundary format")
+    rows = boundary["rows"]
+    ids, routes, actual, expected = set(), set(), [], []
+    primary = set()
+    included, held = [], []
+    for row in rows:
+        identity, route = row["rowId"], row["route"]
+        if identity in ids or route in routes:
+            raise ValueError("Duplicate boundary row or route")
+        ids.add(identity); routes.add(route)
+        relation, decision = row["relation"], row["decision"]
+        if relation not in {"matched", "generated-only", "legacy", "framework-excluded", "manual-only"}:
+            raise ValueError("Unknown boundary partition")
+        if decision not in {"HOLD", "INCLUDE", "EXCLUDE_BUSINESS"}:
+            raise ValueError("Unknown boundary decision")
+        if decision != "HOLD" and row.get("approval") != "EXPLICIT_OWNER_APPROVED":
+            raise ValueError("Boundary decision lacks approval")
+        if relation == "manual-only" and (decision != "HOLD" or row["runtimeMappings"]):
+            raise ValueError("Absent manual route must remain HOLD")
+        if relation == "framework-excluded" and any(not m["controller"].startswith("org.") for m in row["runtimeMappings"]):
+            raise ValueError("Business handler disguised as framework")
+        for source, expected_hash in row["sourceHashes"].items():
+            if digest(checked_local_file(source).read_bytes()) != expected_hash:
+                raise ValueError("Stale boundary source")
+        expected.extend(mapping_identity(m) for m in row["runtimeMappings"])
+        if relation in {"matched", "generated-only"}:
+            primary.add(route)
+        if decision == "INCLUDE": included.append(route)
+        if decision == "HOLD": held.append(route)
+    actual = [mapping_identity(m) for m in inventory["mappings"]]
+    if sorted(actual) != sorted(expected):
+        raise ValueError("Runtime handler/overload missing, unknown or changed")
+    if primary != set(operations_by_route(document)):
+        raise ValueError("Generated operations and explicit boundary disagree")
+    return {"status": "INVENTORY_VALIDATED_PUBLICATION_BLOCKED" if held else "INVENTORY_VALIDATED",
+            "rows": len(rows), "runtimeDeclarations": len(actual), "included": sorted(included), "held": sorted(held)}
+
+
+def pointer_parent(document, pointer):
+    if not isinstance(pointer, str) or not pointer.startswith("/paths/"):
+        raise ValueError("Only explicit operation metadata targets are supported")
+    parts = pointer[1:].split("/")
+    if any(re.search(r"~(?![01])", p) for p in parts):
+        raise ValueError("Invalid JSON pointer escape")
+    parts = [p.replace("~1", "/").replace("~0", "~") for p in parts]
+    if len(parts) != 4 or parts[2] not in METHODS or parts[3] not in {"responses", "security", "parameters", "requestBody", "summary", "description"}:
+        raise ValueError("Unsupported metadata target; require reviewed operation field")
+    return document["paths"][parts[1]][parts[2]], parts[-1]
+
+
+
+def r2_related_fixture(receipt, key):
+    """A shared mechanism witness must be audited by the same successful fixture invocation."""
+    record = receipt[key]
+    path = checked_local_file(record["path"], evidence=True)
+    if digest(path.read_bytes()) != record["sha256"]:
+        raise ValueError("Changed shared mechanism witness")
+    audit = load(checked_local_file(receipt["audit"]["path"], evidence=True))
+    value = load(path)
+    if (audit.get("files", {}).get(record["originalPath"]) != record["sha256"]
+            or value.get("runId") != audit.get("runId") or value.get("evidenceLevel") != "NEW_FIXTURE_OBSERVED"):
+        raise ValueError("Shared mechanism witness is not from the same audited run")
+    return value["facts"]
+
+
+def r3_report_export_value(entry, receipt, row, operation):
+    """R3 permits only four measured financial export representations, never tenant acceptance."""
+    allowed = {
+        "BINARY_MEDIA_HEADERS-dc86cd75fb": "GET /api/v1/reports/annual-fund-flow/export",
+        "BINARY_MEDIA_HEADERS-6843b15518": "GET /api/v1/reports/branch-contributions/export",
+        "BINARY_MEDIA_HEADERS-1889189fab": "GET /api/v1/reports/contributions-list/export",
+        "BINARY_MEDIA_HEADERS-fa8b1370f1": "GET /api/v1/reports/financial-vouchers/export"}
+    if (allowed.get(entry["id"]) != row["route"] or entry["action"] != "REPLACE_OBSERVED_EXPORT_RESPONSE"
+            or entry.get("scope") != "EXPORT_REPRESENTATION_ONLY_PUBLICATION_HOLD"):
+        raise ValueError("R3 export target or approved scope mismatch")
+    path = row["route"].split(" ", 1)[1]
+    handlers = {m["handler"] for m in row["runtimeMappings"]}
+    if len(handlers) != 1 or any(m["method"] != "GET" or m["path"] != path for m in row["runtimeMappings"]):
+        raise ValueError("R3 export handler/route changed")
+    facts = load(checked_local_file(receipt["fixture"]["path"], evidence=True))["facts"]
+    observations = [o for o in facts.get("observations", []) if o.get("case", "").startswith(path + " filtered ")]
+    types = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+             "csv": "text/csv;charset=UTF-8", "pdf": "application/pdf"}
+    if len(observations) != 3 or {o.get("formatValidated") for o in observations} != set(types):
+        raise ValueError("R3 export lacks all three decoded actual formats")
+    for o in observations:
+        fmt = o["formatValidated"]; headers = {k.lower(): v for k, v in o.get("responseHeaders", {}).items()}
+        if (o.get("case") != path + " filtered " + fmt or o.get("status") != 200
+                or o.get("handler") not in handlers or o.get("contentType", "").replace("; ", ";") != types[fmt]
+                or headers.get("cache-control") != ["no-store"]
+                or len(headers.get("content-disposition", [])) != 1
+                or not headers["content-disposition"][0].startswith("attachment;") or o.get("bytes", 0) <= 0):
+            raise ValueError("R3 export lacks successful exact handler, media or headers")
+    replacement = copy.deepcopy(operation["responses"])
+    replacement["200"]["content"] = {mime.split(";", 1)[0]: {"schema": {"type": "string", "format": "binary"}}
+                                     for mime in types.values()}
+    replacement["200"]["headers"] = {
+        "Content-Disposition": {"schema": {"type": "string"}, "description": "Attachment filename depends on report filters and requested format."},
+        "Cache-Control": {"schema": {"type": "string", "enum": ["no-store"]}}}
+    if entry["value"] != replacement:
+        raise ValueError("R3 export replacement exceeds measured representation")
+    return replacement
+
+
+def r2_metadata_value(entry, receipt, row, operation, document=None):
+    """R2 grants only these exact measured translations, never arbitrary field replacement."""
+    facts = load(checked_local_file(receipt["fixture"]["path"], evidence=True))["facts"]
+    approval = entry["approval"]
+    if approval == "API01B_OWNER_DECISIONS_R3_REPORT_EXPORT_ONLY":
+        return r3_report_export_value(entry, receipt, row, operation)
+    if approval == "API01B_CONTRACT_PARITY_R2_AUTH_REQUIREMENT_ONLY":
+        review = candidate_intents()
+        matches = [c for c in review if c["id"] == entry["id"]]
+        if (len(matches) != 1 or not entry["id"].startswith("SECURITY-JWT-")
+                or matches[0]["reviewClassification"] == "NEEDS_OWNER_DECISION"
+                or matches[0]["route"] != row["route"] or entry["pointer"] not in [t["pointer"] for t in matches[0]["targetChecks"]]
+                or entry["action"] != "ADD_BEARER_REQUIREMENT" or entry.get("scope") != "AUTHENTICATION_ONLY"
+                or entry["value"] != [{"BearerAuth": []}] or "security" in operation):
+            raise ValueError("R2 authentication target or approved scope mismatch")
+        scheme = entry.get("scheme", "")
+        if scheme != "BearerAuth": raise ValueError("R2 scheme mismatch")
+        mechanism = r2_related_fixture(receipt, "authenticationMechanism")
+        if (mechanism.get("validAccessTokenStatus") != 200 or mechanism.get("unrelatedRoleStatus") != 403
+                or mechanism.get("refreshTokenStatus") not in {401, 403}):
+            raise ValueError("Real JWT and role mechanism not verified")
+        for mapping in row["runtimeMappings"]:
+            observations = [o for o in facts.get("observations", []) if all(o.get(k) == mapping[k]
+                            for k in ("method", "path", "handler", "controller", "consumes"))]
+            if len(observations) != 1:
+                raise ValueError("R2 authentication witness lacks exact handler/media variant")
+            observation = observations[0]
+            if (observation.get("missingCredentialsStatus") != 401 or observation.get("invalidCredentialsStatus") != 401
+                    or observation.get("requiresBearer") is not True or observation.get("metadataValue") != entry["value"]
+                    or "com.familyfund.core.security.JwtAuthenticationFilter" not in observation.get("filters", [])):
+                raise ValueError("R2 authentication was not measured for this target")
+        return entry["value"]
+    if approval == "API01B_CONTRACT_PARITY_R2_CREATED_STATUS_ONLY":
+        allowed = {"STATUS-ADVANCE": "POST /api/v1/advances", "STATUS-CASH": "POST /api/v1/contributions/cash",
+                   "STATUS-SETTLEMENT": "POST /api/v1/settlements/submit-receipts"}
+        if allowed.get(entry["id"]) != row["route"] or entry["action"] != "MOVE_CREATED_STATUS" or entry["value"] != 201:
+            raise ValueError("R2 status target mismatch")
+        observations = facts.get("observations", [facts])
+        if not any(o.get("status") == 201 for o in observations):
+            raise ValueError("R2 lacks successful creation observation")
+        if entry["id"] == "STATUS-SETTLEMENT":
+            if ({o.get("requestMedia") for o in observations} != {"application/json", "multipart/form-data"}
+                    or any(o.get("status") != 201 for o in observations)
+                    or {o.get("handler") for o in observations} != {"submitReceiptsJson", "submitReceiptsMultipart"}):
+                raise ValueError("R2 status does not cover both actual media handlers")
+        return 201
+    if approval == "API01B_CONTRACT_PARITY_R2_PAGEABLE_BINDING_ONLY":
+        if (entry["id"] != "PAGE-JOIN" or row["route"] != "GET /api/v1/join-requests"
+                or entry["action"] != "REPLACE_PAGEABLE_PARAMETERS"):
+            raise ValueError("R2 pageable target mismatch")
+        observations = facts.get("observations", [])
+        if (len(observations) != 2 or observations[0].get("query") != ""
+                or [o.get("status") for o in observations] != [200, 200]
+                or observations[0]["data"]["number"] != 0 or observations[0]["data"]["size"] != 20
+                or observations[1]["data"]["number"] != 2 or observations[1]["data"]["size"] != 5):
+            raise ValueError("R2 pageable lacks successful exact route/default observations")
+        resolver = r2_related_fixture(receipt, "pageableResolver")
+        if (resolver.get("defaultPage") != 0 or resolver.get("defaultSize") != 20
+                or resolver.get("defaultSort") != "createdAt: DESC"
+                or resolver.get("repeatedSort") != "createdAt: ASC,requestId: DESC"):
+            raise ValueError("R2 configured pageable resolver witness differs")
+        parameters = operation.get("parameters", [])
+        if sum(p.get("name") == "pageable" and p.get("in") == "query" for p in parameters) != 1:
+            raise ValueError("R2 pageable original representation changed")
+        replacement = [copy.deepcopy(p) for p in parameters if p.get("name") != "pageable"]
+        replacement.extend([
+            {"name": "page", "in": "query", "required": False, "schema": {"type": "integer", "default": 0}},
+            {"name": "size", "in": "query", "required": False, "schema": {"type": "integer", "default": 20}},
+            {"name": "sort", "in": "query", "required": False, "style": "form", "explode": True,
+             "schema": {"type": "array", "items": {"type": "string"}, "default": ["createdAt,desc"]}}])
+        if entry["value"] != replacement: raise ValueError("R2 pageable replacement exceeds measured binding")
+        return replacement
+    if approval == "API01B_CONTRACT_PARITY_R2_EXPORTED_MEDIA_ONLY":
+        allowed = {"BINARY_MEDIA_HEADERS-745593d5c6": "GET /api/v1/events/{}/transparency-report/export",
+                   "BINARY_MEDIA_HEADERS-17e719aa94": "GET /api/v1/events/{}/transparency/export"}
+        if allowed.get(entry["id"]) != row["route"] or entry["action"] != "REPLACE_OBSERVED_EXPORT_RESPONSE":
+            raise ValueError("R2 export target mismatch")
+        observations = [o for o in facts.get("observations", [])
+                        if "GET " + re.sub(r"\{[^}]+\}", "{}", row["runtimeMappings"][0]["path"]) == row["route"]
+                        and re.sub(r"/events/[^/]+/", "/events/{}/", o.get("path", "")) == row["route"].split(" ", 1)[1]]
+        expected_types = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                          "csv": "text/csv; charset=UTF-8", "pdf": "application/pdf"}
+        if (len(observations) != 3 or {o.get("format") for o in observations} != set(expected_types)
+                or any(o.get("status") != 200 or o.get("contentType") != expected_types[o["format"]]
+                       or o.get("cacheControl") != "no-store" or not o.get("contentDisposition", "").startswith("attachment;")
+                       or o.get("bytes", 0) <= 0 for o in observations)):
+            raise ValueError("R2 export lacks all successful actual formats/headers")
+        replacement = copy.deepcopy(operation["responses"])
+        replacement["200"]["content"] = {mime.split(";", 1)[0]: {"schema": {"type": "string", "format": "binary"}}
+                                         for mime in expected_types.values()}
+        replacement["200"]["headers"] = {
+            "Content-Disposition": {"schema": {"type": "string"}, "description": "Attachment filename depends on event and requested format."},
+            "Cache-Control": {"schema": {"type": "string", "enum": ["no-store"]}}}
+        if entry["value"] != replacement: raise ValueError("R2 export replacement exceeds measured representation")
+        return replacement
+    if approval == "API01B_CONTRACT_PARITY_R2_JSON_MAP_VALUES_ONLY":
+        allowed = {"MAP-MEMBER-DETAIL": "GET /api/v1/members/{}", "MAP-AVATAR-DELETE": "DELETE /api/v1/members/{}/avatar"}
+        if allowed.get(entry["id"]) != row["route"] or entry["action"] != "REPLACE_OBSERVED_MAP_RESPONSE":
+            raise ValueError("R2 map target mismatch")
+        if (facts.get("status") != 200 or facts.get("contentType") != "application/json"
+                or facts.get("method") + " " + re.sub(r"/members/[^/]+", "/members/{}", facts.get("path", "")) != row["route"]):
+            raise ValueError("R2 map lacks exact successful handler route/media")
+        data = facts.get("body", {}).get("data")
+        if (not isinstance(data, dict) or not any(v is None for v in data.values())
+                or not any(v is not None and not isinstance(v, (dict, list)) for v in data.values())):
+            raise ValueError("R2 map lacks scalar and null endpoint observations")
+        envelope = copy.deepcopy(document["components"]["schemas"]["ApiResponseMapStringObject"])
+        if envelope.get("properties", {}).get("data", {}).get("additionalProperties") != {"type": "object"}:
+            raise ValueError("R2 original weak-map representation changed")
+        # JSON-native value union, explicitly nullable per typed OAS3 branch. No observed value is turned into an enum/example.
+        envelope["properties"]["data"]["additionalProperties"] = {"anyOf": [
+            {"type": "string", "nullable": True}, {"type": "number", "nullable": True},
+            {"type": "boolean", "nullable": True}, {"type": "object", "nullable": True, "additionalProperties": {}},
+            {"type": "array", "nullable": True, "items": {}}]}
+        replacement = copy.deepcopy(operation["responses"])
+        if replacement["200"]["content"] != {"*/*": {"schema": {"$ref": "#/components/schemas/ApiResponseMapStringObject"}}}:
+            raise ValueError("R2 original map operation response changed")
+        replacement["200"]["content"] = {"application/json": {"schema": envelope}}
+        if entry["value"] != replacement: raise ValueError("R2 map replacement exceeds qualified JSON value union")
+        return replacement
+    raise ValueError("Unsupported R2 policy")
+
+def apply_metadata(document, ledger, inventory, boundary, dependencies, manual_document=None):
+    """Apply only receipt-backed explicit values to a copy; UNKNOWN never turns green."""
+    validate_boundary(boundary, inventory, document)
+    if ledger.get("version") != 1 or ledger.get("dependencyFingerprint") != dependencies:
+        raise ValueError("Stale metadata dependency identity")
+    original, candidate = document, copy.deepcopy(document)
+    if any(e.get("approval", "").startswith("API01B_CONTRACT_PARITY_R2_") for e in ledger["entries"]):
+        review = candidate_intents()
+        original_ids = {c["id"] for c in review}
+        applied_ids = [e["id"] for e in ledger["entries"]]
+        pending_ids = ledger.get("pendingCandidateIds", [])
+        if (len(original_ids) != 200 or len(set(applied_ids)) != len(applied_ids)
+                or len(set(pending_ids)) != len(pending_ids) or set(applied_ids) & set(pending_ids)
+                or set(applied_ids) | set(pending_ids) != original_ids):
+            raise ValueError("R2 candidate inventory lost, duplicated, overlapping or unknown")
+        if any(e.get("approval") == "API01B_CONTRACT_PARITY_R2_AUTH_REQUIREMENT_ONLY" for e in ledger["entries"]):
+            scheme = document.get("components", {}).get("securitySchemes", {}).get("BearerAuth", {})
+            if scheme.get("type") != "http" or scheme.get("scheme") != "bearer" or scheme.get("bearerFormat") != "JWT":
+                raise ValueError("R2 verified authentication scheme changed")
+    ids, targets = set(), set()
+    boundary_ids = {r["rowId"]: r for r in boundary["rows"]}
+    for entry in ledger["entries"]:
+        if entry["id"] in ids or entry["pointer"] in targets:
+            raise ValueError("Duplicate or conflicting metadata")
+        ids.add(entry["id"]); targets.add(entry["pointer"])
+        row = boundary_ids[entry["rowId"]]
+        if not row["runtimeMappings"] or entry["handlers"] != sorted({m["handler"] for m in row["runtimeMappings"]}):
+            raise ValueError("Unknown or stale metadata handler")
+        operation, field = pointer_parent(original, entry["pointer"])
+        if digest(canonical(operation)) != entry["operationSha256"]:
+            raise ValueError("Stale operation metadata")
+        if operations_by_route(original).get(row["route"]) is not operation:
+            raise ValueError("Metadata pointer targets another boundary row")
+        r2_policy = entry.get("approval") in {"API01B_CONTRACT_PARITY_R2_AUTH_REQUIREMENT_ONLY",
+                "API01B_CONTRACT_PARITY_R2_CREATED_STATUS_ONLY", "API01B_CONTRACT_PARITY_R2_PAGEABLE_BINDING_ONLY",
+                "API01B_CONTRACT_PARITY_R2_EXPORTED_MEDIA_ONLY", "API01B_CONTRACT_PARITY_R2_JSON_MAP_VALUES_ONLY",
+                "API01B_OWNER_DECISIONS_R3_REPORT_EXPORT_ONLY"}
+        conditional_status = entry.get("approval") in {"API01B_RECON_R1_CONDITIONAL_G_R_STATUS_ONLY",
+                "API01B_CONTRACT_PARITY_R2_CREATED_STATUS_ONLY"}
+        if (entry["approval"] != "EXPLICIT_OWNER_APPROVED" and not conditional_status and not r2_policy) or entry["axis"] != "G-R" or entry["evidenceLevel"] != "NEW_FIXTURE_OBSERVED":
+            raise ValueError("Unapproved or insufficient metadata evidence")
+        if not entry["sourceHashes"]:
+            raise ValueError("Metadata source bindings required")
+        for source, expected_hash in entry["sourceHashes"].items():
+            if digest(checked_local_file(source).read_bytes()) != expected_hash:
+                raise ValueError("Stale source/test/manual evidence")
+        receipt_path = checked_local_file(entry["receipt"], evidence=True)
+        if digest(receipt_path.read_bytes()) != entry["receiptSha256"]:
+            raise ValueError("Stale fixture receipt")
+        receipt = load(receipt_path)
+        if receipt.get("status") != "PASS" or receipt.get("evidenceLevel") != "NEW_FIXTURE_OBSERVED" or entry["id"] not in receipt.get("metadataIds", []):
+            raise ValueError("Fixture does not prove this metadata target")
+        if receipt.get("sourceHashes") != entry["sourceHashes"] or receipt.get("dependencyFingerprint") != dependencies:
+            raise ValueError("Fixture belongs to different source/dependencies")
+        translated_pageable = entry.get("approval") in {"API01B_CONTRACT_PARITY_R2_PAGEABLE_BINDING_ONLY",
+                "API01B_CONTRACT_PARITY_R2_EXPORTED_MEDIA_ONLY", "API01B_CONTRACT_PARITY_R2_JSON_MAP_VALUES_ONLY",
+                "API01B_OWNER_DECISIONS_R3_REPORT_EXPORT_ONLY"}
+        if receipt.get("pointer") != entry["pointer"] or (not translated_pageable and receipt.get("observed") != entry["value"]):
+            raise ValueError("Fixture observed a different representation")
+        fixture_receipt_chain(receipt)
+        if r2_policy:
+            if r2_metadata_value(entry, receipt, row, operation, original) != entry["value"]:
+                raise ValueError("R2 metadata differs from qualified observation")
+        parent, field = pointer_parent(candidate, entry["pointer"])
+        if conditional_status:
+            # Conditional authorization is limited to an observed201 already documented by manual intent.
+            # It grants neither generic field replacement nor publication disposition.
+            if manual_document is None: raise ValueError("Current generated manual bundle required")
+            manual = operations_by_route(validate_manual_intent(manual_document)).get(row["route"], {})
+            actual_fixture = load(checked_local_file(receipt["fixture"]["path"], evidence=True)).get("facts", {})
+            if (entry["action"] != "MOVE_CREATED_STATUS" or field != "responses" or entry["value"] != 201
+                    or not row["route"].startswith("POST ") or "201" not in manual.get("responses", {})
+                    or actual_fixture.get("method") != "POST"
+                    or "POST " + re.sub(r"\{[^}]+\}", "{}", actual_fixture.get("path", "")) != row["route"]
+                    or "200" not in parent[field] or "201" in parent[field]):
+                raise ValueError("Conditional status correction lacks exact approved intent")
+            parent[field]["201"] = parent[field].pop("200")
+        elif r2_policy and entry["action"] == "ADD_BEARER_REQUIREMENT" and field == "security" and field not in parent:
+            parent[field] = entry["value"]
+        elif r2_policy and entry["action"] == "REPLACE_PAGEABLE_PARAMETERS" and field == "parameters" and field in parent:
+            parent[field] = entry["value"]
+        elif r2_policy and entry["action"] in {"REPLACE_OBSERVED_EXPORT_RESPONSE", "REPLACE_OBSERVED_MAP_RESPONSE"} and field == "responses":
+            parent[field] = entry["value"]
+        elif entry["action"] == "ADD" and field not in parent:
+            parent[field] = entry["value"]
+        elif entry["action"] == "REPLACE" and field in parent:
+            parent[field] = entry["value"]
+        else:
+            raise ValueError("Metadata action/target existence mismatch")
+    validate(candidate)
+    return candidate
+
+
+def review_run(run_id):
+    """Review a proven fresh generation run; never publish a partial consumer projection."""
+    if not re.fullmatch(r"[a-f0-9]{16}", run_id):
+        raise ValueError("Invalid private generation identity")
+    out = ROOT / "build/openapi" / run_id
+    if out.is_symlink() or out.resolve() != ROOT.resolve() / "build/openapi" / run_id:
+        raise ValueError("Private run escape")
+    status = out / "contract-review.json"
+    status.write_bytes(canonical({"status": "BLOCKED"}))
+    provenance = load(out / "provenance.json")
+    raw = out / "openapi.json"
+    if provenance["sourceFingerprint"] != source_fingerprint() or provenance["rawSha256"] != digest(raw.read_bytes()):
+        raise ValueError("Stale generation evidence")
+    if provenance["run"]["runId"] != run_id or provenance["dependencyFingerprint"] != dependency_fingerprint():
+        raise ValueError("Wrong run/dependency evidence")
+    audit_path = out / "launcher-audit.json"
+    if digest(audit_path.read_bytes()) != provenance["launcherAuditSha256"]:
+        raise ValueError("Changed generation audit snapshot")
+    audit = load(audit_path)
+    if (audit.get("status") != "PASS" or audit.get("runId") != run_id
+            or audit.get("provenance") != "isolated-current-invocation"
+            or provenance["run"].get("provenance") != "isolated-current-invocation"):
+        raise ValueError("Generation current-invocation provenance missing")
+    for name in ("inventory.json", "context-evidence.json"):
+        if provenance.get("artifactSha256", {}).get(name) != digest((out / name).read_bytes()):
+            raise ValueError("Tampered runtime inventory or context evidence")
+    for name in ("openapi.json", "inventory.json", "context-evidence.json", "generation-result.json"):
+        if audit.get("files", {}).get((out / name).relative_to(ROOT).as_posix()) != digest((out / name).read_bytes()):
+            raise ValueError("Generation artifact no longer matches launcher audit")
+    document, inventory = load(raw), load(out / "inventory.json")
+    boundary = load(ROOT / "src/openapi/resources/openapi-consumer-boundary.json")
+    ledger = load(ROOT / "src/openapi/resources/openapi-contract-metadata.json")
+    if (out / "current-metadata.json").exists():
+        refresh = load(out / "witness-refresh.json")
+        if refresh.get("sourceFingerprint") != source_fingerprint() or refresh.get("dependencyFingerprint") != dependency_fingerprint():
+            raise ValueError("Stale current metadata refresh")
+        current = load(out / "current-metadata.json")
+        if digest((out / "current-metadata.json").read_bytes()) != refresh.get("ledgerSha256"):
+            raise ValueError("Current ledger bytes changed")
+        approved = {e["id"]: e for e in ledger["entries"]}
+        for entry in current["entries"]:
+            intent = approved.get(entry["id"])
+            mutable = {"sourceHashes", "operationSha256", "receipt", "receiptSha256"}
+            if (intent is None or {k: v for k, v in entry.items() if k not in mutable} != {k: v for k, v in intent.items() if k not in mutable}
+                    or set(entry["sourceHashes"]) != set(intent["sourceHashes"])):
+                raise ValueError("Derived ledger exceeds approved historical intent")
+        ledger = current
+    validate_discovery_binding(boundary)
+    result = validate_boundary(boundary, inventory, document)
+    candidate = apply_metadata(document, ledger, inventory, boundary, provenance["dependencyFingerprint"], manual_document=current_manual(out))
+    (out / "contract-candidate.json").write_bytes(canonical(candidate))
+    result.update(appliedMetadata=[e["id"] for e in ledger["entries"]],
+                  pendingMetadata=ledger["pendingCandidateIds"],
+                  threeAxes={"M-R": "UNKNOWN", "G-R": "PARTIAL_FIXTURE_REVIEW_REQUIRED", "M-G": "UNKNOWN"},
+                  consumerProjection="BLOCKED_OWNER_DISPOSITIONS", publication="NOT_AUTHORIZED")
+    status.write_bytes(canonical(result))
+    return result
+
+
+def parity_gate(run_id):
+    """A successful inventory/report/validator is never a full semantic-parity PASS."""
+    result = review_run(run_id)
+    blocked = (any(value != "PASS" for value in result["threeAxes"].values())
+               or bool(result["pendingMetadata"]) or result["consumerProjection"] != "APPROVED")
+    out = ROOT / "build/openapi" / run_id / "parity-gate.json"
+    out.write_bytes(canonical({"status": "BLOCKED" if blocked else "PASS", "threeAxes": result["threeAxes"],
+                              "pendingMetadata": result["pendingMetadata"], "consumerProjection": result["consumerProjection"]}))
+    if blocked: raise ValueError("Required semantic, metadata or owner decisions remain unresolved")
+    return result
 
 
 def pairs_unique(pairs):
@@ -133,7 +601,9 @@ def dependency_fingerprint():
     artifacts = {}
     for entry in entries:
         path = Path(entry)
-        if path.is_file(): artifacts[path.name] = digest(path.read_bytes())
+        # Isolated Windows cache roots can exceed MAX_PATH; never silently omit a real JAR.
+        native = Path(chr(92) * 2 + "?" + chr(92) + str(path.absolute())) if os.name == "nt" and not str(path).startswith(chr(92) * 2 + "?" + chr(92)) else path
+        if native.is_file(): artifacts[path.name] = digest(native.read_bytes())
     if not artifacts: raise ValueError("Resolved generation artifact inventory missing")
     return digest(canonical(artifacts))
 
@@ -164,12 +634,25 @@ def generation(image):
     if metadata != {"status": "PASS", "runId": run_id, "specSha256": digest(data)} or source_fingerprint() != fingerprint:
         raise ValueError("Stale/tampered output or changed source")
     document = load(out / "openapi.json")
+    audit = load(ROOT / "build/reports/ci-runs/openapi-artifact-status.json")
+    runtime_receipt = load(ROOT / "build/reports/ci-runs" / ("run-" + run_id + "-openapi.json"))
+    if (receipt != runtime_receipt or audit.get("status") != "PASS" or audit.get("runId") != run_id
+            or audit.get("provenance") != "isolated-current-invocation"
+            or receipt.get("provenance") != "isolated-current-invocation"):
+        raise ValueError("Generation lacks corrected current-invocation audit")
+    for name in ("openapi.json", "inventory.json", "context-evidence.json", "generation-result.json"):
+        if audit.get("files", {}).get((out / name).relative_to(ROOT).as_posix()) != digest((out / name).read_bytes()):
+            raise ValueError("Generation input was not audited by the corrected launcher")
+    freeze_runtime_audit(audit, output, receipt)
+    (out / "launcher-audit.json").write_bytes(canonical(audit))
     counts = validate(document)
     dependencies = dependency_fingerprint()
     (out / "openapi.canonical.json").write_bytes(canonical(document))
     (out / "launcher.log").write_text(output, encoding="utf-8")
     (out / "provenance.json").write_bytes(canonical({"run": receipt, "sourceFingerprint": fingerprint, "dependencyFingerprint": dependencies,
-            "rawSha256": digest(data), "canonicalSha256": digest(canonical(document)), "counts": counts}))
+            "rawSha256": digest(data), "canonicalSha256": digest(canonical(document)), "counts": counts,
+            "launcherAuditSha256": digest(canonical(audit)),
+            "artifactSha256": {name: digest((out / name).read_bytes()) for name in ("inventory.json", "context-evidence.json")}}))
     return out, document, fingerprint, receipt, dependencies
 
 
@@ -199,14 +682,919 @@ def generate(image):
     print("API01 private independent generation PASS: " + first[0].name + " " + second[0].name)
 
 
+
+FORM_HANDLERS = {
+    "application/json": "public org.springframework.http.ResponseEntity<com.familyfund.core.dto.ApiResponse<com.familyfund.finance.internal.dto.response.SettlementResponse>> com.familyfund.finance.internal.controller.SettlementController.submitReceiptsJson(com.familyfund.finance.internal.dto.request.SubmitReceiptsRequest)",
+    "multipart/form-data": "public org.springframework.http.ResponseEntity<com.familyfund.core.dto.ApiResponse<com.familyfund.finance.internal.dto.response.SettlementResponse>> com.familyfund.finance.internal.controller.SettlementController.submitReceiptsMultipart(java.lang.String,java.math.BigDecimal,java.lang.String,java.lang.String,java.util.List<org.springframework.web.multipart.MultipartFile>,org.springframework.web.multipart.MultipartFile,org.springframework.web.multipart.MultipartHttpServletRequest)"}
+
+
+def canonical_form_candidate(document, inventory):
+    """Private review projection only; never a metadata/publication acceptance decision."""
+    path = "/api/v1/settlements/submit-receipts"
+    mappings = [m for m in inventory["mappings"] if m["method"] == "POST" and m["path"] == path]
+    if (len(mappings) != 2 or {m["consumes"][0] for m in mappings} != {"application/json", "multipart/form-data"}
+            or not all(len(m["consumes"]) == 1 and m["handler"] == FORM_HANDLERS.get(m["consumes"][0]) for m in mappings)):
+        raise ValueError("Canonical FORM handler/media identity changed")
+    result = copy.deepcopy(document)
+    operation = result["paths"][path]["post"]
+    names = {"advanceVoucherId", "actualExpenseAmount", "expenseNotes", "invoiceAttachmentUrl"}
+    parameters = operation.get("parameters", [])
+    if any(p.get("in") != "query" or p.get("name") not in names for p in parameters):
+        raise ValueError("Unreviewed FORM parameter would be removed")
+    properties = operation["requestBody"]["content"]["multipart/form-data"]["schema"]["properties"]
+    files = {k: copy.deepcopy(v) for k, v in properties.items() if k in {"file", "files"}}
+    if files != {"file": {"type": "string", "format": "binary"},
+                 "files": {"type": "array", "items": {"type": "string", "format": "binary"}}}:
+        raise ValueError("FORM file aliases changed")
+    if result["components"]["schemas"]["SubmitReceiptsRequest"].get("required") != ["actualExpenseAmount", "advanceVoucherId"]:
+        raise ValueError("JSON body required fields changed")
+    operation["parameters"] = []
+    operation["requestBody"] = {"required": True, "content": {
+        "application/json": {"schema": {"$ref": "#/components/schemas/SubmitReceiptsRequest"}},
+        "multipart/form-data": {"schema": {"type": "object", "required": ["advanceVoucherId", "actualExpenseAmount"],
+            "properties": {"advanceVoucherId": {"type": "string"}, "actualExpenseAmount": {"type": "number"},
+                "expenseNotes": {"type": "string"}, "invoiceAttachmentUrl": {"type": "string"}, **files}}}}}
+    operation["description"] = ("Canonical consumer construction is a JSON SubmitReceiptsRequest body or multipart named text parts. "
+        "Query-only multipart requests remain an observed runtime compatibility variant. This canonical schema is intentionally "
+        "not exhaustive of all servlet parameter combinations. Query/form conflicts,duplicates and file/storage behavior are not approved business guarantees.")
+    operation["x-api01b-canonical-construction"] = {
+        "decision": "CANONICAL_BODY_AND_FORM_PARTS_OBSERVED_QUERY_COMPATIBILITY_RETAINED",
+        "canonicalMultipart": "Required named text parts advanceVoucherId,actualExpenseAmount; optional expenseNotes,invoiceAttachmentUrl",
+        "jsonQueryRequirements": "NONE", "runtimeCompatibility": "Query-only multipart201 observed and retained operationally;not exhaustively modeled by canonical parts schema",
+        "conflicts": "Not approved as rule;observed404 arose from joined voucher-ID lookup",
+        "fileStorageVerification": "UNRESOLVED; file and files aliases preserved without an execution success claim",
+        "metadataActivation": "NOT_ACCEPTED_PUBLICATION_HOLD"}
+    validate(result)
+    return result
+
+
+def contract_fixture(image):
+    """Run the fixed audited fixture and freeze exact audited bytes, never historical PASS inputs."""
+    fingerprint = source_fingerprint()
+    execution = launcher.capture([sys.executable, "-X", "utf8", "-B", str(ROOT / "scripts/test-db.py"),
+        "verify-openapi-contract", "--image", image], env=launcher.child_environment(), timeout=1800)
+    output = execution.stdout + execution.stderr
+    if launcher.SENSITIVE.search(output.encode()): raise ValueError("Sensitive contract output refused")
+    log = ROOT / "build/api01b/ci-hosted" / ("contract-invocation-" + os.urandom(8).hex() + ".log")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(output, encoding="utf-8")
+    rows = [json.loads(line[len("CI02_RESULT "):]) for line in output.splitlines() if line.startswith("CI02_RESULT ")]
+    if execution.returncode or len(rows) != 1 or source_fingerprint() != fingerprint:
+        raise ValueError("Contract fixture failed or source changed")
+    run = rows[0]["runId"]
+    if not re.fullmatch(r"[a-f0-9]{16}", run): raise ValueError("Invalid contract run")
+    audit_path = ROOT / "build/reports/ci-runs/openapi-contract-artifact-status.json"
+    audit = load(audit_path)
+    runtime_path = ROOT / "build/reports/ci-runs" / ("run-" + run + "-openapi-contract.json")
+    runtime = load(runtime_path)
+    if (runtime != rows[0] or audit.get("runId") != run or audit.get("status") != "PASS"
+            or runtime.get("exitCode") != 0 or runtime.get("failures") or runtime.get("errors")
+            or runtime.get("provenance") != "isolated-current-invocation"
+            or audit.get("provenance") != "isolated-current-invocation"
+            or "CI01_CONTAINER_REMOVED " + runtime["containerId"] not in output):
+        raise ValueError("Current fixture audit/cleanup missing")
+    freeze_runtime_audit(audit, output, runtime)
+    out = ROOT / "build/api01b/ci-hosted/fixture-snapshots" / run
+    out.mkdir(parents=True, exist_ok=False)
+    records = {}
+    def freeze(path, original=None):
+        data = path.read_bytes()
+        if original is not None and audit.get("files", {}).get(original) != digest(data):
+            raise ValueError("Un-audited fixture bytes")
+        dest = out / path.name
+        if dest.exists(): raise ValueError("Duplicate fixture basename")
+        dest.write_bytes(data)
+        return {"path": dest.relative_to(ROOT).as_posix(), "sha256": digest(data),
+                **({"originalPath": original} if original else {})}
+    records["runtimeReceipt"] = freeze(runtime_path)
+    records["audit"] = freeze(audit_path)
+    junit_files = [p for p in audit.get("files", {}) if p.startswith("build/test-results/openapi-contract/")
+        and p.endswith("TEST-com.familyfund.openapi.OpenApiContractParityTest.xml")]
+    if len(junit_files) != 1: raise ValueError("Exact fixture JUnit missing")
+    records["junit"] = freeze(launcher.bounded_report_path(ROOT / junit_files[0]), junit_files[0])
+    for original in audit.get("files", {}):
+        if original.startswith("build/api01b/fixtures/" + run + "/") and original.endswith(".json"):
+            records[Path(original).name] = freeze(checked_local_file(original, evidence=True), original)
+    snapshot = {"runId": run, "sourceFingerprint": fingerprint, "dependencyFingerprint": dependency_fingerprint(), "records": records}
+    (out / "snapshot.json").write_bytes(canonical(snapshot))
+    return snapshot
+
+
+def refresh_metadata(run_id, snapshot):
+    """Re-evaluate all historical corrections; unsupported targets remain individually HOLD."""
+    if snapshot["sourceFingerprint"] != source_fingerprint() or snapshot["dependencyFingerprint"] != dependency_fingerprint():
+        raise ValueError("Fixture source/dependency identity changed")
+    out = ROOT / "build/openapi" / run_id
+    document = load(out / "openapi.json")
+    inventory = load(out / "inventory.json")
+    boundary = load(ROOT / "src/openapi/resources/openapi-consumer-boundary.json")
+    validate_discovery_binding(boundary)
+    validate_boundary(boundary, inventory, document)
+    historical = load(ROOT / "src/openapi/resources/openapi-contract-metadata.json")
+    ledger = copy.deepcopy(historical)
+    ledger["dependencyFingerprint"] = dependency_fingerprint()
+    ledger["entries"] = []
+    dispositions = []
+    witness_dir = out / "witnesses"
+    witness_dir.mkdir(exist_ok=False)
+    rows = {r["rowId"]: r for r in boundary["rows"]}
+    for old in historical["entries"]:
+        entry = copy.deepcopy(old)
+        try:
+            intent = entry["witnessIntent"]
+            fixture = snapshot["records"][intent["fixtureName"]]
+            observed = read_pointer(load(checked_local_file(fixture["path"], evidence=True)), intent["fixturePointer"])
+            sources = {path: digest(checked_local_file(path).read_bytes()) for path in entry["sourceHashes"]}
+            witness = {"status": "PASS", "evidenceLevel": "NEW_FIXTURE_OBSERVED", "metadataIds": [entry["id"]],
+                "sourceHashes": sources, "dependencyFingerprint": ledger["dependencyFingerprint"], "pointer": entry["pointer"],
+                "observed": observed, "fixturePointer": intent["fixturePointer"], "testClass": intent["testClass"], "testMethod": intent["testMethod"],
+                "fullSourceFingerprintAtExecution": snapshot["sourceFingerprint"], "fixture": fixture,
+                **{key: snapshot["records"][key] for key in ("runtimeReceipt", "audit", "junit")}}
+            for key in ("authenticationMechanism", "pageableResolver"):
+                if key in intent: witness[key] = snapshot["records"][intent[key]]
+            fixture_receipt_chain(witness)
+            operation, field = pointer_parent(document, entry["pointer"])
+            entry.update(sourceHashes=sources, operationSha256=digest(canonical(operation)))
+            if entry["approval"] != "API01B_RECON_R1_CONDITIONAL_G_R_STATUS_ONLY":
+                if r2_metadata_value(entry, witness, rows[entry["rowId"]], operation, document) != entry["value"]:
+                    raise ValueError("Current representation differs")
+            elif observed != entry["value"]:
+                raise ValueError("Current status differs")
+            wp = witness_dir / (entry["id"] + ".json")
+            wp.write_bytes(canonical(witness))
+            entry.update(receipt=wp.relative_to(ROOT).as_posix(), receiptSha256=digest(wp.read_bytes()))
+            ledger["entries"].append(entry)
+            dispositions.append({"id": entry["id"], "disposition": "ELIGIBLE", "dimension": entry.get("scope", "EXACT_PRIVATE_REPRESENTATION_ONLY"), "publication": "HOLD"})
+        except (ValueError, KeyError, AssertionError, IndexError):
+            dispositions.append({"id": entry["id"], "disposition": "HOLD", "reason": "CURRENT_TARGET_WITNESS_UNSUPPORTED_OR_INVALIDATED", "publication": "HOLD"})
+    applied = {e["id"] for e in ledger["entries"]}
+    original_ids = {e["id"] for e in historical["entries"]} | set(historical["pendingCandidateIds"])
+    ledger["pendingCandidateIds"] = sorted(original_ids - applied)
+    apply_metadata(document, ledger, inventory, boundary, ledger["dependencyFingerprint"], manual_document=current_manual(out))
+    (out / "current-metadata.json").write_bytes(canonical(ledger))
+    report = {"sourceFingerprint": source_fingerprint(), "dependencyFingerprint": dependency_fingerprint(),
+        "ledgerSha256": digest((out / "current-metadata.json").read_bytes()), "fixtureRun": snapshot["runId"], "historicalCorrectionsReviewed": len(historical["entries"]), "dispositions": dispositions,
+        "pendingCandidateIds": ledger["pendingCandidateIds"], "publication": "ALL305_HOLD", "FORM": "PRIVATE_PROPOSAL_NOT_ACTIVATED"}
+    (out / "witness-refresh.json").write_bytes(canonical(report))
+    return report
+
+
+CI_INPUTS = "ci/api01b-inputs.json"
+CI_WORKFLOW = ".github/workflows/api01b-foundation-qualification.yml"
+
+
+def static_intent(entry):
+    return {k: entry[k] for k in ("id", "rowId", "pointer", "action", "value", "approval", "axis", "scope", "manualIntent", "witnessIntent") if k in entry}
+
+
+def ci_manifest(*, strict_checkout=False):
+    """Reviewed tracked policy replaces transport of historical review packages, never runtime proof."""
+    policy = load(checked_local_file(CI_INPUTS))
+    if policy.get("version") != 3 or policy.get("delivery") != "TRACKED_MINIMUM_SOURCE_POLICY_FRESH_RUNTIME_OUTPUTS_NO_PRIVATE_BUNDLE":
+        raise ValueError("Unsupported clean-checkout input policy")
+    inputs = policy["inputs"]
+    if digest(canonical(inputs)) != policy["inputsSha256"]: raise ValueError("Input policy digest changed")
+    for key, path in (("boundary", "src/openapi/resources/openapi-consumer-boundary.json"),
+                      ("metadata", "src/openapi/resources/openapi-contract-metadata.json"), ("manual", "docker/swagger/openapi.yaml")):
+        record = inputs[key]
+        if record["path"] != path or ci_input_digest(path, record["sha256"], policy, strict_checkout) != record["sha256"]:
+            raise ValueError("Tracked input identity changed")
+    for path, expected in inputs["fixedSourceFiles"].items():
+        # Fixed files outside metadata-reader roots are explicit source policy, not arbitrary evidence access.
+        if path not in {"build.gradle.kts", "settings.gradle.kts", "scripts/test-db.py", "compose.test.yml", "ci/validate-openapi.sh", "ci/redocly.yaml", "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties"}:
+            raise ValueError("Unknown fixed CI source")
+        if ci_input_digest(path, expected, policy, strict_checkout) != expected: raise ValueError("Fixed source identity changed")
+    boundary = load(checked_local_file(inputs["boundary"]["path"]))
+    rows = boundary["rows"]; anchors = inputs["boundary"]["anchors"]
+    if (len(rows) != 305 or len(anchors) != 305 or len({r["rowId"] for r in rows}) != 305
+            or boundary["baseline"] != inputs["boundary"]["originalBaseline"]
+            or boundary["discoveryManifestSha256"] != inputs["boundary"]["originalDiscoveryManifestSha256"]
+            or boundary.get("reconciliation", {}).get("baseline") != policy["baseline"]["commit"]
+            or boundary.get("reconciliation", {}).get("tree") != policy["baseline"]["tree"]):
+        raise ValueError("CI boundary provenance/count differs")
+    for row in rows:
+        immutable = {k: row[k] for k in ("rowId", "route", "relation", "runtimeMappings")}
+        if row["decision"] != "HOLD" or anchors.get(row["rowId"]) != digest(canonical(immutable)):
+            raise ValueError("CI boundary anchor changed or publication activated")
+    ledger = load(checked_local_file(inputs["metadata"]["path"])); entries = ledger["entries"]
+    candidates = inputs["metadata"]["candidates"]
+    ids = [c["id"] for c in candidates]; applied = [e["id"] for e in entries]; pending = ledger["pendingCandidateIds"]
+    if (len(ids) != len(set(ids)) or len(ids) != 200 or len(applied) != len(set(applied)) or len(applied) != 176
+            or len(pending) != len(set(pending)) or len(pending) != 24 or set(applied) & set(pending)
+            or set(applied) | set(pending) != set(ids) or set(inputs["metadata"]["intentAnchors"]) != set(applied)):
+        raise ValueError("CI intent inventory changed")
+    for entry in entries:
+        if inputs["metadata"]["intentAnchors"][entry["id"]] != digest(canonical(static_intent(entry))):
+            raise ValueError("Unreviewed metadata intent")
+    expected_tools = {"jdk": ("25.0.4.1", "https://download.oracle.com/java/25/archive/jdk-25.0.4.1_linux-x64_bin.tar.gz"),
+                      "gradle": ("9.7.1", "https://services.gradle.org/distributions/gradle-9.7.1-bin.zip"),
+                      "python": ("3.14.8", "https://github.com/actions/python-versions/releases/download/3.14.8-36806082737/python-3.14.8-linux-24.04-x64.tar.gz")}
+    if set(policy["toolchains"]) != set(expected_tools): raise ValueError("Unknown toolchain")
+    for name, (version, url) in expected_tools.items():
+        tool = policy["toolchains"][name]
+        if tool["version"] != version or tool["url"] != url or not re.fullmatch(r"[a-f0-9]{64}", tool["sha256"]):
+            raise ValueError("Unreviewed toolchain distribution")
+    if policy["images"]["postgres"] not in launcher.APPROVED_IMAGES or policy["images"]["redocly"] != "redocly/cli@sha256:912aba196b6879cf69b872946c89db937ea4ef663670cfae5a1dc87f743978fc":
+        raise ValueError("Unreviewed container identity")
+    if len(policy["formCases"]) != 25 or list(policy["formCases"].values()).count(201) != 6:
+        raise ValueError("FORM case inventory changed")
+    return policy
+
+
+def ci_input_digest(path, expected, policy, strict_checkout):
+    data=ci_source_file(path).read_bytes();actual=digest(data)
+    if actual==expected:return actual
+    transform=policy.get("checkoutPolicy",{}).get("approvedLocalTransforms",{}).get(path)
+    if (strict_checkout or transform is None or transform.get("workingSha256")!=actual
+            or transform.get("gitByteSha256")!=expected or transform.get("transform")!="GIT_CLEAN_VERIFIED_CRLF_TO_LF"
+            or digest(data.replace(b"\r\n",b"\n"))!=expected):raise ValueError("Unapproved source checkout bytes")
+    return expected
+
+
+def ci_source_file(relative):
+    path = ROOT / relative
+    if Path(relative).is_absolute() or ".." in Path(relative).parts or not path.resolve().is_relative_to(ROOT.resolve()):
+        raise ValueError("CI source escape")
+    for part in [path, *path.parents]:
+        if part == ROOT.parent: break
+        if part.exists() and (part.is_symlink() or getattr(part.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError("Redirected CI source")
+    if not path.is_file(): raise ValueError("CI source missing")
+    return path
+
+
+def candidate_intents():
+    return ci_manifest()["inputs"]["metadata"]["candidates"]
+
+
+def validate_manual_intent(document):
+    anchors = ci_manifest()["inputs"]["manual"]["createdOperationAnchors"]
+    operations = operations_by_route(document)
+    for route, expected in anchors.items():
+        if route not in operations or digest(canonical(operations[route])) != expected:
+            raise ValueError("Current bundled manual intent differs")
+    return document
+
+
+def current_manual(out):
+    return validate_manual_intent(load(checked_local_file((out / "validation/manual.json").relative_to(ROOT).as_posix(), evidence=True)))
+
+
+def ci_policy_fingerprint():
+    return digest(canonical({"sourceFingerprint": source_fingerprint(), "ciFiles": {
+        p: digest(ci_source_file(p).read_bytes()) for p in (CI_INPUTS, ".github/workflows/ci.yml", "scripts/tests/test_openapi.py")}}))
+
+
+def ci_output(relative):
+    path = ROOT / relative
+    if not str(relative).startswith("build/api01b/") or ".." in Path(relative).parts:
+        raise ValueError("CI output escape")
+    return launcher.bounded_report_path(path)
+
+
+def write_ci_json(relative, value):
+    path = ci_output(relative); path.parent.mkdir(parents=True, exist_ok=True)
+    data = canonical(value)
+    if path.exists():
+        if path.read_bytes() != data: raise ValueError("Existing CI evidence differs")
+    else:
+        with path.open("xb") as target: target.write(data)
+    return path
+
+
+def prepare_ci_inputs(inputs=CI_INPUTS):
+    if inputs != CI_INPUTS: raise ValueError("Fixed CI manifest required")
+    policy = ci_manifest()
+    result = {"status": "TRACKED_SOURCE_INPUTS_VALIDATED_NOT_RUNTIME_PASS", "sourceFingerprint": source_fingerprint(),
+              "ciPolicyFingerprint": ci_policy_fingerprint(), "manifestSha256": digest(ci_source_file(CI_INPUTS).read_bytes()),
+              "boundaryRows": 305, "metadataIntents": 176, "candidateIds": 200, "pendingDecisions": 24,
+              "historicalRuntimeInputs": 0, "externalPrivateInputTransport": "NOT_REQUIRED", "publication": "ALL305_HOLD"}
+    write_ci_json("build/api01b/ci-inputs/" + result["ciPolicyFingerprint"] + "/source-inputs.json", result)
+    return result
+
+
+def hosted_preflight(expected_source, expected_policy, expected_workflow, candidate_sha):
+    import platform
+    release=native_ubuntu()
+    policy=ci_manifest(strict_checkout=True);q=policy["qualification"]
+    required={"GITHUB_ACTIONS":"true","RUNNER_ENVIRONMENT":"github-hosted","GITHUB_EVENT_NAME":"push", "GITHUB_REPOSITORY":q["repository"],"GITHUB_REF":q["ref"]}
+    if any(os.environ.get(k)!=v for k,v in required.items()):raise ValueError("Unapproved hosted push context")
+    if any(not re.fullmatch(r"[A-Za-z0-9._-]{1,80}",os.environ.get(k,"")) for k in ("ImageOS","ImageVersion")):raise ValueError("Actual runner identity missing")
+    if expected_workflow is not None:raise ValueError("Self-referential workflow hash input prohibited")
+    if not re.fullmatch(r"[a-f0-9]{40}",candidate_sha or "") or candidate_sha=="0"*40:raise ValueError("Exact reviewed source commit required")
+    if any(not re.fullmatch(r"[a-f0-9]{64}",v or "") for v in (expected_source,expected_policy)):raise ValueError("Reviewed source/policy required")
+    if source_fingerprint()!=expected_source or ci_policy_fingerprint()!=expected_policy:raise ValueError("Unreviewed checkout bytes")
+    head=launcher.command(["git","--no-optional-locks","rev-parse","HEAD"])
+    if head!=os.environ.get("GITHUB_SHA") or candidate_sha!=os.environ.get("API01B_SOURCE_COMMIT"):raise ValueError("Source/orchestration identity mismatch")
+    source_tree=os.environ.get("API01B_SOURCE_TREE","")
+    if not re.fullmatch(r"[a-f0-9]{40}",source_tree) or launcher.command(["git","--no-optional-locks","rev-parse",candidate_sha+"^{tree}"])!=source_tree:raise ValueError("Source tree differs from independently reviewed projection")
+    verify_workflow_ancestry(candidate_sha,head)
+    workflow=ci_source_file(CI_WORKFLOW).read_bytes()
+    return {"os":release["ID"],"version":release["VERSION_ID"],"architecture":platform.machine(),"kernel":platform.release(),
+            "ImageOS":os.environ["ImageOS"],"ImageVersion":os.environ["ImageVersion"],"sourceCommit":candidate_sha,"sourceTree":source_tree,"workflowCommit":head,
+            "workflowSha256":digest(workflow),"sourceFingerprint":expected_source,"ciPolicyFingerprint":expected_policy}
+
+
+def native_ubuntu():
+    import platform
+    if (os.name != "posix" or platform.system() != "Linux" or platform.machine() != "x86_64"
+            or Path("/.dockerenv").exists() or "microsoft" in platform.release().lower()):
+        raise ValueError("Native Ubuntu x86_64 qualification required")
+    release=platform.freedesktop_os_release()
+    if release.get("ID")!="ubuntu" or release.get("VERSION_ID")!="24.04":raise ValueError("Ubuntu24.04 required")
+    return release
+
+
+def verify_workflow_ancestry(candidate_sha, head):
+    parents=launcher.command(["git","--no-optional-locks","rev-list","--parents","-n","1",head]).split()
+    if parents!=[head,candidate_sha]:raise ValueError("Workflow commit must have exactly the reviewed sole parent")
+    delta=launcher.command(["git","--no-optional-locks","diff-tree","--no-commit-id","--name-status","-r",candidate_sha,head]).splitlines()
+    if delta!=["A\t"+CI_WORKFLOW]:raise ValueError("Workflow commit must add exactly one workflow path")
+    if launcher.command(["git","--no-optional-locks","ls-tree",candidate_sha,"--",CI_WORKFLOW]):raise ValueError("Qualification workflow already exists in source parent")
+    workflow=ci_source_file(CI_WORKFLOW).read_bytes()
+    blob=launcher.capture(["git","--no-optional-locks","show",head+":"+CI_WORKFLOW],env=launcher.child_environment(),timeout=30)
+    if blob.returncode or blob.stdout.encode()!=workflow:raise ValueError("Workflow checkout differs from immutable Git bytes")
+
+
+def safe_tool_archive(archive, destination, kind):
+    """Hash-verified SDK archive only. No installer, pip, traversal, device or external links."""
+    import tarfile, zipfile, posixpath
+    from pathlib import PurePosixPath
+    destination = Path(destination)
+    if destination.exists(): raise ValueError("Tool destination already exists")
+    destination.mkdir(parents=True); records = {}; links = []; total = 0
+    def name_of(value):
+        p = PurePosixPath(value)
+        if p.is_absolute() or ".." in p.parts or "\\" in value or ":" in value or "\x00" in value:
+            raise ValueError("Unsafe SDK member")
+        return p.as_posix().removeprefix("./")
+    def member(name, data, mode):
+        nonlocal total
+        total += len(data)
+        if total > 2 * 1024**3 or len(records) > 100000: raise ValueError("SDK expansion bound")
+        path = destination / name; path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as out: out.write(data)
+        path.chmod((mode & 0o755) or 0o644); records[name] = digest(data)
+    if kind == "zip":
+        with zipfile.ZipFile(archive) as z:
+            seen = set()
+            for info in z.infolist():
+                name = name_of(info.filename)
+                if name in seen: raise ValueError("Duplicate SDK member")
+                seen.add(name)
+                if info.is_dir(): (destination / name).mkdir(parents=True, exist_ok=True); continue
+                mode = info.external_attr >> 16
+                if stat.S_ISLNK(mode): raise ValueError("ZIP link refused")
+                if total+info.file_size>2*1024**3: raise ValueError("SDK expansion bound")
+                member(name, z.read(info), mode)
+    elif kind == "tar":
+        with tarfile.open(archive) as t:
+            members = t.getmembers(); seen = set(); link_names = {name_of(i.name) for i in members if i.issym()}
+            for info in members:
+                name = name_of(info.name)
+                if name == "." and info.isdir(): continue
+                if name in seen or any(p.as_posix() in link_names for p in PurePosixPath(name).parents):
+                    raise ValueError("Duplicate or redirected SDK member")
+                seen.add(name)
+                if info.isdir(): (destination / name).mkdir(parents=True, exist_ok=True)
+                elif info.isfile():
+                    if total+info.size>2*1024**3: raise ValueError("SDK expansion bound")
+                    member(name, t.extractfile(info).read(), info.mode)
+                elif info.issym():
+                    target = posixpath.normpath(posixpath.join(posixpath.dirname(name), info.linkname))
+                    name_of(target)
+                    if PurePosixPath(info.linkname).is_absolute() or "\\" in info.linkname: raise ValueError("External SDK link")
+                    links.append((name, info.linkname))
+                else: raise ValueError("Unsupported SDK member type")
+            for name, target in links: (destination / name).symlink_to(target)
+            for name, _ in links:
+                if not (destination / name).resolve(strict=True).is_relative_to(destination.resolve()): raise ValueError("SDK link escape")
+    else: raise ValueError("Unknown SDK archive")
+    return records
+
+
+def download_tool(tool, target):
+    import urllib.request, time
+    from urllib.parse import urlsplit
+    allowed = {"download.oracle.com", "services.gradle.org", "downloads.gradle.org", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+    start = time.monotonic(); size = 0; h = hashlib.sha256()
+    with urllib.request.urlopen(tool["url"], timeout=60) as response:
+        final = urlsplit(response.geturl())
+        if final.scheme != "https" or (final.hostname not in allowed and not (final.hostname or "").endswith(".blob.core.windows.net")):
+            raise ValueError("Unapproved SDK redirect")
+        with target.open("xb") as output:
+            while data := response.read(1024*1024):
+                size += len(data)
+                if size > 400*1024**2 or time.monotonic()-start > 600: raise ValueError("SDK download bound")
+                h.update(data); output.write(data)
+    if h.hexdigest() != tool["sha256"]: raise ValueError("SDK archive integrity mismatch")
+    return size
+
+
+def ci_bootstrap(inputs, expected_source, expected_policy, expected_workflow, candidate_sha):
+    import platform
+    if inputs != CI_INPUTS: raise ValueError("Fixed manifest required")
+    runner = hosted_preflight(expected_source, expected_policy, expected_workflow, candidate_sha)
+    prepare_ci_inputs(inputs); policy = ci_manifest(); root = ci_output("build/api01b/ci-toolchains")
+    if root.exists(): raise ValueError("Fresh toolchain workspace required")
+    root.mkdir(parents=True); installed = {}; tool_dirs = {}
+    for name, tool in policy["toolchains"].items():
+        archive = root / (name + (".zip" if tool["kind"] == "zip" else ".tar.gz")); size = download_tool(tool, archive)
+        if name == "gradle":
+            # Same URL hash/path algorithm as the existing Gradle Wrapper; verified distribution is seeded privately.
+            value = int.from_bytes(hashlib.md5(tool["url"].encode(), usedforsecurity=False).digest(), "big"); encoded = ""
+            while value: value, rem = divmod(value, 36); encoded = "0123456789abcdefghijklmnopqrstuvwxyz"[rem] + encoded
+            destination = root / "gradle-user/wrapper/dists/gradle-9.7.1-bin" / encoded
+        else: destination = root / name
+        records = qualification_stage("archive-verification", lambda: safe_tool_archive(archive, destination, tool["kind"]))
+        home = destination / tool["prefix"] if tool["prefix"] else destination
+        executable = home / tool["executable"]; key = executable.relative_to(destination).as_posix()
+        if key not in records or digest(executable.read_bytes()) != records[key]: raise ValueError("Installed SDK identity mismatch")
+        installed[name] = {"version": tool["version"], "url": tool["url"], "archiveSha256": tool["sha256"], "archiveBytes": size,
+                           "executable": str(executable), "executableSha256": records[key], "home": str(home)}
+        tool_dirs[name] = home
+        if name == "gradle": (destination / "gradle-9.7.1-bin.zip.ok").touch(exist_ok=False)
+    # Reproduce only the required local alias; never execute vendor setup.sh or upgrade pip.
+    alias = tool_dirs["python"] / "bin/python"
+    if not alias.exists(): alias.symlink_to("python3.14")
+    if alias.resolve() != Path(installed["python"]["executable"]).resolve(): raise ValueError("Unexpected Python alias")
+    env = launcher.child_environment(); temp = root / "tmp"; temp.mkdir()
+    env.update(JAVA_HOME=str(tool_dirs["jdk"]), GRADLE_USER_HOME=str(root/"gradle-user"), TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp))
+    env["PATH"] = str(tool_dirs["python"]/"bin") + os.pathsep + str(tool_dirs["jdk"]/"bin") + os.pathsep + env.get("PATH", "")
+    py = launcher.command([installed["python"]["executable"], "-B", "-I", "-c", 'import sys,platform,json,ssl;print(json.dumps({"version":platform.python_version(),"implementation":platform.python_implementation(),"machine":platform.machine(),"ssl":ssl.OPENSSL_VERSION}))'], env=env)
+    python_identity = json.loads(py)
+    if python_identity["version"] != "3.14.8" or python_identity["implementation"] != "CPython" or python_identity["machine"] != "x86_64": raise ValueError("Interpreter identity differs")
+    java = launcher.capture([installed["jdk"]["executable"], "-XshowSettings:properties", "-version"], env=env, timeout=30)
+    properties = dict(re.findall(r"^\s*(java.version|java.vendor|java.runtime.version|os.arch)\s*=\s*(.*)$", java.stdout+java.stderr, re.M))
+    if java.returncode or properties.get("java.version") != "25.0.4.1" or properties.get("java.vendor") != "Oracle Corporation" or properties.get("os.arch") != "amd64": raise ValueError("JVM identity differs")
+    gradle = launcher.command([installed["gradle"]["executable"], "--version"], env=env, timeout=120)
+    if not re.search(r"(?m)^Gradle 9\.7\.1\s*$", gradle): raise ValueError("Gradle identity differs")
+    receipt = {"status": "VERIFIED_PINNED_ACQUISITION_AND_INSTALLED_IDENTITIES", "runner": runner, "installed": installed,
+               "pythonRuntime": python_identity, "javaRuntime": properties, "gradleRuntime": "9.7.1",
+               "environment": {k: env[k] for k in ("JAVA_HOME", "GRADLE_USER_HOME", "TEMP", "TMP", "TMPDIR")}}
+    qualification_stage("installed-identity", lambda: verify_installed_tools(receipt, policy))
+    record_tool_identities(receipt)
+    write_ci_json("build/api01b/ci-toolchains/identity.json", receipt)
+    return receipt
+
+
+def verify_installed_tools(identity, policy):
+    import tarfile, zipfile
+    from pathlib import PurePosixPath
+    root = ci_output("build/api01b/ci-toolchains")
+    for name, tool in policy["toolchains"].items():
+        archive = root / (name + (".zip" if tool["kind"] == "zip" else ".tar.gz"))
+        if digest(archive.read_bytes()) != tool["sha256"]: raise ValueError("Acquisition archive changed")
+        record = identity["installed"][name]
+        member = (tool["prefix"]+"/" if tool["prefix"] else "")+tool["executable"]
+        if tool["kind"] == "zip":
+            with zipfile.ZipFile(archive) as z: expected = digest(z.read(member))
+        else:
+            with tarfile.open(archive) as t:
+                selected = [m for m in t.getmembers() if PurePosixPath(m.name).as_posix()==member]
+                if len(selected)!=1 or not selected[0].isfile(): raise ValueError("SDK executable member differs")
+                expected = digest(t.extractfile(selected[0]).read())
+        if name == "gradle":
+            value=int.from_bytes(hashlib.md5(tool["url"].encode(),usedforsecurity=False).digest(),"big"); encoded=""
+            while value:value,rem=divmod(value,36);encoded="0123456789abcdefghijklmnopqrstuvwxyz"[rem]+encoded
+            destination=root/"gradle-user/wrapper/dists/gradle-9.7.1-bin"/encoded
+        else:destination=root/name
+        expected_home=destination/tool["prefix"] if tool["prefix"] else destination
+        if record["home"]!=str(expected_home) or record["executable"]!=str(expected_home/tool["executable"]):raise ValueError("Unreviewed SDK installation location")
+        # Re-derive installed file identities from the hash-pinned archive, not the self-reported receipt.
+        if tool["kind"]=="zip":
+            with zipfile.ZipFile(archive) as z:
+                for item in z.infolist():
+                    if not item.is_dir():
+                        target=destination/PurePosixPath(item.filename)
+                        if not target.resolve().is_relative_to(root.resolve()) or digest(target.read_bytes())!=digest(z.read(item)):raise ValueError("Installed SDK file changed")
+        else:
+            with tarfile.open(archive) as t:
+                for item in t.getmembers():
+                    if item.isfile():
+                        target=destination/PurePosixPath(item.name)
+                        if not target.resolve().is_relative_to(root.resolve()) or digest(target.read_bytes())!=digest(t.extractfile(item).read()):raise ValueError("Installed SDK file changed")
+        path = Path(record["executable"])
+        if (record["archiveSha256"] != tool["sha256"] or record["version"] != tool["version"]
+                or record["executableSha256"] != expected or not path.resolve().is_relative_to(root.resolve())
+                or digest(path.read_bytes()) != expected): raise ValueError("Installed tool is not pinned archive executable")
+    expected_environment = {"JAVA_HOME":identity["installed"]["jdk"]["home"], "GRADLE_USER_HOME":str(root/"gradle-user"),
+                            "TEMP":str(root/"tmp"), "TMP":str(root/"tmp"), "TMPDIR":str(root/"tmp")}
+    if identity["environment"] != expected_environment: raise ValueError("Unreviewed tool/cache/temp locations")
+
+
+def ci_fixed_run(args, name, timeout=1800):
+    result = launcher.capture(args, env=launcher.child_environment(), timeout=timeout)
+    data = (result.stdout+result.stderr).encode()
+    if launcher.SENSITIVE.search(data): raise ValueError("Sensitive CI output refused")
+    log = ci_output("build/api01b/ci-hosted/"+name+".log"); log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("xb") as output: output.write(data)
+    if result.returncode: raise ValueError("Fixed CI phase failed: "+name)
+    return result.stdout+result.stderr
+
+
+def ci_form(image, name, policy):
+    output = ci_fixed_run([sys.executable, "-X", "utf8", "-B", "scripts/test-db.py", "verify-openapi-settlement-wire", "--image", image], name)
+    receipts = [json.loads(l[len("CI02_RESULT "):]) for l in output.splitlines() if l.startswith("CI02_RESULT ")]
+    if len(receipts) != 1: raise ValueError("FORM runtime receipt missing")
+    receipt = receipts[0]; run = receipt["runId"]
+    if not re.fullmatch(r"[a-f0-9]{16}", run): raise ValueError("Invalid FORM run identity")
+    audit = load(ROOT/"build/reports/ci-runs/openapi-settlement-wire-artifact-status.json")
+    runtime = load(ROOT/"build/reports/ci-runs"/("run-"+run+"-openapi-settlement-wire.json"))
+    if (runtime != receipt or receipt.get("tests") != 1 or receipt.get("exitCode") != 0
+            or receipt.get("failures") or receipt.get("errors") or receipt.get("artifactCredentialCheck") != "PASS"
+            or receipt.get("provenance") != "isolated-current-invocation"
+            or audit.get("status") != "PASS" or audit.get("runId") != run or audit.get("provenance") != "isolated-current-invocation"
+            or "CI01_CONTAINER_REMOVED "+receipt["containerId"] not in output or "CI01_NETWORK_REMOVED " not in output):
+        raise ValueError("FORM audit/cleanup incomplete")
+    root = ROOT/"build/api01b/diagnostic-verification-r4/form/runtime"/run
+    def audited(name):
+        path = launcher.bounded_report_path(root/name); data = path.read_bytes()
+        if audit["files"].get(path.relative_to(ROOT).as_posix()) != digest(data): raise ValueError("FORM proof bytes changed")
+        return json.loads(data, object_pairs_hook=pairs_unique)
+    observations = audited("wire-matrix.json")["observations"]
+    if len(observations) != 25 or {x["case"]:x["status"] for x in observations} != policy["formCases"]: raise ValueError("FORM exact case inventory differs")
+    startup=audited("startup-safety.json")
+    if any(startup.get(k)!=v for k,v in {"address":"127.0.0.1","scheduledTasks":0,"databaseGuard":"VERIFIED","storage":"SYNTHETIC_INVALID_ENDPOINT_NO_FILES","push":"LOG_ONLY","backupLifecycle":"NOT_EXECUTED"}.items()):raise ValueError("FORM startup boundary differs")
+    cleanup = audited("listener-cleanup.json")
+    for case in policy["formCases"]:
+        if audited("state-"+case+".json").get("assertions") != "PASS": raise ValueError("FORM state assertion missing")
+    if not all(cleanup.get(k) is True for k in ("listenerAbsent", "contextInactive", "datasourceClosed")): raise ValueError("Framework cleanup incomplete")
+    pid = cleanup["pid"]
+    if type(pid) is not int or pid <= 0: raise ValueError("Owned JVM identity missing")
+    try: os.kill(pid, 0)
+    except ProcessLookupError: pass
+    else: raise ValueError("Owned testJVM PID still exists or was reused")
+    freeze_runtime_audit(audit, output, receipt)
+    write_ci_json("build/api01b/ci-hosted/"+name+"-audit.json",audit)
+    return {"runId":run, "containerId":receipt["containerId"], "cases":25, "cleanup":"PASS", "audit":name+"-audit.json"}
+
+
+def verify_ci(inputs, image, expected_source=None, expected_policy=None, expected_workflow=None, candidate_sha=None):
+    runner = hosted_preflight(expected_source, expected_policy, expected_workflow, candidate_sha)
+    if inputs != CI_INPUTS: raise ValueError("Fixed manifest required")
+    policy = ci_manifest()
+    if image != policy["images"]["postgres"]: raise ValueError("Exact approved image required")
+    identity = load(checked_local_file("build/api01b/ci-toolchains/identity.json", evidence=True))
+    if identity["runner"] != runner or identity["status"] != "VERIFIED_PINNED_ACQUISITION_AND_INSTALLED_IDENTITIES": raise ValueError("Toolchain receipt belongs to other source/runner")
+    qualification_stage("installed-identity", lambda: verify_installed_tools(identity, policy))
+    for item in identity["installed"].values():
+        path = Path(item["executable"])
+        if not path.resolve().is_relative_to((ROOT/"build/api01b/ci-toolchains").resolve()) or digest(path.read_bytes()) != item["executableSha256"]: raise ValueError("Installed tool modified")
+    if Path(sys.executable).resolve() != Path(identity["installed"]["python"]["executable"]).resolve(): raise ValueError("Wrong active interpreter")
+    if any(os.environ.get(k) != v for k,v in identity["environment"].items()): raise ValueError("Private tool/cache/temp environment differs")
+    def docker_check():
+        docker = shutil.which("docker")
+        if not docker: raise ValueError("Docker unavailable")
+        launcher.validate_local_context(docker)
+        endpoint = json.loads(launcher.command([docker,"context","inspect","--format","{{json .Endpoints.docker.Host}}","default"]))
+        security = json.loads(launcher.command([docker,"--context","default","info","--format","{{json .SecurityOptions}}"])); architecture=launcher.command([docker,"--context","default","info","--format","{{.Architecture}}"])
+        if endpoint != "unix:///var/run/docker.sock" or any("rootless" in x for x in security) or architecture not in {"x86_64","amd64"}: raise ValueError("Local rootful Unix Docker required")
+        docker_identity = {"endpoint":endpoint,"architecture":architecture,"client":launcher.command([docker,"--context","default","version","--format","{{.Client.Version}}"]),"server":launcher.command([docker,"--context","default","version","--format","{{.Server.Version}}"]),"compose":launcher.command([docker,"--context","default","compose","version","--short"])}
+        image_identities={}
+        for name,pinned in policy["images"].items():
+            launcher.command([docker,"--context","default","pull",pinned],timeout=300)
+            actual_id=launcher.command([docker,"--context","default","image","inspect",pinned,"--format","{{.Id}}"])
+            digests=json.loads(launcher.command([docker,"--context","default","image","inspect",pinned,"--format","{{json .RepoDigests}}"]))
+            image_os=launcher.command([docker,"--context","default","image","inspect",pinned,"--format","{{.Os}}"] )
+            image_arch=launcher.command([docker,"--context","default","image","inspect",pinned,"--format","{{.Architecture}}"])
+            if pinned not in digests or not re.fullmatch(r"sha256:[a-f0-9]{64}",actual_id) or image_os!="linux" or image_arch!="amd64":raise ValueError("Resolved container identity differs")
+            image_identities[name]={"reference":pinned,"imageId":actual_id,"os":image_os,"architecture":image_arch}
+        docker_identity["images"]=image_identities
+        return docker_identity
+    docker_identity=qualification_stage("docker-identity",docker_check)
+    state=diagnostic_state()
+    for name,item in docker_identity["images"].items():state["observedIdentities"][name+"Image"]=item["imageId"][7:]
+    state["observedRuntime"].update({"dockerClient":docker_identity["client"],"dockerServer":docker_identity["server"],"compose":docker_identity["compose"]})
+    store_diagnostic(state)
+    prepare_ci_inputs(inputs)
+    qualification_stage("python-safety", lambda: ci_fixed_run([sys.executable,"-X","utf8","-B","-m","unittest","discover","-s","scripts/tests","-v"],"python-safety"))
+    qualification_stage("java-safety", lambda: ci_fixed_run([str(ROOT/"gradlew"),"--no-daemon","--console=plain","testSafetyTest","openApiGenerationSafetyTest","openApiAnnotationCompatibilityTest","verifyTestInventory"],"java-safety"))
+    qualification_stage("java-safety",verify_bind_negative_inventory)
+    forms=[qualification_stage("form-one",lambda:ci_form(image,"form-one",policy)),qualification_stage("form-two",lambda:ci_form(image,"form-two",policy))]
+    diagnostic_counts(formCases=50)
+    if forms[0]["runId"]==forms[1]["runId"] or forms[0]["containerId"]==forms[1]["containerId"]: raise ValueError("Independent FORM runs required")
+    snapshot=qualification_stage("contract-fixtures",lambda:contract_fixture(image));qualification_stage("raw-generation",lambda:generate(image));comparison=load(ROOT/"build/openapi/comparison.json")
+    if comparison["status"]!="PASS": raise ValueError("Independent raw generation incomplete")
+    runs = comparison["runIds"]
+    if len(runs) != 2 or len(set(runs)) != 2 or any(not re.fullmatch(r"[a-f0-9]{16}", run) for run in runs):
+        raise ValueError("Exactly two independent generation identities required")
+    private=[];form=[];counts=[]
+    for run in comparison["runIds"]:
+        out=ROOT/"build/openapi"/run;refresh=qualification_stage("witness-refresh",lambda:refresh_metadata(run,snapshot));review_run(run)
+        for mode in ("--candidate","--form-proposal"):
+            qualification_stage("private-form-validation",lambda:ci_fixed_run(["bash","ci/validate-openapi.sh",mode,run],mode[2:]+"-"+run,timeout=600))
+        private.append((out/"contract-candidate.json").read_bytes());form.append((out/"form-review-candidate.json").read_bytes())
+        qualification_stage("parity-disposition",lambda:verify_expected_parity_block(run,policy))
+        counts.append(sum(e["disposition"]=="ELIGIBLE" for e in refresh["dispositions"]))
+    if counts != [176,176]: raise ValueError("Not all approved private corrections have fresh supported witnesses")
+    if private[0]!=private[1] or form[0]!=form[1] or source_fingerprint()!=expected_source: raise ValueError("Private determinism/source changed")
+    summary={"status":"HOSTED_TECHNICAL_EXECUTION_PASS_OWNER_REVIEW_REQUIRED","sourceFingerprint":expected_source,"ciPolicyFingerprint":expected_policy,
+             "rawRuns":2,"privateDeterministic":True,"formReviewDeterministic":True,"formCasesPerRun":25,"freshCorrectionCounts":counts,
+             "pendingDecisions":24,"publicationHolds":305,"FORMMetadata":"NOT_ACTIVATED","actualDart":"NOT_RUN","fullCompatibility":"HOLD","CI_FOUNDATION_VERIFIED":"REQUIRES_OWNER_REVIEW_OF_RUN"}
+    diagnostic_counts(freshWitnesses=sum(counts))
+    qualification_stage("cleanup-artifact-safety",lambda: verify_current_runtime_audits(forms, snapshot, runs))
+    return summary
+
+
+
+# B-Q01/B-Q03: fixed hosted qualification envelope, safe diagnostics and activation.
+QUALIFICATION_STAGES = ("source-policy", "source-binding", "tool-acquisition", "archive-verification", "installed-identity",
+    "environment-activation", "docker-identity", "python-safety", "java-safety", "form-one", "form-two", "contract-fixtures",
+    "raw-generation", "witness-refresh", "private-form-validation", "parity-disposition", "cleanup-artifact-safety", "verification")
+DIAGNOSTIC_STATES = {"PASS", "FAIL", "NOT_RUN", "UNKNOWN"}
+DIAGNOSTIC_CODES = {"OBSERVED", "REFUSED", "NOT_STARTED", "NOT_OBSERVED", "INTERRUPTED"}
+SAFE_SUMMARIES = ("build/api01b/ci-hosted/safe/summary.json", "build/api01b/ci-hosted/safe/identities.json")
+
+
+def qualification_binding():
+    values = {"runId": os.environ.get("GITHUB_RUN_ID", ""), "attempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+              "workflowCommit": os.environ.get("GITHUB_SHA", ""), "sourceCommit": os.environ.get("API01B_SOURCE_COMMIT", ""),
+              "sourceTree":os.environ.get("API01B_SOURCE_TREE",""),
+              "sourceFingerprint": os.environ.get("API01B_SOURCE", ""), "policyFingerprint": os.environ.get("API01B_POLICY", ""),
+              "workflowSha256": digest(ci_source_file(CI_WORKFLOW).read_bytes())}
+    for key,value in values.items():
+        if key=="runId":pattern=r"[1-9][0-9]{0,19}"
+        elif key=="attempt":pattern=r"[1-9][0-9]{0,5}"
+        elif key.endswith("Commit") or key=="sourceTree":pattern=r"[a-f0-9]{40}"
+        else:pattern=r"[a-f0-9]{64}"
+        if not re.fullmatch(pattern,value) or value == "0"*len(value): raise ValueError("Unbound qualification identity")
+    return values
+
+
+def stable_regular_bytes(path, limit=65536):
+    path=Path(path)
+    for part in (path,*path.parents):
+        if part.is_symlink() or getattr(part.lstat(),"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("Redirected diagnostic path")
+    first=path.stat()
+    if not stat.S_ISREG(first.st_mode) or first.st_nlink!=1 or first.st_size>limit: raise ValueError("Unsafe diagnostic file")
+    with path.open("rb") as handle:
+        opened=os.fstat(handle.fileno());data=handle.read(limit+1);closed=os.fstat(handle.fileno())
+    last=path.stat()
+    # Windows path-stat creation time and handle-stat ctime can differ after rename.
+    # Keep inode/device/size/mtime and repeated exact bytes; native POSIX also binds ctime.
+    stamp=lambda s:(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns if os.name=="posix" else None)
+    if len(data)>limit or len(data)!=first.st_size or any(stamp(s)!=stamp(first) for s in (opened,closed,last)):
+        raise ValueError("Unstable diagnostic bytes")
+    if path.read_bytes()!=data: raise ValueError("Diagnostic bytes changed")
+    return data
+
+
+def diagnostic_state():
+    path=ci_output("build/api01b/ci-hosted/diagnostic-state.json");binding=qualification_binding()
+    if not path.exists():
+        value={"binding":binding,"stages":{stage:{"state":"NOT_RUN","reason":"NOT_STARTED"} for stage in QUALIFICATION_STAGES},"counts":{"formCases":0,"freshWitnesses":0,"pendingDecisions":24,"publicationHolds":305},"observedIdentities":{},"observedRuntime":{}}
+        value["stages"]["cleanup-artifact-safety"]={"state":"UNKNOWN","reason":"NOT_OBSERVED"}
+        return value
+    value=json.loads(stable_regular_bytes(path),object_pairs_hook=pairs_unique)
+    if value.get("binding")!=binding: raise ValueError("Other qualification invocation")
+    validate_diagnostic_payload(value)
+    return value
+
+
+def validate_diagnostic_payload(value):
+    if set(value)!={"binding","stages","counts","observedIdentities","observedRuntime"} or value["binding"]!=qualification_binding(): raise ValueError("Diagnostic schema/binding differs")
+    if set(value["stages"])!=set(QUALIFICATION_STAGES): raise ValueError("Unexpected diagnostic stage")
+    for item in value["stages"].values():
+        if set(item)!={"state","reason"} or item["state"] not in DIAGNOSTIC_STATES or item["reason"] not in DIAGNOSTIC_CODES: raise ValueError("Diagnostic enum differs")
+        if (item["state"],item["reason"]) not in {("PASS","OBSERVED"),("FAIL","REFUSED"),("FAIL","INTERRUPTED"),("NOT_RUN","NOT_STARTED"),("UNKNOWN","NOT_OBSERVED")}:
+            raise ValueError("Diagnostic disposition mismatch")
+    limits={"formCases":50,"freshWitnesses":352,"pendingDecisions":24,"publicationHolds":305}
+    if set(value["counts"])!=set(limits): raise ValueError("Unexpected count field")
+    for name,maximum in limits.items():
+        count=value["counts"][name]
+        if type(count)!=int or not 0<=count<=maximum: raise ValueError("Unbounded diagnostic count")
+    if value["counts"]["pendingDecisions"]!=24 or value["counts"]["publicationHolds"]!=305: raise ValueError("Acceptance boundary changed")
+    allowed={"jdkArchive","gradleArchive","pythonArchive","jdkExecutable","gradleExecutable","pythonExecutable","postgresImage","redoclyImage"}
+    if not set(value["observedIdentities"])<=allowed: raise ValueError("Unapproved identity field")
+    if any(not re.fullmatch(r"[a-f0-9]{64}",v) for v in value["observedIdentities"].values()): raise ValueError("Invalid identity digest")
+    runtime=value["observedRuntime"]
+    if not set(runtime)<={"python","jdk","gradle","dockerClient","dockerServer","compose","ImageOS","ImageVersion"}:raise ValueError("Unexpected runtime identity")
+    for key,item in runtime.items():
+        if not isinstance(item,str) or len(item)>64 or not (item=="ubuntu24" if key=="ImageOS" else re.fullmatch(r"v?[0-9]+(?:\.[0-9]+){1,5}(?:[-+](?:rc|beta|ea)[0-9]+)?",item)):raise ValueError("Unapproved runtime version")
+    return value
+
+
+def store_diagnostic(value):
+    validate_diagnostic_payload(value)
+    path=ci_output("build/api01b/ci-hosted/diagnostic-state.json");path.parent.mkdir(parents=True,exist_ok=True)
+    if path.exists():stable_regular_bytes(path)
+    temporary=path.with_suffix(".next")
+    with temporary.open("xb") as output:output.write(canonical(value))
+    os.replace(temporary,path)
+
+
+def qualification_stage(name, action):
+    if name not in QUALIFICATION_STAGES: raise ValueError("Unapproved qualification stage")
+    state=diagnostic_state();previous=state["stages"][name]
+    if previous["state"]=="FAIL": raise ValueError("Failed stage cannot be relabelled")
+    state["stages"][name]={"state":"UNKNOWN","reason":"NOT_OBSERVED"};store_diagnostic(state)
+    try: result=action()
+    except BaseException as error:
+        state=diagnostic_state();state["stages"][name]={"state":"FAIL","reason":"INTERRUPTED" if isinstance(error,(KeyboardInterrupt,launcher.RunInterrupted)) else "REFUSED"};store_diagnostic(state)
+        print("API01B_STAGE "+name+" FAIL "+state["stages"][name]["reason"],flush=True)
+        raise
+    state=diagnostic_state();state["stages"][name]={"state":"PASS","reason":"OBSERVED"};store_diagnostic(state)
+    print("API01B_STAGE "+name+" PASS OBSERVED",flush=True)
+    return result
+
+
+def diagnostic_counts(**values):
+    state=diagnostic_state();state["counts"].update(values);store_diagnostic(state)
+
+
+def record_tool_identities(identity):
+    state=diagnostic_state()
+    for key,record in identity["installed"].items():
+        state["observedIdentities"][key+"Archive"]=record["archiveSha256"]
+        state["observedIdentities"][key+"Executable"]=record["executableSha256"]
+        state["observedRuntime"][key]=record["version"]
+    state["observedRuntime"].update({key:identity["runner"][key] for key in ("ImageOS","ImageVersion")})
+    store_diagnostic(state)
+
+
+def audit_qualification_summaries():
+    """Independent strict content/path/current-run audit before the two-path upload."""
+    state=diagnostic_state();validate_diagnostic_payload(state)
+    summary={"schema":1,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD"}
+    identities={"schema":1,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"]}
+    for relative,value in zip(SAFE_SUMMARIES,(summary,identities)):write_ci_json(relative,value)
+    return validate_qualification_summaries()
+
+
+def validate_qualification_summaries():
+    records={};values=[]
+    for relative in SAFE_SUMMARIES:
+        path=ci_output(relative);data=stable_regular_bytes(path);value=json.loads(data,object_pairs_hook=pairs_unique)
+        if launcher.SENSITIVE.search(data):raise ValueError("Sensitive sanitized artifact refused")
+        if canonical(value)!=data: raise ValueError("Noncanonical summary bytes")
+        values.append(value);records[relative]=digest(data)
+    summary,identities=values
+    if (set(summary)!={"schema","binding","stages","counts","compatibility","publication"}
+            or type(summary["schema"])!=int or summary["schema"]!=1 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
+            or set(identities)!={"schema","binding","observedIdentities","observedRuntime"} or type(identities["schema"])!=int or identities["schema"]!=1
+            or summary["binding"]!=identities["binding"]):raise ValueError("Unsafe summary schema")
+    payload={"binding":summary["binding"],"stages":summary["stages"],"counts":summary["counts"],"observedIdentities":identities["observedIdentities"],"observedRuntime":identities["observedRuntime"]}
+    validate_diagnostic_payload(payload)
+    if payload!=diagnostic_state(): raise ValueError("Summary not exact current invocation")
+    for relative in SAFE_SUMMARIES:
+        if digest(stable_regular_bytes(ci_output(relative)))!=records[relative]:raise ValueError("Summary changed during audit")
+    write_ci_json("build/api01b/ci-hosted/safe-artifact-audit.json",{"binding":payload["binding"],"files":records,"status":"STRICT_SAFE_UPLOAD_AUDITED"})
+    print("API01B_SAFE_ARTIFACTS "+canonical(records).decode().strip(),flush=True)
+    return records
+
+
+def activate_ci_environment():
+    identity=load(checked_local_file("build/api01b/ci-toolchains/identity.json",evidence=True))
+    if identity.get("status")!="VERIFIED_PINNED_ACQUISITION_AND_INSTALLED_IDENTITIES": raise ValueError("Unverified activation receipt")
+    binding=qualification_binding();runner=identity.get("runner",{})
+    for key,other in (("sourceCommit","sourceCommit"),("workflowCommit","workflowCommit"),("sourceFingerprint","sourceFingerprint"),("ciPolicyFingerprint","policyFingerprint"),("workflowSha256","workflowSha256")):
+        if runner.get(key)!=binding[other]:raise ValueError("Activation receipt belongs to another invocation source")
+    verify_installed_tools(identity,ci_manifest())
+    root=ci_output("build/api01b/ci-toolchains").resolve(strict=True)
+    values=identity["environment"]
+    if set(values)!={"JAVA_HOME","GRADLE_USER_HOME","TEMP","TMP","TMPDIR"}:raise ValueError("Activation environment keys differ")
+    def directory(value):
+        if not isinstance(value,str) or any(c in value for c in "\r\n\x00") or len(value)>2048:raise ValueError("Unsafe activation value")
+        p=Path(value)
+        if not p.is_absolute() or not p.is_dir() or not p.resolve(strict=True).is_relative_to(root) or str(p)!=str(p.resolve(strict=True)):raise ValueError("Activation directory escape/alias")
+        for part in (p,*p.parents):
+            if part==root.parent:break
+            if part.is_symlink() or getattr(part.lstat(),"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT:raise ValueError("Redirected activation directory")
+        return str(p)
+    environment="".join(key+"="+directory(values[key])+"\n" for key in sorted(values))
+    paths="".join(directory(str(Path(identity["installed"][key]["home"])/"bin"))+"\n" for key in ("jdk","python"))
+    temp=Path(os.environ.get("RUNNER_TEMP",""))
+    if not temp.is_absolute() or not temp.is_dir() or str(temp)!=str(temp.resolve(strict=True)):raise ValueError("Invalid runner command root")
+    targets=[]
+    for key,prefix,payload in (("GITHUB_ENV","set_env_",environment),("GITHUB_PATH","add_path_",paths)):
+        value=os.environ.get(key,"")
+        if not value or any(c in value for c in "\r\n\x00"):raise ValueError("Invalid command-file value")
+        path=Path(value)
+        if not path.is_absolute() or not path.resolve(strict=True).is_relative_to(temp) or not re.fullmatch(prefix+r"[a-f0-9-]{36}",path.name):raise ValueError("Command-file escape")
+        stable_regular_bytes(path);targets.append((path,payload))
+    if targets[0][0].resolve()==targets[1][0].resolve():raise ValueError("Command files alias")
+    # Validate both complete payloads and targets before writing either command file.
+    for path,payload in targets:
+        before=path.stat();flags=os.O_WRONLY|os.O_APPEND|getattr(os,"O_NOFOLLOW",0)
+        fd=os.open(path,flags)
+        try:
+            opened=os.fstat(fd)
+            if not stat.S_ISREG(opened.st_mode) or opened.st_nlink!=1 or (opened.st_dev,opened.st_ino)!=(before.st_dev,before.st_ino):raise ValueError("Command file changed")
+            with os.fdopen(fd,"ab",closefd=False) as output:output.write(payload.encode());output.flush()
+        finally:os.close(fd)
+    return {"environmentKeys":5,"pathEntries":2}
+
+
+def verify_expected_parity_block(run, policy):
+    expected_pending=load(ROOT/policy["inputs"]["metadata"]["path"])["pendingCandidateIds"]
+    expected={"status":"BLOCKED","threeAxes":{"M-R":"UNKNOWN","G-R":"PARTIAL_FIXTURE_REVIEW_REQUIRED","M-G":"UNKNOWN"},
+              "pendingMetadata":expected_pending,"consumerProjection":"BLOCKED_OWNER_DISPOSITIONS"}
+    try:parity_gate(run)
+    except ValueError:
+        gate=load(ROOT/"build/openapi"/run/"parity-gate.json")
+        if gate!=expected:raise ValueError("Unexpected parity disposition or blocking reason")
+    else:raise ValueError("Unresolved compatibility gate was waived")
+
+
+def verify_current_runtime_audits(forms, snapshot, runs):
+    """Normal-return evidence only. No claim for abnormal exit or hostile processes."""
+    expected_runs={item["runId"] for item in forms}|{snapshot["runId"]}|set(runs)
+    if len(expected_runs)!=5:raise ValueError("Runtime audit inventory differs")
+    for run in expected_runs:
+        root=ci_output("build/api01b/ci-hosted/audit-snapshots/"+run);index=load(root/"index.json")
+        if index.get("binding")!=qualification_binding() or index.get("runId")!=run or index.get("normalOwnedResourceAbsence")!="PASS":raise ValueError("Runtime audit binding/cleanup differs")
+        for expected in index["auditedFiles"].values():
+            if digest((root/expected).read_bytes())!=expected:raise ValueError("Audited runtime bytes changed")
+    return {"normalReturnAudits":5}
+
+
+def verify_bind_negative_inventory():
+    path=ci_output("build/api01b/ci-hosted/bind-negative-inventory.json")
+    junit=launcher.bounded_report_path(ROOT/"build/test-results/openapi-safety/TEST-com.familyfund.openapi.OpenApiSettlementWireSafetyTest.xml")
+    data=stable_regular_bytes(junit,2*1024**2);suite=ET.fromstring(data);tests=suite.findall("testcase")
+    if suite.tag!="testsuite" or suite.get("name")!="com.familyfund.openapi.OpenApiSettlementWireSafetyTest" or any(suite.get(k)!=v for k,v in {"tests":"17","failures":"0","errors":"0","skipped":"0"}.items()):raise ValueError("Bind-negative suite identity/counts differ")
+    expected=("missing-effective-address","ipv4-wildcard-effective","ipv6-wildcard-effective","external-effective","non-ephemeral-effective-port","missing-effective-port",
+              "missing-factory-address","factory-ipv4-wildcard","factory-ipv6-wildcard","factory-external-address","factory-port-mismatch",
+              "missing-connector-address","connector-ipv4-wildcard","connector-ipv6-wildcard","connector-external-address","connector-port-mismatch")
+    if len(tests)!=17 or any(any(c.tag in {"skipped","failure","error"} for c in test) for test in tests):raise ValueError("Bind-negative inventory incomplete")
+    for case in expected:
+        if sum(case in test.get("name","") for test in tests)!=1:raise ValueError("Independent bind-negative case missing")
+    if sum("acceptsValidFactoryAndConnectorWithoutBind" in test.get("name","") for test in tests)!=1:raise ValueError("Positive binding baseline missing")
+    write_ci_json(path.relative_to(ROOT).as_posix(),{"binding":qualification_binding(),"negativeCases":16,"positiveCases":1,"junitSha256":digest(data)})
+    return {"negativeCases":16,"positiveCases":1}
+
+
+def freeze_runtime_audit(audit, output, receipt):
+    run=receipt["runId"]
+    if not re.fullmatch(r"[a-f0-9]{16}",run) or audit.get("runId")!=run or audit.get("status")!="PASS" or audit.get("provenance")!="isolated-current-invocation":raise ValueError("Unsafe runtime audit")
+    docker=shutil.which("docker")
+    if not docker:raise ValueError("Docker unavailable for own cleanup observation")
+    launcher.validate_local_context(docker)
+    for kind,prefix in (("container","CONTAINER"),("network","NETWORK")):
+        ids=re.findall(r"(?m)^CI01_"+prefix+r"_REMOVED ([a-f0-9]{64})\s*$",output)
+        if len(ids)!=1 or (kind=="container" and ids[0]!=receipt["containerId"]):raise ValueError("Exact own cleanup identity missing")
+        args=[docker,"--context","default",kind,"ls"]+(["--all"] if kind=="container" else [])+["--filter","id="+ids[0],"--format","{{.ID}}"]
+        if launcher.command(args):raise ValueError("Own resource absence not observed")
+    root=ci_output("build/api01b/ci-hosted/audit-snapshots/"+run);root.mkdir(parents=True,exist_ok=False)
+    for relative,expected in audit["files"].items():
+        path=launcher.bounded_report_path(ROOT/relative);data=path.read_bytes()
+        if digest(data)!=expected:raise ValueError("Runtime artifact changed before freezing")
+        target=root/expected
+        if not target.exists():
+            with target.open("xb") as f:f.write(data)
+    write_ci_json((root/"index.json").relative_to(ROOT).as_posix(),{"binding":qualification_binding(),"runId":run,"auditedFiles":audit["files"],"normalOwnedResourceAbsence":"PASS"})
+
+
+def qualification_step(stage, inputs, image, expected_source, expected_policy, source_commit):
+    if stage=="diagnostics":return audit_qualification_summaries()
+    if stage=="prepare":
+        qualification_stage("source-policy",lambda:prepare_ci_inputs(inputs))
+        return qualification_stage("source-binding",lambda:hosted_preflight(expected_source,expected_policy,None,source_commit))
+    if stage=="bootstrap":
+        return qualification_stage("tool-acquisition",lambda:ci_bootstrap(inputs,expected_source,expected_policy,None,source_commit))
+    if stage=="activate":return qualification_stage("environment-activation",activate_ci_environment)
+    if stage=="verify":return qualification_stage("verification",lambda:verify_ci(inputs,image,expected_source,expected_policy,None,source_commit))
+    raise ValueError("Unapproved qualification step")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["generate"])
+    parser.add_argument("action", choices=["generate", "review", "verify-parity", "verify-ci", "form-proposal", "prepare-ci-inputs", "ci-bootstrap", "qualification-step"])
+    parser.add_argument("--stage", choices=["prepare","bootstrap","activate","verify","diagnostics"])
+    parser.add_argument("--run-id")
+    parser.add_argument("--inputs")
+    parser.add_argument("--expected-source")
+    parser.add_argument("--expected-policy")
+    parser.add_argument("--expected-workflow")
+    parser.add_argument("--candidate-sha")
     parser.add_argument("--repeat", type=int, choices=[2], default=2)
-    parser.add_argument("--image", required=True)
+    parser.add_argument("--image")
     args = parser.parse_args()
     try:
-        with launcher.termination_signals(): generate(args.image)
+        if args.action == "qualification-step":
+            with launcher.termination_signals():
+                qualification_step(args.stage,args.inputs,args.image,args.expected_source,args.expected_policy,args.candidate_sha)
+        elif args.action == "prepare-ci-inputs":
+            prepare_ci_inputs(args.inputs)
+        elif args.action == "ci-bootstrap":
+            ci_bootstrap(args.inputs, args.expected_source, args.expected_policy, args.expected_workflow, args.candidate_sha)
+        elif args.action == "verify-ci":
+            with launcher.termination_signals():
+                verify_ci(args.inputs, args.image, args.expected_source, args.expected_policy, args.expected_workflow, args.candidate_sha)
+        elif args.action == "form-proposal":
+            review_run(args.run_id or "")
+            out = ROOT / "build/openapi" / args.run_id
+            proposal = canonical_form_candidate(load(out / "contract-candidate.json"), load(out / "inventory.json"))
+            (out / "form-review-candidate.json").write_bytes(canonical(proposal))
+        elif args.action == "review":
+            review_run(args.run_id or "")
+        elif args.action == "verify-parity":
+            parity_gate(args.run_id or "")
+        else:
+            if not args.image: raise ValueError("Explicit image required")
+            with launcher.termination_signals(): generate(args.image)
         return 0
     except (Exception, launcher.RunInterrupted, KeyboardInterrupt):
         print("API01 failed closed; private evidence remains unpromoted", file=sys.stderr)

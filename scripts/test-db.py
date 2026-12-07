@@ -203,10 +203,10 @@ def run_gradle(manifest_path, docker, password, suite):
     env = child_environment()
     env.update(FM_TEST_MANIFEST=str(manifest_path), FM_TEST_PASSWORD=password, FM_TEST_DOCKER=docker)
     wrapper = str(ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew"))
-    if suite not in {"smoke", "migration", "integration", "openapi"}:
+    if suite not in {"smoke", "migration", "integration", "openapi", "openapi-contract", "openapi-settlement-wire"}:
         raise SafetyError("Unsupported database suite")
-    tasks = ["openApiGenerationTest"] if suite == "openapi" else ["test", "-PciSuite=" + suite]
-    result = capture([wrapper, *tasks, "--no-daemon", "--console=plain"],
+    tasks = {"openapi": ["openApiGenerationTest"], "openapi-contract": ["openApiContractParityTest"], "openapi-settlement-wire": ["openApiSettlementWireTest"]}.get(suite, ["test", "-PciSuite=" + suite])
+    result = capture([wrapper, *tasks, *(["--offline"] if suite == "openapi-settlement-wire" else []), "--no-daemon", "--console=plain"],
                      env=env, timeout=1800 if suite == "integration" else 900)
     output = result.stdout + result.stderr
     if password in output:
@@ -216,7 +216,7 @@ def run_gradle(manifest_path, docker, password, suite):
 
 
 def block_artifacts(suite):
-    if suite not in {"migration", "smoke", "integration", "openapi"}:
+    if suite not in {"migration", "smoke", "integration", "openapi", "openapi-contract", "openapi-settlement-wire"}:
         raise SafetyError("Unsupported database suite")
     path = ROOT / "build/reports/ci-runs" / (suite + "-artifact-status.json")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -227,8 +227,12 @@ def block_artifacts(suite):
 def report_directories(suite, run_id):
     directories = [ROOT / "build/test-results" / suite, ROOT / "build/reports/tests" / suite,
                    ROOT / "build/reports/jacoco" / suite]
-    if suite == "openapi":
+    if suite in {"openapi", "openapi-contract"}:
         directories.append(ROOT / "build/openapi" / run_id)
+    if suite == "openapi-contract":
+        directories.append(ROOT / "build/api01b/fixtures" / run_id)
+    if suite == "openapi-settlement-wire":
+        directories.append(ROOT / "build/api01b/diagnostic-verification-r4/form/runtime" / run_id)
     return directories
 
 
@@ -281,7 +285,7 @@ def audited_reports(directories, password, suite):
                 relative = report.relative_to(ROOT.absolute()).as_posix()
                 if (password in relative
                         or any(password.encode(encoding) in data for encoding in ("utf-8", "utf-16-le", "utf-16-be"))
-                        or (suite == "openapi" and SENSITIVE.search(data))):
+                        or (suite in {"openapi", "openapi-contract", "openapi-settlement-wire"} and SENSITIVE.search(data))):
                     raise SafetyError("Credential in reports; publication refused")
                 audited[relative] = hashlib.sha256(data).hexdigest()
                 identities.add(identity)
@@ -308,7 +312,7 @@ def current_report_scope(directories, password, suite, run_id):
         raise SafetyError("Another invocation owns this suite; no report reuse permitted") from error
     try:
         _, previous_ids, _ = audited_reports(directories, password, suite)
-        if suite == "openapi" and directories[-1].exists():
+        if suite in {"openapi", "openapi-contract", "openapi-settlement-wire"} and any(directory.exists() for directory in directories[3:]):
             raise SafetyError("Private generation directory already exists")
         archive = Path(tempfile.mkdtemp(prefix="previous-" + run_id + "-" + suite + "-", dir=receipt_root))
         for index, directory in enumerate(directories[:3]):
@@ -447,7 +451,11 @@ def run_local(suite, image=None):
     docker = str(Path(docker).resolve())
     validate_local_context(docker)
     command([docker, "--context", "default", "compose", "version"])
-    command([docker, "--context", "default", "pull", selected], timeout=300)
+    if suite == "openapi-settlement-wire":
+        if image not in APPROVED_IMAGES:
+            raise SafetyError("Wire action requires approved local immutable image; no download fallback")
+    else:
+        command([docker, "--context", "default", "pull", selected], timeout=300)
     digests = json.loads(command([docker, "--context", "default", "image", "inspect", selected,
                                  "--format", "{{json .RepoDigests}}"]))
     pinned = next((d for d in digests if re.fullmatch(r"pgvector/pgvector@sha256:[0-9a-f]{64}", d)), None)
@@ -479,7 +487,7 @@ def run_local(suite, image=None):
         compose = [docker, "--context", "default", "compose", "--env-file", str(envfile),
                    "--project-directory", str(temp), "-f", str(ROOT / "compose.test.yml"), "-p", project]
         try:
-            command(compose + ["up", "-d", "--wait", "--wait-timeout", "90"], env=env)
+            command(compose + ["up", *(["--pull", "never"] if suite == "openapi-settlement-wire" else []), "-d", "--wait", "--wait-timeout", "90"], env=env)
             container_id = command(compose + ["ps", "-q", "postgres"], env=env)
             manifest_path = temp / "run.json"
             manifest = emit_manifest(docker, container_id, run_id, password, manifest_path, expected_image=pinned)
@@ -522,6 +530,10 @@ def main():
     run.add_argument("--image", help="Explicit approved immutable image; mandatory in CI")
     generation = subs.add_parser("generate-openapi", help="API-01A: fixed private generation task only")
     generation.add_argument("--image", help="Explicit approved immutable image; mandatory in CI")
+    contract = subs.add_parser("verify-openapi-contract", help="API-01B: fixed guarded contract fixture task only")
+    contract.add_argument("--image", help="Explicit approved immutable image; mandatory in CI")
+    wire = subs.add_parser("verify-openapi-settlement-wire", help="API-01B R4: fixed guarded loopback HTTP fixture only")
+    wire.add_argument("--image", required=True, help="Approved immutable image already present locally; no pulls")
     service_run = subs.add_parser("run-verified", help="Run a tagged DB suite against a verified disposable job service")
     service_run.add_argument("--suite", choices=["smoke", "migration", "integration"], required=True)
     service_run.add_argument("--manifest", type=Path, required=True)
@@ -536,9 +548,10 @@ def main():
         if args.action == "prepare-artifacts":
             prepare_artifacts(args.group)
             return 0
-        if args.action in {"run", "generate-openapi"}:
+        if args.action in {"run", "generate-openapi", "verify-openapi-contract", "verify-openapi-settlement-wire"}:
             with termination_signals():
-                return run_local("openapi" if args.action == "generate-openapi" else args.suite, args.image)
+                suite = {"generate-openapi": "openapi", "verify-openapi-contract": "openapi-contract", "verify-openapi-settlement-wire": "openapi-settlement-wire"}.get(args.action)
+                return run_local(suite or args.suite, args.image)
         docker = os.environ.get("FM_TEST_DOCKER") or shutil.which("docker")
         if not docker:
             raise SafetyError("Docker CLI unavailable")

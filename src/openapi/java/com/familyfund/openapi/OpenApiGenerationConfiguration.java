@@ -40,6 +40,7 @@ public class OpenApiGenerationConfiguration {
         return GroupedOpenApi.builder().group("api01-private").packagesToScan("com.familyfund")
                 .pathsToMatch("/api/v1/**")
                 .addOpenApiCustomizer(api -> {
+                    OpenApiContractMetadata.verifyUnappliedLedger();
                     var identities = new HashSet<String>();
                     api.getPaths().forEach((path, item) -> item.readOperationsMap().forEach((method, operation) -> {
                         // Path/method identity is independent of bean registration and overload ordering.

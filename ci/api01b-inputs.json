@@ -1,0 +1,2656 @@
+{
+  "baseline": {
+    "commit": "96ceef2ac3ff128a5aebac10af26a2933aadcff3",
+    "tree": "a7d9c63a11c4da04688f57c2f12da93dbd87422f"
+  },
+  "checkoutPolicy": {
+    "approvedLocalTransforms": {
+      "ci/redocly.yaml": {
+        "gitBlobOid": "8615655cabc2ee74fe74da36cd3e333f6b569768",
+        "gitByteSha256": "00969920855f7be3cd2ed4f68d751d9365097b625a0b7e562f98c6d829cb5e78",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "79ff1b9d10a4ea688bece5cb1e4fd5d7a8e5b9c4c74ab71f89ad4a6f22ffae1e"
+      },
+      "compose.test.yml": {
+        "gitBlobOid": "2c7a404828acc9e82e0746982abce581990118a4",
+        "gitByteSha256": "6b4e3334925b984b8b6de12b56500f0412fb740771df2d95a913167d53f09b83",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "3d4f3dc1aa78dc71d7897ac63dea01305f9cf584d4c0adf98423efd150be6654"
+      },
+      "docker/swagger/openapi.yaml": {
+        "gitBlobOid": "8a52002664ac3aba3ce5305868c819a2e08f9cfd",
+        "gitByteSha256": "843f6410c0ab14e185e17b1b1b08149fb0efdd99830262741913633cd94cdc15",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "29d5a043dd6eb66ce95a5a4ec0c88d37f0ca7c23e612c1f241773ff875446312"
+      },
+      "gradle/wrapper/gradle-wrapper.properties": {
+        "gitBlobOid": "c42672d95b9c4a11188537e817661db8534a33aa",
+        "gitByteSha256": "89c4ae09f7c0973022d5e162d7e18b062463bb65a8927e1c7b619e1f07cf3b85",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "9f552ddb44367cca69fc6b834603c870471367e143b507fa855ae1cfd0d46051"
+      },
+      "settings.gradle.kts": {
+        "gitBlobOid": "a011514ad6446825095a8ddde17940613791448b",
+        "gitByteSha256": "05a3f93ec62d4538564dc28de657344b2b0c9fdf0920ed6b650ddc1d909b5b68",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "59f67f793f96a2e4b3bd811c001a5fe68bbe159dd21e95c7a3f27b252fa609a8"
+      },
+      "src/openapi/resources/openapi-consumer-boundary.json": {
+        "gitBlobOid": "b2c21dd4c23db09b77f211a48d1542707cb4f207",
+        "gitByteSha256": "8cbde68cfaeabefd1cb94f230e27b348ca37ed4900ffd02f56128359822f39ff",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "34bccef2b168941802a8d2c5a0c3d96d036dc066512116a5197284caa138ce93"
+      },
+      "src/openapi/resources/openapi-contract-metadata.json": {
+        "gitBlobOid": "17f78fd8c44ca93993534c9391feb4fad0ff9cfc",
+        "gitByteSha256": "dc1b62bfc9966afc59e1f0573e77945e9dce8239f775325826e31df6f5bb670b",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "66d74dd3b8092abe5189b32ee14e9bd8c1fedf417ce65df6438c946f0084542c"
+      }
+    },
+    "expectedHostedBytes": "GIT_CLEAN_SOURCE_PROJECTION_NATIVE_LINUX_ATTRIBUTES_APPLIED",
+    "localAndHostedFingerprints": "DISTINCT_EXACT_RAW_BYTES_NEVER_RELABELED",
+    "strictHostedValidation": true
+  },
+  "delivery": "TRACKED_MINIMUM_SOURCE_POLICY_FRESH_RUNTIME_OUTPUTS_NO_PRIVATE_BUNDLE",
+  "formCases": {
+    "auth-invalid": 401,
+    "auth-missing": 401,
+    "form-conflict": 404,
+    "form-empty-amount": 400,
+    "form-empty-id": 404,
+    "form-malformed-boundary": 400,
+    "form-missing-amount": 400,
+    "form-missing-id": 400,
+    "form-null-amount": 400,
+    "form-optional": 201,
+    "form-parts-only": 201,
+    "form-query-only": 201,
+    "json-conflict": 201,
+    "json-malformed": 400,
+    "json-missing-amount": 400,
+    "json-missing-id": 400,
+    "json-negative": 400,
+    "json-null-amount": 400,
+    "json-null-id": 400,
+    "json-optional": 201,
+    "json-query-only": 400,
+    "json-success": 201,
+    "role-denied": 403,
+    "unsupported-text": 415,
+    "unsupported-urlencoded": 415
+  },
+  "historyPolicy": "Discovery/manual identities anchor reviewed source intent only; historical receipts,fixture snapshots,private specs and caches are never current CI inputs. Runtime evidence must be regenerated.",
+  "images": {
+    "postgres": "pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f",
+    "redocly": "redocly/cli@sha256:912aba196b6879cf69b872946c89db937ea4ef663670cfae5a1dc87f743978fc"
+  },
+  "inputs": {
+    "boundary": {
+      "anchors": {
+        "B-016c5cb2ad9c2b2a": "5110ad44027959ba894dd48a65d48aab5a5537f90e2d152b99b94ebbc2c356f3",
+        "B-01ad4e5fe7cb938f": "2266d495890f551eef2079c01e837da49787ade851b9bf96f66e4f21618aae5f",
+        "B-01cd5b658cadc60e": "dec06c084212d16998dc300fca6682f6aae11534688131fefa6bcdf382baa3c0",
+        "B-01d7b9552a8d089f": "220a60034b60a6c9a0a2f039d39d2ca7ef87de8cdb4a5e40d9f322f9ecd16f1f",
+        "B-03319d15c42789c4": "2b72c757132387c05b08efe0670c7f69225a3f455246646be86c182630c9db6e",
+        "B-03bc451b64974208": "5166f19f4e16b38b7a33f200e473013c7f9d2f794bbd51ec9fabadaf8f7e03e2",
+        "B-03e1e1c168cea8b4": "6305409afe42d03e60284f3f3b62c8724db763e19251d5e4413e5f94099d6960",
+        "B-052b623415fb1fbc": "86e17e2f19df43386a0953b7b9e390d6766f66fe3a3095d5d2cb66745a3be015",
+        "B-0591342425106d92": "9d739826ff887e977089e421a1c97d7fc168f1387284712eaaab0528e3db5441",
+        "B-05eb4f02a59d520c": "0274b252120a08da89bdd5af6e181c322650d7e79b5f1df75951645f8ed3002b",
+        "B-08697e75fb547408": "636a866e9acbc2bc0c9b5c807e597c5d8514cf835902e61d62b61feffb580f75",
+        "B-0a01dbcd00151658": "f0f55c9fd4b67d4abf5f17df95b2ab0fda60fb5ecdc79e4f98eac3db23b76c70",
+        "B-0ac7d320aa0466ec": "5f1a0c931a476accbdb4ffafdeba30600f3c9076c45963e53838ab6af97f66d6",
+        "B-0dad0eb13316d041": "80018a498ce553f708fc88aa69970df59f7f12c18fa9b97490f14c7e8e93ac02",
+        "B-0ec3d6bb3ac0de2a": "5d4b803bee4a5662ca2fd3f1d63e5e2889d8e4cd8e45dd6fda7b2ba056ecdd3c",
+        "B-0f80bc496a25d3a4": "46b13337a5c7f48908eedba582e185f26547622e55d5027126e07fa3807564fd",
+        "B-107b6b5907f379ee": "84bc3bc43bf201efe4912938307d83815e2fdaf8022c8db7877858bfb3c1217c",
+        "B-10edb9f4036eaae2": "a3b24ec924b1c14e67841e599080c04c77da9d26842fa028711b456960cade2a",
+        "B-115b359f295f554c": "3a51a51be23e5818acac56f765d1d6c0d879c9cdd85643a33db78d6cfd0e81d6",
+        "B-117a214e33732c10": "3d04180cc52b3ae2ea32728611137b213fd3f3fe8cec3b6b20502141d118470b",
+        "B-11c7286db8e8b3a7": "abd693bfe5eadd95745d5df88656a524d2c7c100abb0741d15a6cac0efafcea0",
+        "B-11f25d8724905924": "6f6455f1c3e997edfae43e77867b895c0356db611c5f440394e5a01d291b80c8",
+        "B-14148ad466bb4738": "5998594333390e1d4ad965fe936e8904235a912f00870f297657152d5e5022a4",
+        "B-14f85a5e45cedaab": "81ac0073f14af5e724752f7ed484c7137fa26eafe6bcfa39fde7f772678427ca",
+        "B-160945bdd23e03f8": "0a6462726ae125bdfd8392abbded6485a1c4d3549afd413bc4bbbc5a66b5ed85",
+        "B-17400905cc9e6e7b": "9c23d1e60552f9587f61a6aee97fcaf9e91e7aa7a0de700c2890a8f03051459b",
+        "B-1a4cb48cbd427fc7": "c8b348e47957d5789bb559b86bbcd185a3fe0c0a1616d44290f283370c2859c9",
+        "B-1ac728721db6ebf6": "2194c3675cd769de55f6fcd24cea646ddb4f98047f28443c25acf0d34c337210",
+        "B-1b587127b45387ea": "74eac667efe666c54aa4b6ea836a9744aec1fed2dc1a2bab77cdaf3178ab6e2d",
+        "B-1b882c539c1e2fe7": "7229a4dd0d215d721cb8ed109621c2a3716810cd20039a0aefc95d7404ee5c71",
+        "B-1c093dff8fff6dbc": "99195cb773d6cf33f917e5174fed32140674441fde5dddf5b596fe0f78f8ddf9",
+        "B-1cd84bc74c8553ae": "ac1840628a961ae02d379b5af92cbc85d60ce7efde890af1c8372884ff0c84b2",
+        "B-1da01b07b3d1f524": "b87cff0ec8f8f1d2735003bdb0ce0474885ea542e91c001eb31d8e7246dbf383",
+        "B-1de02cc151fd4122": "5f42c1aeb6282c779002ddbf1db8a28bda3ba87e26b69650ce0629f1f8b0f5c0",
+        "B-1f89ef3184be9ee7": "db37bf62ca09c54d3bce6cad80b177f5f4e5c2e0fba47ca138c2423cd9d98822",
+        "B-1fbd6c7b3146c1f8": "b7434365230ddf2badca18cefb3525570c9177edc3e420ea3b2121714b1c0d23",
+        "B-203edf35e031868d": "6c33ce92237b7cc9f08015b16ebaecab873ef5d9004d93a57cbe79147fdc2b28",
+        "B-221345e97ba3cea1": "3148433d2a3467681d172753bfa2d113eca8c4277fa6b7f89157f9824cd33b27",
+        "B-238ab50ea36fe2e9": "8330b4ceb0b346a0c9e3b6361814ae4584941cfe7e42ba7654bc946aa55b820a",
+        "B-24f55caeaaa3af4e": "92350647d795831b7b46cf3320b0dd8c1aeb21bcff97395cb462511bfb929b2a",
+        "B-25893491b7305c44": "86fda884efe65b76c5cb43ccba2c7f27e3fee00b9c014a034fc62bb993d47932",
+        "B-2830ac53348e60f4": "94b4ec87b51232d62ca4098ec5071cd70f26c2e5e237ef6cb5fdcac2c142a538",
+        "B-2845fcc45af2811c": "06c26f571fd1bd8509c3086741abd2a8632f77e5eed018dbcf951f54eaffdaa6",
+        "B-287b87ed127ecf2c": "b7223968fe1b05cac7facc5b1f0bc3fa894c0568fc0f923a89e469b5bd4614e3",
+        "B-294210ed7187c3c5": "ab93c1d317db88ad666696e639b889ba00caf177d6806a2b2567ed3b5e97cf53",
+        "B-2b3a2fb0a8f28f45": "bd699e584fe94413e994b0b43df5cac5f6fb7dd7a459d4b00aa2d0e14d92adfd",
+        "B-2b49a076348ebfd5": "fb535d6c6faae656bd08106eaa48862b0982ffb0afbf887c8463c6a33b6df3f8",
+        "B-2c1a88ad5663b29f": "ea1bf7dc0d619c08d8b3e8df777a43e28eca28057d3dbee148edb49418ac2218",
+        "B-2cad3469cf7a1637": "9f05862551d8431b1f671e635ac2b0db8a71308e8664966e3e65d5467492b1c7",
+        "B-2ea4e11182196883": "e2507331c8ab813974fcec7b1e3a800739dfefa0b9055c40c6ab3f7b6769f735",
+        "B-2f15037a4b0e0d87": "f5413d40d7e934b8b9b48fc3a70ef842adff7bef900fbc6ccdfa59b79885e257",
+        "B-31b3efba2b23abfc": "7c51c98f7307a744e66659d823ecaf8c48e1724449a7aef72b5459d582372999",
+        "B-321a5b6c787c253e": "08ddb05ec100311eba04b6406c1e029007d1932379632b8a0ec170d59df2bf98",
+        "B-33527cbe5c12cfaf": "6ba6e05b8a9ac222ca8d70a613462adede38ad74db8be7e8381617317beed192",
+        "B-3390a349b2f5139a": "41e2f69af80a5389c37ba00f03b82a0db83964e8a15ae63113097ab6c06c4689",
+        "B-340e20c553acbe13": "5d0ce9620b08db621f6c2cfc50875825ec462e79c73ef756d8904e0f9eac1a2c",
+        "B-3504bdc1e02e3588": "618899aad6509de9c4dbefedd9039f4250fd21e05483b1cd39efed2c54732263",
+        "B-3540d4389f63c040": "83842d26716c5914ffb67b608139cef5e79028345acda3bc502d819e2fc6e199",
+        "B-35f0fe8fc7efa9c4": "6d2b1c749024db4240ade310fd815f648cd1b45e4f80305342f843fb102a5a9f",
+        "B-362ce61264596cae": "8f8cb40d80593517c0cf1cea041f178e1c98c2cfa4887e104ab208ac5c343a69",
+        "B-372dcfc52629eb44": "aceda58f79d0a50437807b3082f66f46bd7128ade60c9010e0a8e298badbf1af",
+        "B-37ac688d72460b7b": "24193dbfb837b7210379c0e261f694323769447cc2328b893378d46db58707b7",
+        "B-38207c1b750e3145": "89eda1a3f4ab609fe81365ebc0e779a0153d66dcf34484538007e9be46c73556",
+        "B-386fe8b8e995a8f5": "f0b69d4aee953ede9b8a8722cc164968d5ab2e84e2efe0d8e44a357394ad3780",
+        "B-3a0a067ac1562251": "a5452a3f0cded8e3c45550430a7c5f651f67d54d52c9669c28ff954caae5e234",
+        "B-3b61bf72a5bd4fa5": "d6336db0f0ca838365acaac5167c72d19fc52fb193b838c2c4e0845592b84513",
+        "B-3c4a95ba60e607c3": "620f81ba628aa028b3a9144b3ea900b908b49ee86f94ead939a855e4a1ef5aee",
+        "B-3d4721a89976171c": "c74a834adb20e4b72d3037306dd31a539e99a72ce78707c713538d9aa71902c0",
+        "B-3f1c712ee0c3c56b": "0e3e81a3ce5736bfd9b73c3bc19ca53d2b4fbb6e5b2179b65b22f394e86d2c63",
+        "B-3fc1c34f44c9107c": "4d811e8fd166c422da46543a42465b867dfbfc2e8d769957110cc9e3a8585b8a",
+        "B-435e9d1d43fb7074": "bc5bf3bf49149c1de0307d2bd2ab5d4f592ba72cc619fc4a38076e9713337836",
+        "B-43d6f2aecf502a91": "0cdab70e39ceccf149b00f26da6410b3702806db28bf059977b2fd20b9c9b6d2",
+        "B-43e0fc5c756326be": "229fe0f055b7995d388e68dd569822cac682817fed5ce33637439cc475a9d41c",
+        "B-44174da60d47c294": "79e93c7360d2cb2ecfc8c36d6ef4ae1cb44fbe6c90ef441a6bcc0a90cc4db9d0",
+        "B-4471ffee5fae30e6": "27eba95adb84c898f1f69c23bf041c4b15f6ca65ad292f083b7634f1b02f1206",
+        "B-453025303ba784a7": "c5b20eeddd735f1dbb3049101180d1979be58e56e2a09c61ebaeb5f247dc1448",
+        "B-4556585a96b2e25c": "c6271278948ede57a7c9a8041b7ec2b8521b8b2b241c616279cb68c4128fd5a7",
+        "B-455d954863814f5a": "b0a241bfedf0660a096c49f7219df48569e26c6c04b4733badfde0542932d825",
+        "B-45ea6b30467a4b9d": "d72fb9db8aa00c4ec61e24c30d8f987ab9eace693645499b79f4a296924132c8",
+        "B-460a87e9fcfd1bb9": "f1fec4cbea090a165ab74d29ade2d1651aeb8d9aac9feb507d7e5393fcecad09",
+        "B-465072ef4e4c02c8": "97bea28f902a9827ef88b02b139a465e37f7626de7130e807f92c7d1e5e0f5c0",
+        "B-4664b5a6fcc2bc0d": "1deb560372801ea2ce769c35160cacde203749304e81384aa0f95bdae06f9e84",
+        "B-49102f9d81a05322": "0895c6637fe74aee3c0a22ae92f47aa3db5ba5e03bed175681fa08f9c0e49c2d",
+        "B-4965f8a8ec8470b4": "8a4a58696390c501b397c170f099d761c4fbc892272441b853931d63d9b62501",
+        "B-49a1a6bade3e0792": "bf49bfad309355c88348507e067baa80bc6e6ea80229dd02280cf4ba9d013a1d",
+        "B-4af44aa78314bbdb": "b8a8b40879fe8bf66dd5de48fdbeb73487d46650873936c64bd1bc6ec70605f6",
+        "B-4b3b9b6e71b23539": "7b1c7e48a6b9aa0d4f0ae2e5124170acbcd4dacb908220ce05c65e2a51182ffe",
+        "B-4bc1a25b2e1f60a9": "e1ecff04e8893e162bf26477241a2ab203b8226fa63b134ed25519ad50694444",
+        "B-4be8f0d0ceb43744": "b2d6db85d22f5a7463133c884a7a4c216b4e93211ab31ce0e959a75fadb4800f",
+        "B-4dfc5abedc90346e": "5100a11617568dcf25b3f6f094b0382d83ba6fd560080990d3571ec9fb98bd3a",
+        "B-4e295a76219d34b1": "06fe6af41b5aad91c9bd8db711683ea98f4331059b37fca43ed704599082bf00",
+        "B-4e6e87d97b8407ed": "5a3cf49c51e1b2421a6dda745bd6eb549fe789b24d6f6583675d16bfa2757353",
+        "B-4fd25051df09fedd": "4b8c38fb3157786c74079b295fc05e922efdbab631b6e6c913b74c3b23c32dbf",
+        "B-5027831a479c964d": "642625fbb08ed482b026efd304c0ab212491aa8db7c621ede35953614fbdbc81",
+        "B-5192360f1eded7db": "17f98bc9520f7f1837e9fb6b7424b6dc02e39e310816cf13f94a0756fea1594c",
+        "B-5326d189d83c76c4": "c423e019744d6e6c72a5d59f9103f300f8e944e42da2cc8f33c728a2f30fb53d",
+        "B-534f20e327572d39": "7f476d95a6d20b17654bc87711dcebeef1d7c250df81bb224cc6c1a208f2e31d",
+        "B-54071031b1707be2": "35a58d15633b4fdfc8e33cd4c02a4abf83f854953307c591a6be9c79b717a9d7",
+        "B-541bc7c4dfcfea21": "a97ec949b1abe4734670616faa9860c42d518c654994fa56d92634b3b7614f3d",
+        "B-55347c54de0dc0b9": "1456689e65e8076397134f6fce796cf6be92fbd86d579e5a28d5bc81559d58c1",
+        "B-57604142b5addb61": "78affa0a420b91d300f75c5585ab68ab462bcf603038395b70f3357cd6f8e5eb",
+        "B-57fc55b83c0f6291": "ecd387de64a5dbd355eb161e35ce9a6652a63a678778a1a70f9eb595613b08b6",
+        "B-589b11ead6f05ea2": "9c7f9f2ccb64094f89bf141c6ced189218cf22cb8d031ac3eb5ca67a3f9af48f",
+        "B-58a06a5546ed480f": "30f26fdd998d3c7156a8f500f830d899ca630c1dd6b9c720785bf6f1c4fb52d6",
+        "B-59965d144dad89d9": "fd751f02df4fa12c321598dc048c15cb7c8648401907c019c7d6812bc5ee7597",
+        "B-5999181461183cb9": "cf67a4b8986eae9f358fa3d36d7bb362f06176451a2ef4062415c004c754fd0e",
+        "B-59b465cb737b93ea": "4df822987cefbd86a5995f53b7c41132b208dc1fca7bea62484050dc413352d5",
+        "B-5a364e4b878d7fe0": "87e7e0e4f6bc2187ff1ae0454c2626d7f88071f09acde87b598592c2fd0b8941",
+        "B-5b2f300fd5c17a8c": "caea36c05ec34d14fbdb6977ffbbff2703c5e934f7a3ad0fb55eec07679b7eca",
+        "B-5b4c96d69a3dc3d9": "09facba2b191b0a545e4a5ecb4817f6c6e0590f0c02a0d0cc78daf89e371c80c",
+        "B-5be117eabd26375b": "269b67c8107b51826df7bd98de2ba06b72a7bcd4f597da819f249485bcc6a1cc",
+        "B-5e6b53f09f02bba1": "8177755731385376475265339ed4fbb3b1cd9be7b9bb9d691d1573fdcb12ac04",
+        "B-60ebcf35a478a647": "ac302921b96bed7047fb75399be1fd83c6a01a29cf64e3f0a5dff0c6b338b484",
+        "B-618f690f9c7e23eb": "b5330cefba2704b2b85f250bed9a91f7efd02ef4b0413d27ddff5cd6abd612e4",
+        "B-61b3c493a1a9ce6e": "884be6309bd5c6746710f638aaf38b538f0427899516cfca017f7ad4172a4aac",
+        "B-61fa749b636d9665": "80ab3aef1e19b3794ed0e90c6d1367f9e882eb49f830f0298b9fd24ceb9ca807",
+        "B-622ab75ec777cd83": "ad877817d1e8558668ffbf8d4ac76cfc761f85ee698389f82b2795285789654c",
+        "B-6320421ca670d2dc": "00d43023388d456020c05179b6459ea5ccfddd453a93d86afe86025bca0c8499",
+        "B-6425585f2b140ec3": "a1129452cbad1b1cc7c9f0f4497ce6ed0b68b3417371d4c58b23f324fbac2137",
+        "B-6452a10c7fa05ad8": "aadf0748b5087a35553b92a8bb600284d1aaeff3b9ca7a17abed41e8a36d3fbc",
+        "B-67981bc0261c54b5": "bf294c7afdfee47c2a18bf1e5f416c741a8fa0a87cd51a2b671217622c4f08c6",
+        "B-67b5b83b416c9475": "43c0229c45bdd894124c94de57c3f4be9bf1e2bbe05195068b0029c4c7f59615",
+        "B-682b133d5915502c": "8e221eababc18f1b9ab36ae03d601c368518a582161480fb3beb90f9bfe599dd",
+        "B-685180826696c2d2": "db3f9e83e1eec924f40a12ef0e9f01396624af0a363404efdf593d041bb12144",
+        "B-6857ae49b4e38bef": "c6d6a94f28d41feeb550fadf6eca86cee27893c0a77f3d47349c6f7d9f79353c",
+        "B-686f48e55d924eb8": "059de5d4a804f1aa8fc31d9394323f41e77165d1e9bd6800b02059ddd9dabddc",
+        "B-690f0e051a9bd395": "e0a2c297c7cfb598723f56461304c0226b57702e29e983e62a3daf987ad06353",
+        "B-6ba18d5e3f217448": "f61e762c8e0cf6c30974cfbbe1410f7d4fc799892d17a77eb33535447dd37aad",
+        "B-6c3e2c40bd5d512b": "2cd40c3fdf8e21954f85bfc3c20feb86e1b6a4ebb857abc1ea0f5f3eec3e3ddd",
+        "B-6c817e6c02677422": "8b947ca39acbfed5a0f6d0e7f3c3e6234aa25958eec6cec7fbdc55c486fcf040",
+        "B-6c946b72593c1f42": "f3ca0eb7bc38730a035333cd600c22622f614dcf9a5a658cce7ca9e244397e38",
+        "B-6ca9fd1225941658": "bc8b7c9b92c7d1b6a162241821ebce3211d72c190ee6f0f95aa69e42ab5cde9c",
+        "B-6eb238e568dfcfad": "29922d91528a825c4edaa8d9c5f51cdafaf13bf340a027ed2207c344d8880e3e",
+        "B-6fba05f5d1856c77": "5409718078aca4186a3b436a498258e3c8344208ef4175605d10216f88c05d1e",
+        "B-7208cc053e8dfdda": "9377ef1ce6f4dda095eaba975b6cd82d8f93c3ef322d1acfd6b9e8e960487ecf",
+        "B-727f294e1afe89bf": "18153f899d91191d21b91db0d7a862df8125604563a16c86846240314d395946",
+        "B-72d8201d569457b0": "3407a2c39531e4c453b7eb1b77a0baf8d20cc5ecf47d1271895baa3b94d7a037",
+        "B-732185775fd67f46": "901b51e5ca5e3028ea4e19ff805eed6c18c45258c7e66be250326c72a9a609de",
+        "B-73c50a8c7e4b6332": "1d4791a93b11d3c2dd9efa7b3d1e80b8c41d10885ca72b1316b87a37f5232272",
+        "B-73ce79da46a31b40": "5eb0096604d8bec2fe05d9ee3988e4954425c38f6dae0658640a8080f2826bc6",
+        "B-77ad717674d9d3eb": "4025eb7568d9a01057c37e4cc884e73dfb86238ec592e8d89f6b3cdb36d43a91",
+        "B-780e37c0fe5509e2": "c18e40cbdb4dcb79d9eb7dd47339c33a893fe81aa9a04c12e945af86e129f9dd",
+        "B-78218fb496ead2a8": "967aeb9e8d29c5629130eece78abd67727bfe93e4fdc31303a2ee101b6479cbe",
+        "B-78296a7a56e2267f": "250758967c87240cf389fbcd03a1835633fe61301eb75a970b4cb0aa816f075b",
+        "B-787dbb2e1a869bc8": "a36076fbd023e493785277d59fe05f5823a4b28e07095f84f99e3d9009a3cf49",
+        "B-7bce961039182be5": "c54faa38457fbef79d59cf1627f3d625616efa8ab4111cb4dc9cb396f6931a1a",
+        "B-7e09d07ba7ed2991": "19609efd9ca74b121ee22ad3d7d758738551e7cdcfb7a8b1657a2eafc46c4a1b",
+        "B-7e0d60d2644fb377": "b994b16abd84d22898eab7a6ac7382ac6014a37933a6ee7fee6ef25dc09b6edb",
+        "B-7e72ca613b93dcda": "80a253b027b4efe61c26d415e6844c08c20282184fda64b41f69f0aa5e258dee",
+        "B-7ff3d87cf3a43cf4": "2ccdc7c61ca02f2e2952a903282670a2a5d115e5d85a679447979bb938f8c229",
+        "B-81b2935a5080ee06": "d2269153b088a4022aa172d64fb3cf8829f4a86c35faa4fa4aef33434c6e3033",
+        "B-81c04711385afedf": "210410f723341964cdf3223ab53bb6da9abe991436dd06ae04bc9b8120600582",
+        "B-81e36a1e92a1b394": "4aa1405786242a1f78690392f97a21e4c8dc1bd8838bef267e443117bbf86e4b",
+        "B-82d0b5f1a970025d": "e7c8735f4d0681540caeb710d582fe1d94e6425e76ab20a2030771ea2fcf05f6",
+        "B-84083cb074d3da1a": "21513951339c4fe61a016c43aa14a1141ec10d8743ba50ff6bb7f7a272e03d02",
+        "B-84153ab6f2198c50": "085133445f1eb9c9bd9680c422f5e401059c1a1c005b2b59c70032848d5c2b20",
+        "B-85b32626dd429397": "e162fef85ed3a1bf30d14ab30b8d066f1b1c1707747e1a4bdf8f4624cb5cbc1a",
+        "B-8631b07a76a09450": "92ec1293b0f89bfd676b7529326d2d90297cf8dce0567b7f097ea2ca0535a6b3",
+        "B-87455745312550f4": "cabea5c78dc1dd1a3336c3d0c57bfdfaeecaf7cc8a9addea7548d69826f54912",
+        "B-87b0ee3d184825ba": "301be9aacfc042a0b692764d8761bb8831c4cee548f2df05854dba4d395c9a95",
+        "B-87d849eb310249b7": "085ff09bc6bd02b35b4cf98dd6f509094e57ad754531ee17ba60b1505fed00b0",
+        "B-88ac092df0110862": "4513ceb9f3cd3604c48d5a317cd8a72f50e7cedcabb715c460a1f3cf2bab3953",
+        "B-88d10621e526333a": "7e45d827d15e74684eca59205b0fbbd3a7f71afcc3aa05cb7da9f5f8f6c9eea3",
+        "B-8903bcb9075cfa92": "50394f9b3d3c88c4e173c7e7937eb74baf260dca8d210f77fdfced4b96d4d678",
+        "B-8966c1e8fc9e10e7": "32cf4646ad5bebd443ae4dcb7fa38b7d8f6d03e0b0cf1b9ef626a256923f7b4e",
+        "B-8b459a5051e152b6": "b167ec8397a21e117c7d450da46df8fabc5653e97217a2b4075d7152d922b1f7",
+        "B-8b81d3e906dc3880": "b921ef91603e51c078f98e427fde7bef9f85f6d0daa12c87163ce3633464525d",
+        "B-8dc2e3ad76599c70": "dffc38a4e5873afddb3fd0a6411fd719b595a02b108e556360f9ecbd3f92ddd0",
+        "B-8eefa0b7397be23c": "0c395a0cda649b8db3d25d5cf51397060b57de88041198e6d642e6cedb791adf",
+        "B-8fbab71ca892bfd6": "b67c9f12aa6fe65b69f8b41fa254df723244d6cd5c93549069070d44051a8a29",
+        "B-907d30d975300f74": "acb7d0dc98c7faa7bf9428eadae5d0cbda055e5e18fc5ebbb4e8c692cac054ac",
+        "B-90ea50af31b7440c": "8cd3ed192c36cd6c7b2a24d862fba28147ae1bc3f0d8eb7f94af4eedc6450670",
+        "B-90fcd50f8cf77fd7": "411268a8b5828c76ea7874eb71fe48a7d1621613e056f5f371a68ef47ad024e4",
+        "B-9156db8ab80c4967": "45109d56647a5985975021d5845a1fcd5cb2ffabb96463200f7dc48e2d03507c",
+        "B-91adb84c5453ae10": "094b1a4a6536836614e1c5e05942c7a5568e02c5c582ece8751cf27ead479424",
+        "B-9302fe4253f93c5c": "6513aca9be127cf616cb383a5bbe759ae7ab8730cc07dc8450d1ce00d1bcd2ae",
+        "B-9315dd8a161c5566": "1dab6495aed9fe95c4a7b01acba2b5b3699db86db5528de42b70697cfa6dbc4c",
+        "B-936722a42996255c": "cf005ad9fa966686a3559fa173a585c6c5c2c0033a4e97925ad9aeb42dd9b471",
+        "B-93c44b473fb1116c": "5feab7fb53f6ac53a5d4e907958f7d8d1bac700a4c7e2d3c7643312f69993d78",
+        "B-940dd7e58644eaf1": "f3628c087aeaadad952ba28285d5a8ede24ffce7c0c541ef26a64f46088d02a7",
+        "B-95c68c73865b14ed": "cd2091010335b131ad72613bfb57f00f84421571c8259a39489eed16cf8fe79c",
+        "B-97a7adf18c788dad": "6b277804e85d06d4f37e17a517f123d4e73d83b071619dd95f03bb6241d6fef1",
+        "B-996479ebe7162367": "cd0e7834688dc4d7d8fadfcba0ce8a59a806b5552f601ad6a3c2d2bd4ac90aab",
+        "B-99cd555c1c008f25": "c1ba18d9145e4aa53c520a8fe7f10ae5d4e807551b99f884025a5f28ad22bbc4",
+        "B-9a5f5dde87d8e35d": "4d160072603b3829877336ded17efd3fa906d1e83974792e9602c4fd6922535e",
+        "B-9aa57819db9b6809": "07e794ecf62b12039e7972feefec3bcb443e2008eec5c27672c416461632ecc3",
+        "B-9ba702bda1fc23ee": "5d6290c0318d4cccfa796e828277e57010d545eed8dd970262613d843b172b37",
+        "B-9c2b89ec5a12bb8d": "1916480da7effab146507106629c4b52b4a2e511a383e8208ed7ee54ab259a4e",
+        "B-9c326aaad07e8579": "ce4984c488495d322659e9c637947e6d16f946cbcad7d96ae3b2bcd60a820e3f",
+        "B-9c89a2a94986d9e8": "f91b11da6f8b9b4134e76daad9a42c1db2f5c4ce733d8ba24066c55f45dace2b",
+        "B-9d12f43f37bcb7ab": "3e4845103da3fcf47b984dc2c578f688e687286ba434282035e1c4bb754ab6c0",
+        "B-9d1929b88efcc862": "1946976a3ea6d33cdd5b77e34909e92f2cae2d1e140dca4d6a0daa86401b475c",
+        "B-9d6c98750be52fd6": "e32d1028f7b654ec9cbeef543c239ecc0d5304a6ecb6d7dbd92e65dd6af211c2",
+        "B-9efa529172580890": "3ddd0ed472ee5bd1a45422715bd121d784d766e7c920aceedd8e96973e95a4f6",
+        "B-a10d6c973a09465e": "30414d325923fb0acec8bc033b1c55045a6a105a846395d40063eccb4061151f",
+        "B-a41eea702b7f8d70": "45badb06c49d566f491c976624c2ff66041c574db830ee8b88ff8243ae9e30ee",
+        "B-a49f5815f3f6901e": "2ad2fbe85e303331b4349840cdf149a72cac1c98051bbfee8ce13008bce54146",
+        "B-a4b036f85f41beda": "6c8d4d04f86428752d2c5477a0cfc9132c7fcddacc77266abd08e182481948ca",
+        "B-a51c6bf219cdcf87": "94a251be8c5a2819944300b565c37c2f54f25310db38f097695f5b92c437e4b1",
+        "B-a58e24f5011024ce": "29e1e2d527f2ec73464a7194f71236092760f278fa1a82e8ab259e07070b21e1",
+        "B-a5dd83aca5c4cfe1": "c6d01c78e30f0f582dc1998bd5841a75ec10ae97186b85a05f85362659a56f9b",
+        "B-a5e46b554cc69384": "897ea282fc2008e7a018119fc8ccf82d66caf57b0b5cc47a4c16be8d5181f5e6",
+        "B-a769a7f6dc5f9dc7": "d4899dc99c5b8136223b8b099132e35465ecddafe72a70e9297740c328ac0427",
+        "B-a88a1ce352243467": "7030ed386810db0be090e0244ffc679dcd07a53509e634a79bb710d4fc40b444",
+        "B-a93080ea19a788a8": "8c57814e41f19180b05c63f7df4f2c28066529609dd27eb280545607adcc0473",
+        "B-a98e0a7b43d12f3e": "b9325cd998c322c63c1bb65c8aba53f43f60c78a2c2a7af37e149ae50b2e9a22",
+        "B-abeef88cc0e76b0f": "a8b4754e27595219fd1ae56c85c71050a7899c0e3841b612016aed7f9f6838ca",
+        "B-acba4048894a96e8": "76e06ad1242accd8abfa46a48f51c512affeca668cdc35cd50dce9f1f5a3b02e",
+        "B-ae53634360e3579c": "0a29c4def9619a98f5e190675caae2c663c5f58f52e9eced5cdfa20fbeff77ba",
+        "B-ae92ae3a726d67ce": "53d651691c7f3faec23cdc8fb87413fdaf873207f83dc6b82830aa71f3e44905",
+        "B-aebd5bb285e300c2": "3079dd8451ba0760d32bebb21d14e89f6af8cec2d9b4afc8a7664db330e206b5",
+        "B-afbe8a145a2c8899": "c0e0e8be703dda44201c79ed6e956032baedbdc3535a2903c7ee8aebfb76ef9c",
+        "B-afc20a6a814ab4e1": "590e670fea192ce1f7adc93701ebf1691971db5c1e77ee6a14a87aac48ac9f84",
+        "B-b09aa0aa4f5d3be3": "119a7cd022b71f27342835133fee7728deec8113a6dcc047f04177219c0c46ef",
+        "B-b170071f2569260c": "a76f828491c8b9a52c7b1ea565b8c90ba839bcdad2a8104d334738553210c3c9",
+        "B-b27a4f7c91dea65d": "f400dc863b0f3d9844c6099a1fd2f064445997a7bae6ddae7d6c34b2cf83dea1",
+        "B-b33466f817aa0e66": "4d12abfb5400ae9c99f3185e17fccb18e2ba8e64fa72918a3df33a4971378c53",
+        "B-b44bfde02cba2ffc": "cc9dd7f24dff87bdaf1b129c11142c2d42db0b7a6318343d75834eb6421a1b49",
+        "B-b52e81b5113ccc77": "561d9f857a863a3e216073bfcbf5cec4c608a7f7b34f09e84cee86726ffa0150",
+        "B-b555c2bded9296c6": "ece9d4cda06fa08af7179c64ce490cc7cee389bf813fb7eea5d592ef7c1bd57b",
+        "B-b6901cd34d8290ad": "21a4bf639fc86c9b26e012474e2a93c427ed579c43699e26320817549ac82d66",
+        "B-b7eac938199b1ff1": "be88f5ba61a75b37a67a31da92a3b0dfd51bd3dc561ead6cea222681cd1b1af6",
+        "B-b8f381e0f3e0d069": "dbe26f357cb0b2467ecdbd67baebd18ed1d89c4b620bc0b98249716fe304695d",
+        "B-b955879348f95ed6": "17d1310ea87fc850637651043f4aa48235fc5d8576855587eaea54c44a9a41cb",
+        "B-b965d13b10fae22b": "6fd4fb26875dd4e5ea6a38e9b442fd9b5e2bf93de5d0bb81f980893faa9d018d",
+        "B-bb4e62f21e14ca97": "006da3bc2d08b97005412fa973257028fb427d023c8353cb8a3e449a249efa96",
+        "B-bc44b65177936504": "cbee47d4fd99719759c7dff2515aff08d86d8d4a0bbcad6c62d306d1e08992fc",
+        "B-bd8687cb047f3c74": "3a56d661cdc216a3244b4d0243044755811d5f5a1ea05d96f70792ace376f7e1",
+        "B-bda64826ab004f82": "7b0c2b6065999776289729940b2a6cc1423e2b009c647f77d975418da0076f66",
+        "B-bf9632c8027a1a11": "9e9eb87d05d80d81facbf3a795ce77ea597fb5a15963900d15de7d65bd3a9843",
+        "B-bfa0dbb93eb680c8": "0a04d18ddb960e96d31d65816d19453e6fdecf6671b084e5015591632e44fbab",
+        "B-bfa494db29aad49d": "986fd47f1f560ebb608a792d0d25d65895bffc52c110826f99d599fe7b65263b",
+        "B-c0dcf213417c3036": "eea72cf67cac72a9c809be566a1bbe5b4a20556a7ca668032749e2a9faaa1410",
+        "B-c123c1f1efc0404c": "22b6b75dbbbf3cfec01c1aa1607b91e3b9633d7b08830df61e30b3ab4047071e",
+        "B-c22ad07fc31d6564": "5fe670f1f44161afda68393c2fdc9091bac32903fd837f77892bf6201c2da97d",
+        "B-c24bfd93479d5fc3": "07fcc8fdfc71ac61952dccc3f08663e592c57ec96631c8e46f8fbcab70e8fddd",
+        "B-c2e2eed8add352d0": "c6b8e8cd21c87c153c8ecc1f9c981d71e5e3c28977c6742ca3e2b388a2364151",
+        "B-c376a5cdde6efb4f": "06ec50e38eb596ad3c4ac487856134958e62da8b998b5da30555aaa1bfa5135f",
+        "B-c5dc2d2aa913151c": "08c1d85c106808a30999e21d591c9eac33af97ecbbfa358ff4b2bbc41616c582",
+        "B-c778ed950c267218": "a002b13451684a9a5d5bb4d6dac6825b180bd3f0d7b2c85dc376dc67724fa6bd",
+        "B-c884966b68ce10b2": "c7a23046168cdb4eb1e5617f087869004ad73d945a4ba4ef6bc365ab27685f2d",
+        "B-c9d0d35cb525f3f0": "273d692369d1eb51d57f55aeeddd11a1bd513aac83825e6d310359e7a201fea9",
+        "B-ca7f0e1b6e939530": "2cd9a80e7207327cdb55f65e0c489bbfa7dafb168d8352568016b3ded630f39e",
+        "B-cb6bbdb8ae28da55": "6793d37d34a0920d116a237b2c69cd8d2d7bcba8ba229cc05d328c62371c50ab",
+        "B-ccdc6c3a48dfe8fb": "a46dffffd3eb1d1c55159b1cb0b274a54754f447ba11f00671ac73935a78ae0c",
+        "B-cd0861f4923a4f2b": "7523946328437598b53f4651c7e4bbcd26208b5f9c04b89195a2668f50166e24",
+        "B-ce13b93d8a4c0dcc": "7b62d03e081be0bf53db9e0773f79c3557cd419c641ef78d25470df2fbb3c9ed",
+        "B-d0f87665534edf3e": "f3775930e943110f63eeb5ec1acdedac1e35dc5106710159acd86bf9699ddb74",
+        "B-d0fefa3a569b7cde": "92572be2d691a2d7d6d9ce8199cf2dab62c78f3cefc9d943a586d76ae49bf6e5",
+        "B-d3a7c78578d1e731": "1ad575ecacabceeb668d100a0604a4aaf6cbb9e73b56eaa9de5385dd33b49585",
+        "B-d3fb75e05775eef2": "ebf291559a6184864d6d38cbdbd3dfe44efe2d125dea19b1ec3920ce727d8283",
+        "B-d50a96800c561bd9": "801791737d8e031456e7aab3782185e3f04ec6c18da304a114974ba124758365",
+        "B-d7fca93e5809bad4": "f6ecce5a705570042b1f582eceefe60195d224d07a4981d24dc49b9d1a3d9a74",
+        "B-d805022fde237910": "acb5177709073d1a95baa5a0b42805fc89cded2e97c59165dc2424c933946997",
+        "B-d88358c4e8832fc1": "eb8d11dd23798c7cfc65aa4cf0101d2fb262987edbe8a2c5356ea6e89e9d34b6",
+        "B-d8c1b5595d3ebb9e": "d38db330d2cc9f72a73f4b7ff9c54b0938056d04435cb70f392d5ef8a441b521",
+        "B-d943b20dd6a4c5dd": "d0721b2ee9bd575d51ef1b8f4b66f450ce5b5afd18fe157f6c6c282607a85f8b",
+        "B-d9c2a8607be673c0": "9469796a2efda5443491cb6afb22ac9dfcb6a30fe228ebf7d15645900bffdf70",
+        "B-daf7fadd47828eb9": "9f8ecf9f10d53641f508ad57f6facaa4ed30c8643fe67b5c7a4528595349f9f9",
+        "B-db375b64690bf6f2": "58f3d9539d4f350c77366da5e2da996fd865e0ec57453055895691cb2e185822",
+        "B-dcae31889634c475": "9e7de52faa97ad796387dd273b1a0ea8a841071bbce661f4b5af63fae50c8a7f",
+        "B-de09b972b73db661": "c0468273a44868342e3f943361f94dba55e5e61d78220bf2e8230a55e54abc22",
+        "B-df225abc460879f6": "6dd7f7e40d8df7f060ebf09ee985015da191faa67e8b8a1bd125be724375ea2c",
+        "B-df35241a291df613": "707567288554cf4d869f7c74f15ec5338d37f62d1799c48ed8ef690c9ee4cd00",
+        "B-df40aacc6fa4b38a": "f182c8e2240e6ec451ce03aa4341b2455056244ee42d88f040472a420ee4b61b",
+        "B-df6805e51b67dc44": "06fd70ef63c144aaa1e35d29d1b77162c804219ed7c80bb3d5b9d7e3581f2cb0",
+        "B-e03df347893e9c02": "47b93b756d4598d6aef3a4ef5936f76b3bb4fd52ca988359e92a3dc7fb615e31",
+        "B-e042aae5340eaa0d": "7193f003a4ddb87ab3140f23a655fe006886b8acbd7cdc7ac8d55949eb53ae1e",
+        "B-e100262f544bb8f9": "308d341991aaf5854e685d87253574de2ebde2a58874659c867f2767ac4c4879",
+        "B-e102e978b59f4b26": "1bd6aaa503212461c354256d687cf58d38c44ca898b7fbd31f42d80a62baa5a6",
+        "B-e1878ce2e91dd0cf": "d1183deac3fdb750eb8bc8ae967f1c3607c0a7bbbd0aed9c9fc58d0cd6289f6b",
+        "B-e225445d7725438b": "f580a4bc613ab860b363fa634be7ed9f41fc1ec791b14e027cb21c3e839800cb",
+        "B-e4368058f0e5476f": "2adc7f19a7449c9418b1ebd0e09b8f11dc4718b853cf46e27c3e71c1db9633f6",
+        "B-e565e8fd07667186": "cdc1865d293fc272a32d65faa53f829212230bb22533c7623cb03df238d234c9",
+        "B-e6b7772a97816735": "c310cef87f83a8dc7101274aee5b126ea17ad64e326722feea00050bf1640591",
+        "B-e787af193ebcb5ab": "eb42abec8a61d11b28ee58924ff01da6e8edfe5b3630d573ecaf95ab3a2f45e3",
+        "B-e788a689521aa654": "7a39f58db34df9e9dd07823f266d936185a1cb85d7efee245ccab525cda39004",
+        "B-e7a2cc0b2a04e16e": "0e4ce6ee7a09f11e538677808853a10840a1afbd89bea74f1e7997bf31de320c",
+        "B-e8fcc8f2a670d77a": "d32a8bcfbca19717199e64244f7c1e7bc0d5bb909d61004ceed2ea60124acb6e",
+        "B-eaaebf6642aad1cd": "7932761867ff357f747224e925ce58e727dcc44980e6bd52d046f7864102adeb",
+        "B-eac24259d07e509f": "955d1bffcbd3689965ae4ecd54f39adec27eba59b64ecb5a3b48a76b684f1d9d",
+        "B-ec260e6b23ef865e": "9951a7e5ce04af9ebec0979cadc5ff0b63b24bd03612e60591428198c0048be5",
+        "B-ed06cd93a49bf274": "f6675a951da204a88498f7eabea8e1e6cd123534c7518035b9387735596d2fe8",
+        "B-edf47c1dd08c63e7": "8a7c4b631e45912492fb7eacbebd4d7e16ad775beec085a626377f3a7980f843",
+        "B-eebba6ef81b0ad4b": "4e024ef03abe8b49426e206cef983ffb3d806b9161449556500cd0b149d75e64",
+        "B-ef97c6b936ae57cc": "8da74126b3cb1f63836fb38029640079647b2f2f6ea76900a65b7c1e752f13e5",
+        "B-f0bfd7f47ca6562a": "a12722613f4f0d8e0ba45101bf0d2c6cdefd13c2df03435577959bfcd62e33fa",
+        "B-f1459531f3b4d319": "395a5ab587db4f2309114048a8d7555a18a76e806325fb4ec4223e8aea114678",
+        "B-f54c9fc0ad561b70": "66d4791e7fd10e98f2c83ee62931de71c14b047af2537b3188f6ec6977c44eb7",
+        "B-f5b9c82d351dcc57": "06a41d3d9870964aee108a3b94e3b1748dace4791c84ec8ce87e3d74faacb819",
+        "B-f5ef8e76061d1f47": "061392df3157d244df5af474362ab6109b8924777ded922aa01480b2e63dabef",
+        "B-f600cecd8f2a29eb": "c75021d05bf546fb721169bc1aa743912aec944c0daab7b44bf60e5f3069ac1b",
+        "B-f67535efc54ec085": "18a0c43307c1670212de7787181fa64db79ed7193474914667aaf5abac7d099b",
+        "B-f752fff569b0e3c2": "c1099d2238a9f38918e4bd2789b94ee475ec61ea12d065d505179de62f0d59cc",
+        "B-f7d6d7a475d57069": "f15932f5c276385252087f113708c98f38686cdf5c1de873c15d3729995ad393",
+        "B-fa091b2481fe611c": "02226d43d2328d0410ce1a3a604e7b63c32ee73739f6c22979930cd5ad7d2fe5",
+        "B-fad4220da2cd1a48": "664b983838dbe30275921b421afb60ab9a91e5afda3ec00cebb66ae893d2c7ad",
+        "B-faf614711cccc1d1": "57ec7a2c331379f06705b96750157f1e3d45ac81a972db2cf3107e2b5f1d1c37",
+        "B-fbe32280dfa2ce2d": "cce0122aa1b4bcb1156f328ed1a27c5987298e5779864b144b25ab3aa5d34108",
+        "B-fbf6eaf0edb229ce": "7d728bf645df44c00bf9871509cec3b3b6bb47bfb257d428d7250b2924ee2e8e",
+        "B-fc5c78b47729f52a": "32ca96857e3bf0d95bbbcfacb1b1b9d96df953337eae359c7245995f4bcb41b0",
+        "B-fcc3a0486c55d337": "56c2e61fdabd8f256ccd2792d9cdc9ee724175703949521035d58e50a1894a87",
+        "B-fcf62966b7f45bf5": "d5a48b547226ebe2cfccbee482756f0446ac0b92d845abdcb55bd31e2e9a5e74",
+        "B-fd71bdfe86c531b6": "73740c821ace89396515ad60daf64ca3d2c8ee7d273ab0fdb852073447f4f6dd",
+        "B-fee74aa392467854": "c7864cd29c5d3c5bebc4adf405cfe975ebeaaf66b42749eb956733fa0335d68a"
+      },
+      "originalBaseline": "a7acf47c017e7f5cb95b073993619f2cfdf00dd6",
+      "originalDiscoveryManifestSha256": "81f076c4e4a165b48b2fd00d2f8e5e514ef1eccbcf312da33bda2a14ecfbcb8e",
+      "path": "src/openapi/resources/openapi-consumer-boundary.json",
+      "sha256": "8cbde68cfaeabefd1cb94f230e27b348ca37ed4900ffd02f56128359822f39ff"
+    },
+    "fixedSourceFiles": {
+      "build.gradle.kts": "9b27f4015614d423941149c9f2f2b73ebc380ae7deffe0a39bff265ba06d99e4",
+      "ci/redocly.yaml": "00969920855f7be3cd2ed4f68d751d9365097b625a0b7e562f98c6d829cb5e78",
+      "ci/validate-openapi.sh": "98d2f06c4f6ed5c525596a2a2f6d603abe0990e648f4f7c2e9cb5c7e205d401a",
+      "compose.test.yml": "6b4e3334925b984b8b6de12b56500f0412fb740771df2d95a913167d53f09b83",
+      "gradle/wrapper/gradle-wrapper.jar": "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d",
+      "gradle/wrapper/gradle-wrapper.properties": "89c4ae09f7c0973022d5e162d7e18b062463bb65a8927e1c7b619e1f07cf3b85",
+      "scripts/test-db.py": "c0fe857ce8917d59eb8d0960947c71b5cb7bd9f4c064ae72c8f8a2b326a166df",
+      "settings.gradle.kts": "05a3f93ec62d4538564dc28de657344b2b0c9fdf0920ed6b650ddc1d909b5b68"
+    },
+    "manual": {
+      "createdOperationAnchors": {
+        "POST /api/v1/advances": "2a0ed714554ccac74db826e9eb2549866a946c460c291f62a9f09c50783a55e6",
+        "POST /api/v1/auth/register-creator": "039de857d6a3e326d80e31db85260cb518d9b7c7fbd23de59a8b797f2901c197",
+        "POST /api/v1/contributions/cash": "a11f6bf6b1d049c7dfaaecb72bceb06cb280b441b41a816befd34d63312fc492",
+        "POST /api/v1/settlements/submit-receipts": "f95f776d3ab18cb71dd02cbdc73851830a83b825d713f073cd8982f85b953e98"
+      },
+      "path": "docker/swagger/openapi.yaml",
+      "sha256": "843f6410c0ab14e185e17b1b1b08149fb0efdd99830262741913633cd94cdc15"
+    },
+    "metadata": {
+      "candidates": [
+        {
+          "id": "STATUS-AUTH",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/auth/register-creator",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1auth~1register-creator/post/responses"
+            }
+          ]
+        },
+        {
+          "id": "STATUS-ADVANCE",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/advances",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1advances/post/responses"
+            }
+          ]
+        },
+        {
+          "id": "STATUS-CASH",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/contributions/cash",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1cash/post/responses"
+            }
+          ]
+        },
+        {
+          "id": "STATUS-SETTLEMENT",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/submit-receipts",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1submit-receipts/post/responses"
+            }
+          ]
+        },
+        {
+          "id": "FORM-SETTLEMENT",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/submit-receipts",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1submit-receipts/post/parameters"
+            },
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1submit-receipts/post/requestBody"
+            }
+          ]
+        },
+        {
+          "id": "MAP-MEMBER-DETAIL",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/members/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}/get/responses"
+            }
+          ]
+        },
+        {
+          "id": "MAP-AVATAR-DELETE",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "DELETE /api/v1/members/{}/avatar",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1avatar/delete/responses"
+            }
+          ]
+        },
+        {
+          "id": "PAGE-JOIN",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/join-requests",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1join-requests/get/parameters"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-INVITATIONS",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/invitations/general",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1invitations~1general/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-WEBHOOK",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "POST /api/v1/contributions/vietqr/webhook",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1vietqr~1webhook/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-aed86bc81e",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/admin/backups",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-0f8ffc29bc",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/admin/backups/overview",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups~1overview/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-109dccdac7",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/admin/backups/recoveries",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups~1recoveries/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-aefa7869d4",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/admin/backups/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups~1{backupId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "BINARY_MEDIA_HEADERS-8a12479357",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/admin/backups/{}/download",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups~1{backupId}~1download/get/responses"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-8a12479357",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/admin/backups/{}/download",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups~1{backupId}~1download/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-540f7a6007",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/admin/backups/{}/recoveries",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups~1{backupId}~1recoveries/get/security"
+            }
+          ]
+        },
+        {
+          "id": "BINARY_MEDIA_HEADERS-745593d5c6",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/transparency-report/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1transparency-report~1export/get/responses"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-745593d5c6",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/transparency-report/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1transparency-report~1export/get/security"
+            }
+          ]
+        },
+        {
+          "id": "BINARY_MEDIA_HEADERS-17e719aa94",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/transparency/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1transparency~1export/get/responses"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-17e719aa94",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/transparency/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1transparency~1export/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-86b4ddef52",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/annual-fund-flow",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1annual-fund-flow/get/security"
+            }
+          ]
+        },
+        {
+          "id": "BINARY_MEDIA_HEADERS-dc86cd75fb",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/annual-fund-flow/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1annual-fund-flow~1export/get/responses"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-dc86cd75fb",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/annual-fund-flow/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1annual-fund-flow~1export/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-4e819dfc26",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/branch-contributions",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1branch-contributions/get/security"
+            }
+          ]
+        },
+        {
+          "id": "BINARY_MEDIA_HEADERS-6843b15518",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/branch-contributions/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1branch-contributions~1export/get/responses"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-6843b15518",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/branch-contributions/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1branch-contributions~1export/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-add23c536d",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/contributions-list",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1contributions-list/get/security"
+            }
+          ]
+        },
+        {
+          "id": "BINARY_MEDIA_HEADERS-1889189fab",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/contributions-list/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1contributions-list~1export/get/responses"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-1889189fab",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/contributions-list/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1contributions-list~1export/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-be034ba084",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/financial-vouchers",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1financial-vouchers/get/security"
+            }
+          ]
+        },
+        {
+          "id": "BINARY_MEDIA_HEADERS-fa8b1370f1",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/financial-vouchers/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1financial-vouchers~1export/get/responses"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-fa8b1370f1",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "GET /api/v1/reports/financial-vouchers/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1reports~1financial-vouchers~1export/get/security"
+            }
+          ]
+        },
+        {
+          "id": "STATUS_BACKUP_CREATE-a4d7def400",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "POST /api/v1/admin/backups",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups/post/responses"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-a4d7def400",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "POST /api/v1/admin/backups",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-6e75a814ed",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "POST /api/v1/admin/backups/restore-latest",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups~1restore-latest/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY_TENANT_BOUNDARY-5d36a698da",
+          "reviewClassification": "NEEDS_OWNER_DECISION",
+          "route": "POST /api/v1/admin/backups/{}/restore",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1admin~1backups~1{backupId}~1restore/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-afa8fbf1e0",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "DELETE /api/v1/branches/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches~1{branchId}/delete/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-243d0bde06",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "DELETE /api/v1/events/{}/benchmarks/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1benchmarks~1{benchmarkId}/delete/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-6bee72e6bf",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "DELETE /api/v1/members/{}/attachments/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1attachments~1{id}/delete/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-d9979e8268",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "DELETE /api/v1/members/{}/avatar",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1avatar/delete/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-8d22c920a5",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "DELETE /api/v1/notifications/device-tokens",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1notifications~1device-tokens/delete/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-57052c8d3f",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "DELETE /api/v1/registrations/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1registrations~1{id}/delete/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-2e7b292a33",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/advances",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1advances/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-7cc0ddc6d2",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/advances/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1advances~1{id}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-b7379445b8",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/audit-logs",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1audit-logs/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-db8a048d2b",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/audit-logs/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1audit-logs~1{auditId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-8e3d1b0860",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/benchmarks",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1benchmarks/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-b3ae8a479b",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/branches/root",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches~1root/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-b5384fa718",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/branches/tree",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches~1tree/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-dd55ba9e5a",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/branches/{}/contributions/recursive-summary",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches~1{branchId}~1contributions~1recursive-summary/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-3e8ec22c00",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/branches/{}/contributions/recursive-total",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches~1{branchId}~1contributions~1recursive-total/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-f758337aa2",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/branches/{}/members",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches~1{branchId}~1members/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-b6f2014f78",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/clan-assets",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1clan-assets/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-b3923cc541",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/clan-assets/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1clan-assets~1{assetId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-25679e7f40",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/clan-assets/{}/audits",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1clan-assets~1{assetId}~1audits/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-e389eb60a5",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/clans/banking-info",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1clans~1banking-info/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-dac641810e",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/branches/{}/recursive-summary",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1branches~1{branchId}~1recursive-summary/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-29d74e7444",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/branches/{}/recursive-total",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1branches~1{branchId}~1recursive-total/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-350042a24e",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/cash/events/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1cash~1events~1{eventId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-7ffe0ad4a1",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/cash/receipts/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1cash~1receipts~1{receiptNumber}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-3bf23ecaf0",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/cash/reconcile/pending",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1cash~1reconcile~1pending/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-22050e1a51",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/cash/unreconciled",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1cash~1unreconciled/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-3c38ff965f",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/in-kind/events/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1in-kind~1events~1{eventId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-7fd60c237b",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/in-kind/events/{}/pending-check",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1in-kind~1events~1{eventId}~1pending-check/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-a139661dfd",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/in-kind/receipts/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1in-kind~1receipts~1{receiptNumber}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-6382dfa7d5",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/in-kind/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1in-kind~1{contributionId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-274695cd68",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/my-history",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1my-history/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-0e7f6bf7f0",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/receipts/{}/pdf",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1receipts~1{receiptNumber}~1pdf/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-a8cc060b52",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/vietqr/payments/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1vietqr~1payments~1{paymentId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-63f5927041",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/contributions/vietqr/pending",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1vietqr~1pending/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-2e1e2648c2",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-baa220768a",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/death-anniversaries",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1death-anniversaries/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-43259f7349",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/death-anniversaries/{}/reminders",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1death-anniversaries~1{memberId}~1reminders/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-9e4b845e14",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-a0406be91f",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/benchmarks",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1benchmarks/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-fd33a4f73b",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/budget",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1budget/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-1b4b33714c",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/budget-summary",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1budget-summary/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-0cc7fe36c8",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/close-precheck",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1close-precheck/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-2abf60905d",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/lock-precheck",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1lock-precheck/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-da48c37833",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/notifications",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1notifications/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-80bc6c42ba",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/precheck-close",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1precheck-close/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-c9407d0e40",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/registration-summary",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1registration-summary/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-21ab0d6dcf",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/registration-summary/export",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1registration-summary~1export/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-0b33b769bf",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/registrations",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1registrations/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-326c46a420",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/registrations/me",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1registrations~1me/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-dcaaa9bf75",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/registrations/summary",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1registrations~1summary/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-994718b76c",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/registrations/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1registrations~1{registrationId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-ad0364fcf2",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/tasks",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1tasks/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-cdab11a49e",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/tasks/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1tasks~1{taskId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-424bc8f51f",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/transparency",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1transparency/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-ab7d5e34cc",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/events/{}/transparency-report",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1transparency-report/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-38842db46f",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/invitations/manage",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1invitations~1manage/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-460997e85d",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/join-requests",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1join-requests/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-883dc2ace9",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-be10381379",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/adjustments",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1adjustments/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-36452f912a",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/adjustments/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1adjustments~1{requestId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-46b7ac2bac",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/annual-audits",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1annual-audits/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-36a752b202",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/annual-audits/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1annual-audits~1{auditId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-17cd9d9ac3",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/balance",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1balance/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-edbf686eca",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/disbursements",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1disbursements/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-16e8582c15",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/disbursements/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1disbursements~1{requestId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-c3ab34cfd8",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/evidence/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1evidence~1{fileName}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-cb5ddd65db",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/immutable",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1immutable/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-13d0b8fc43",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/propose-adjustment",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1propose-adjustment/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-c81a5404be",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/propose-adjustment/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1propose-adjustment~1{requestId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-7ef7cfbcd6",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/transactions/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1transactions~1{transactionId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-b1f96d7de0",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/ledger/verify-integrity",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1verify-integrity/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-e047906d74",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/members",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-8b569c5ca0",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/members/import-template",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1import-template/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-2e88e3370f",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/members/me/privacy-settings",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1me~1privacy-settings/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-68e456fac5",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/members/search",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1search/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-e205a8a453",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/members/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-482c05f5fe",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/members/{}/attachments",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1attachments/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-7b30b43828",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/members/{}/attachments/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1attachments~1{id}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-df2f304152",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/members/{}/attachments/{}/content",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1attachments~1{id}~1content/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-8beec36e74",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/members/{}/avatar/content",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1avatar~1content/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-27cb390cf3",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/notifications",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1notifications/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-f8b9ec6b76",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/notifications/unread-count",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1notifications~1unread-count/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-db5f0aea6c",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/profile/me",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1profile~1me/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-ff0ae1b74b",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/roles/audit-logs",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1roles~1audit-logs/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-757e3fbdc1",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/roles/overview",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1roles~1overview/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-8a1e9bc0be",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/settlements/by-advance/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1by-advance~1{advanceVoucherId}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-3ab998e28a",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/settlements/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1{id}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-57473662e2",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "GET /api/v1/settlements/{}/receipts/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1{id}~1receipts~1{fileName}/get/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-6ac9fa5906",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PATCH /api/v1/events/{}/status",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1status/patch/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-870738a667",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PATCH /api/v1/invitations/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1invitations~1{inviteCode}/patch/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-5a9c55d0c5",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PATCH /api/v1/invitations/{}/deactivate",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1invitations~1{inviteCode}~1deactivate/patch/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-21de280a50",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PATCH /api/v1/members/{}/attachments/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1attachments~1{id}/patch/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-38396e9e2f",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PATCH /api/v1/notifications/read-all",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1notifications~1read-all/patch/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-68ff358537",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PATCH /api/v1/notifications/{}/read",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1notifications~1{notificationId}~1read/patch/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-bcd4d7d55e",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/advances",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1advances/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-afbbee423a",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/advances/scan-overdue",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1advances~1scan-overdue/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-670f60a5c6",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/advances/{}/confirm",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1advances~1{id}~1confirm/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-dd27edd9a4",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/advances/{}/confirm-disbursement",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1advances~1{id}~1confirm-disbursement/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-9562dc14a4",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/advances/{}/disburse",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1advances~1{id}~1disburse/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-f6eb762673",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/advances/{}/remind",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1advances~1{advanceVoucherId}~1remind/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-b60ab92f16",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/auth/password-recovery/issue",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1auth~1password-recovery~1issue/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-4088884c27",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/branches",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-36a792320a",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/branches/{}/members",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches~1{branchId}~1members/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-04858b1f20",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/branches/{}/virtual-members",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches~1{branchId}~1virtual-members/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-76bfe2a255",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/contributions/cash",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1cash/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-9efc3a1497",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/contributions/in-kind",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1in-kind/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-d11c739ba8",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/contributions/vietqr/generate",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1vietqr~1generate/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-f81498c9ea",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-f13fcab5dd",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/death-anniversaries/scan",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1death-anniversaries~1scan/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-56da6dc7a1",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/{}/benchmarks",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1benchmarks/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-d4b98e8e18",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/{}/close",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1close/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-530d8b6b23",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/{}/personnel",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1personnel/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-6f55e50cab",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/{}/registrations",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1registrations/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-51a39b1932",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/{}/registrations/{}/request-cancellation",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1registrations~1{registrationId}~1request-cancellation/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-97cc4db531",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/{}/registrations/{}/request-modification",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1registrations~1{registrationId}~1request-modification/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-659b8373c7",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/{}/registrations/{}/review",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1registrations~1{registrationId}~1review/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-1c76d33052",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/{}/tasks",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1tasks/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-737d97be78",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/{}/tasks/{}/assign",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1tasks~1{taskId}~1assign/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-69e0452aea",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/events/{}/tasks/{}/complete",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1tasks~1{taskId}~1complete/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-fce7849c9e",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/invitations/general",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1invitations~1general/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-1b08b742b5",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/invitations/{}/regenerate",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1invitations~1{inviteCode}~1regenerate/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-7ae595b0e6",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/join-requests/{}/approve",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1join-requests~1{requestId}~1approve/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-825c43dc18",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/join-requests/{}/reject",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1join-requests~1{requestId}~1reject/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-a5ea033572",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/ledger/annual-audit",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1annual-audit/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-87b73f312e",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/ledger/disbursements",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1disbursements/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-3abad3c55d",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/ledger/disbursements/{}/review",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1disbursements~1{requestId}~1review/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-f49ff544da",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/ledger/evidence-upload",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1evidence-upload/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-6e0ef1d7a8",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/ledger/propose-adjustment",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1propose-adjustment/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-ad113b0e50",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/ledger/review-adjustment",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1review-adjustment/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-ecaa3cc4c4",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/ledger/review-disbursement",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1ledger~1review-disbursement/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-2cdabeece6",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/members/import-confirm",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1import-confirm/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-21bc8a3dc9",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/members/import-preview",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1import-preview/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-1f7d1197cc",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/members/{}/attachments",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1attachments/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-7b2839be7d",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/notifications/device-tokens",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1notifications~1device-tokens/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-a003668586",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/profile/change-password",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1profile~1change-password/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-d2ce5bf050",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/roles/assign",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1roles~1assign/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-629904f8ae",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/roles/revoke",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1roles~1revoke/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-4a1cf7f416",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/confirm-balance",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1confirm-balance/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-6a67c52550",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/reconcile",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1reconcile/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-f10b5d65e8",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/reject",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1reject/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-8b2ef28945",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/submit-receipts",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1submit-receipts/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-4f408ed2fc",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/{}/approve",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1{id}~1approve/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-5e18e2b507",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/{}/confirm-balance",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1{id}~1confirm-balance/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-f0129c9943",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/{}/reconcile",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1{id}~1reconcile/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-1d9c9cf31a",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/{}/reject",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1{id}~1reject/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-7b87268f08",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "POST /api/v1/settlements/{}/settle",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1settlements~1{id}~1settle/post/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-b8dd128deb",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/branches/root",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches~1root/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-b869d5c513",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/branches/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1branches~1{branchId}/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-02bc4868fd",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/clan-assets/{}/audit",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1clan-assets~1{assetId}~1audit/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-5ca67b9b80",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/clans/banking-info",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1clans~1banking-info/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-db5fe9141f",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/contributions/cash/{}/reconcile",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1cash~1{contributionId}~1reconcile/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-602c05e37a",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/contributions/in-kind/{}/lifecycle",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1in-kind~1{contributionId}~1lifecycle/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-3ca1d73b01",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/contributions/in-kind/{}/status",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1in-kind~1{contributionId}~1status/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-0c4316f2c6",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/contributions/vietqr/payments/{}/confirm",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1contributions~1vietqr~1payments~1{paymentId}~1confirm/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-15565295b5",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/events/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-b1bfd0f653",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/events/{}/close",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1events~1{eventId}~1close/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-965548f46b",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/members/me/privacy-settings",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1me~1privacy-settings/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-4247ebcd7f",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/members/{}/assign-branch",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1assign-branch/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-f60d605a23",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/members/{}/avatar",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1avatar/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-9620d3d29d",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/members/{}/biography",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1biography/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-e1cc88ed3f",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/members/{}/life-status",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1members~1{memberId}~1life-status/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-56c207c615",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/profile/me",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1profile~1me/put/security"
+            }
+          ]
+        },
+        {
+          "id": "SECURITY-JWT-cae011a301",
+          "reviewClassification": "PRIVATE_INTENT_ONLY_NOT_ACCEPTED",
+          "route": "PUT /api/v1/registrations/{}",
+          "targetChecks": [
+            {
+              "pointer": "/paths/~1api~1v1~1registrations~1{id}/put/security"
+            }
+          ]
+        }
+      ],
+      "intentAnchors": {
+        "BINARY_MEDIA_HEADERS-17e719aa94": "740712ab70f3fd6f6cf9a15e8f6a9bd54a9498d3b4f48eb8536fb9dad321da06",
+        "BINARY_MEDIA_HEADERS-1889189fab": "98b24cddadf91fadd11c02ee2b76b7a9cd6fc5215de006054b9c6a9e669aa637",
+        "BINARY_MEDIA_HEADERS-6843b15518": "bd0f8660ad2c9eba387acb0712d9720e80376fc89a521195d1eb379bd8ed93bf",
+        "BINARY_MEDIA_HEADERS-745593d5c6": "ed0a88813ea3113c3abbbc31dd8acbf22f3f57eb047e819070b140292352ad35",
+        "BINARY_MEDIA_HEADERS-dc86cd75fb": "567d9f3180bcfda1b2100459268dc9939ff549afe0ac8ea66e66f2d913e46166",
+        "BINARY_MEDIA_HEADERS-fa8b1370f1": "54b053a3b54e1a928209a1402ad26525db9ed0c247a80580bf02112a2f35f803",
+        "MAP-AVATAR-DELETE": "24f89ddbef5a4591b4f958fd2e0b63e67720044cab26bdb4b64ed18869d1cf0b",
+        "MAP-MEMBER-DETAIL": "3d8641cf668b33b1d0a720eb8ee18f287417f4d78b429b3c22db0f563544bd72",
+        "PAGE-JOIN": "356bb7bed920005671e393cce708363673570d1fa05a8203574c7ae5d4c6df71",
+        "SECURITY-JWT-02bc4868fd": "2be1af0d717ccccda1aeab78ef73bce2ecf31d58da4691ebad3e9a680485752e",
+        "SECURITY-JWT-04858b1f20": "c0d145c7fc8c6afe9858d6e989f4be4f421e7771f59ce23b5c7f2633c93c0a38",
+        "SECURITY-JWT-0b33b769bf": "b74ba57501544a5d59742aae2ad425efcbb1c74b9276ed9a4a6c5e197b88b7fb",
+        "SECURITY-JWT-0c4316f2c6": "f5d88c48dc32ffc917e6d53c85738a5cec7e142e71893f9c2bc3194820e1efba",
+        "SECURITY-JWT-0cc7fe36c8": "0dfd8f0bb1291358ba088931df91b06b0bbd45b6951d6cf2c18cef3201c21c5c",
+        "SECURITY-JWT-0e7f6bf7f0": "6f71246b9f85421995e554028e8f181b4048dac459f090b1ef6c4ecb4b84776d",
+        "SECURITY-JWT-13d0b8fc43": "d02ca474770038ff9d7e435b10e2048316af9022ddfd6693662b6171a0be8d3d",
+        "SECURITY-JWT-15565295b5": "558e4ab1fb605d4362d867eb037e51919a1ab6dde8d5ed564f9cc9ae8be2078b",
+        "SECURITY-JWT-16e8582c15": "27d4cd108968ca5735c54978dec4e0fa3e1bf9af39d030bc3fd2c0d8ef53417a",
+        "SECURITY-JWT-17cd9d9ac3": "9a65801a3ab4164e92f3670eafda61f8616ec1633713c22a6e120d23daef33b4",
+        "SECURITY-JWT-1b08b742b5": "a61c118330c49f9634222f95135c95acb54beabf43d160084a14c852ee1ed462",
+        "SECURITY-JWT-1b4b33714c": "47776390bf4174aca0e7c713eca0fb0c8ad264caacbb8016514bc378d56e22c8",
+        "SECURITY-JWT-1c76d33052": "cc4c3664e3e385a6a441e83b9b5d918239485b96fcc1d6704c0f8d14a58f993a",
+        "SECURITY-JWT-1d9c9cf31a": "2c9f5a01966c62e5b3ca116b28e8a71b415cce889a6ad9717de020955adbe9f4",
+        "SECURITY-JWT-1f7d1197cc": "433f123cde62d82d708271886c764a0f171f6f8058af4d316b88f2999b3e78dd",
+        "SECURITY-JWT-21ab0d6dcf": "eff512fb7aa6db26b2629e19cdab1ddb689e3487712c1bd6af1ce4c5295e5118",
+        "SECURITY-JWT-21bc8a3dc9": "9a42a85c7c4fe9f19b2c5f958fef0d2d898e7194989888e1a33d54f8589d9a72",
+        "SECURITY-JWT-21de280a50": "d25d34c4205f9c4cf1796ce56b48e36ca25f51e93a4084440c9754561a3d230a",
+        "SECURITY-JWT-22050e1a51": "00c016456dd11bb21ef18ace03602ec995adbd694aa9cd58763a5588a705258a",
+        "SECURITY-JWT-243d0bde06": "fcc18ed9f2420c617eef168b3473672f314927d8864b7d8817d3904962a24aaf",
+        "SECURITY-JWT-25679e7f40": "130761cb961c9481a3e80b8cd1f2f34c16287a26b88f6bf4dbe0bdca00ff9c3c",
+        "SECURITY-JWT-274695cd68": "a6145b9d482fc439c1c50d0892fc131927d244dbd58822568824ebc8c9e61870",
+        "SECURITY-JWT-27cb390cf3": "854ed85a2d2fe9a7f3cd9f864e06b02c464b0ae87d0297e84b8d98dc2ea0e7ed",
+        "SECURITY-JWT-29d74e7444": "de12d400069d5bde25e9bc58fa1c99193e4f4d34f4bb811ce381af0777f206a1",
+        "SECURITY-JWT-2abf60905d": "a0027a7f1a22470eccac4fba0ecd86bd2a9eda3d7fddd29f779549eb908e00a9",
+        "SECURITY-JWT-2cdabeece6": "96998425a8906817aa8d67803f89a56110c83689ac62d755495b26931dce7853",
+        "SECURITY-JWT-2e1e2648c2": "b08e47e71aa6730e777248594f41b29d83ff6759641eef8b0da04abbf5a10aa9",
+        "SECURITY-JWT-2e7b292a33": "beed8341dc5594498fd9c3d2f9d12f1a266de80b1eed01ff345ff8934b16c7ce",
+        "SECURITY-JWT-2e88e3370f": "701365e20179824f966e2c42470c7a5fd9056ed22e859d13a4ccd2e08a338470",
+        "SECURITY-JWT-326c46a420": "35b4d243e1b299b9f91f2be5d4f41770b041c45f8acc248eb2de4222298dc699",
+        "SECURITY-JWT-350042a24e": "517136721c9bf0e086526f807a89936e78ef270b838b55467a16a0a88498c158",
+        "SECURITY-JWT-36452f912a": "07904cc2b4703b7717e54acbaad436898f26a4787f331eb2bff5ed1f5af82255",
+        "SECURITY-JWT-36a752b202": "c857c845b702a1f4c8ba08eb5eb082ef47dc6e2f91d575fe8d7543bb1ed129b2",
+        "SECURITY-JWT-36a792320a": "51d0a02a72400193b0497811152aceb82fa4ceb808ff6de454f302cf4f7ce06b",
+        "SECURITY-JWT-38396e9e2f": "1507640ed89d7ca5477399c1efbe1eda563163527aa669bfa62f49bd885d22d9",
+        "SECURITY-JWT-38842db46f": "3c9685a10dbfbb90854c38b9e55c5c981db0d0da64cdc360cb1a45c74414d452",
+        "SECURITY-JWT-3ab998e28a": "7331cebf3255469e6666f3a6688f18ca70994218667ed9253fd89ed845785c95",
+        "SECURITY-JWT-3abad3c55d": "fd1fa8f193d4f539984b31685341d6cbf6bda9d05511ab9cfc2bc0bdcb1b1e34",
+        "SECURITY-JWT-3bf23ecaf0": "45fe9597723912a33f9ed96b13a8a0fa292492a122515656c2eeb3eba630f2a7",
+        "SECURITY-JWT-3c38ff965f": "abf87757d636e511f5823c920d096c995a350e9822a48149c0a08c77754e3219",
+        "SECURITY-JWT-3ca1d73b01": "bdff0982f5b0314bacba3fb759046efbe18ceb6611ea4b6bf35ddf898396f06f",
+        "SECURITY-JWT-3e8ec22c00": "03a44f166ec559f902ca7185464b795ff759de9186af5382536d98a2afc71f35",
+        "SECURITY-JWT-4088884c27": "0ad8c76af12dc802ed38f34500579f596542e28cbe21a08073e774b384fe9d6f",
+        "SECURITY-JWT-4247ebcd7f": "82edc797a899c6683edc0f5b8fb01e9a8c0088f330122b22d10fdaaf69c025b1",
+        "SECURITY-JWT-424bc8f51f": "652ea846a2769e8c89013f7104bd488b1ff593508eabdbcf339169c15a508166",
+        "SECURITY-JWT-43259f7349": "cc76b30130d595e95fcdac161893ccc0194bf27fd95672aa93b72bc60acbff0f",
+        "SECURITY-JWT-460997e85d": "98df1cb6367945dcd324a0cd4a09e100f616e5b88e70a9133afb457b0c3a304c",
+        "SECURITY-JWT-46b7ac2bac": "c542f8e0f895fa63071a35335ea3683e44f044777a46280adb52b7c28cef01f2",
+        "SECURITY-JWT-482c05f5fe": "03ce35ae78b8ca589e47f574923c09fc7c4af26079fafa95b5c023b10ca3ba2d",
+        "SECURITY-JWT-4a1cf7f416": "e807cf0dfeaac9c4e6a93d8e8a5b29df4a0d6ec49e5ee6e529680187b62ee558",
+        "SECURITY-JWT-4f408ed2fc": "cb8db2adea2202d0aece708326006ad5afed310a5a19dd000553957322259184",
+        "SECURITY-JWT-51a39b1932": "aee3c9f79006507cc78d3c8846db65c48986416878bb7b78c85c6cad57abc1dd",
+        "SECURITY-JWT-530d8b6b23": "4ee22983f8f08142864c447720982e432ce0a352b3612a20b2f7ae630dd40c24",
+        "SECURITY-JWT-56c207c615": "9ccc25d65d64c2d01fe051597a0132eb1381bd97740056bc087e5799eecfa692",
+        "SECURITY-JWT-56da6dc7a1": "cdc247e8b11364550290165338d03ca2ee2893dcb0bd540f4745f9efc9c1923f",
+        "SECURITY-JWT-57052c8d3f": "44094e971b3aa040ad615c857ce5b71d5d578242bd6e862dbd1e946d62b76d39",
+        "SECURITY-JWT-57473662e2": "a55b0791b2a3fc22390aeba0b5024e94f9164ba042bfe92fcea2fdb2d680bc8d",
+        "SECURITY-JWT-5a9c55d0c5": "66511a268872fc191ffc052692a078e730eeb7ba6f533cc5c0a8659b73e772ff",
+        "SECURITY-JWT-5ca67b9b80": "0ecf2c4630aa9679763ef1cdc61dda8b6d06f78b8b30965f852efdf0b320e66d",
+        "SECURITY-JWT-5e18e2b507": "50bb9058ee1f8d94e3dc827bc4141293aff2c5e21e99feff2d8ce7f6d0efcdf8",
+        "SECURITY-JWT-602c05e37a": "6c12bfe710f587a980034a495d754945bd86c40b2bceb339801ff76326df2c99",
+        "SECURITY-JWT-629904f8ae": "fc2cc32844feab7097b50bb5711794c86cc7b823e3844cbd60df3523272af8f1",
+        "SECURITY-JWT-6382dfa7d5": "832dc347021ec63282b240c7cb8735012d60eb53eb85441ca13cfa6f1d162a95",
+        "SECURITY-JWT-63f5927041": "7d122e1fb3dbb5ae51b0c91586ad2e1e48f2eb4470e22d1e9321d5e9f0c45dc3",
+        "SECURITY-JWT-659b8373c7": "0d3137c19f3b69c3b614d675535fa52c489750d4ff313f4fc40d6c9440dd5c39",
+        "SECURITY-JWT-670f60a5c6": "a908469b2886113c78b08d3aace2916716e86d456d7c5f89474402998137d0d1",
+        "SECURITY-JWT-68e456fac5": "0d73cd1d491fbee7994ea5b80dd746202dcc647126188cba65ff76582fe341cf",
+        "SECURITY-JWT-68ff358537": "449308062cf4900c115441a66a3ccb3dbcbfef2246462b8785749415adf18326",
+        "SECURITY-JWT-69e0452aea": "0e6a71522ad8ab03012dc501645f939ae05d93d11169ed0e519c85adf1eec6db",
+        "SECURITY-JWT-6a67c52550": "5b816caa884d9938a0d103e6e9f4681156e6924078d41b4a561e7a361273f7c4",
+        "SECURITY-JWT-6ac9fa5906": "39e81792aa547b7ae47298edb1b7262d01b2289dfd833ca8f622e3b9466276ed",
+        "SECURITY-JWT-6bee72e6bf": "bf223b1be3e3c85d90a8087d52134295096c6d9387c55cf8cad22043cafcf274",
+        "SECURITY-JWT-6e0ef1d7a8": "53cce4a34454aa975d98e9c5730b6cecba6ae4fa241c8d6472519bf6a9caf06f",
+        "SECURITY-JWT-6f55e50cab": "ae9d85faf58371cab25423fb7b3a7766babfc0905bb9247e510421429761fe25",
+        "SECURITY-JWT-737d97be78": "1bad9b8cead2ec6ba0b1b4c7e2039cffa54c2eedc55ca0c664cb9112794f2afe",
+        "SECURITY-JWT-757e3fbdc1": "3496f085e9ef84d59d5a34459dba0a0616777267ab0191209bad945e623775f0",
+        "SECURITY-JWT-76bfe2a255": "f75aa446a9e6c26f32651420efe2642187d83044d8002cec3d5f38617fa75d50",
+        "SECURITY-JWT-7ae595b0e6": "68a36bb3efb74674cbe20574809b5be049535922f99ab371269cdfa8ac2d24b6",
+        "SECURITY-JWT-7b2839be7d": "391c6e97bdc5b7dfed2e6b18e9d37c99484eb97bb66f86da89eecd347ec9bef2",
+        "SECURITY-JWT-7b30b43828": "9656bace2167784f3200b8a9e08c974836f070ad5c3e52341bd8b1067cfef1e4",
+        "SECURITY-JWT-7b87268f08": "1852ffc461185b058a2abc7c913ba7cebe5334ac34f62b3ebe79ad25a3d7b031",
+        "SECURITY-JWT-7cc0ddc6d2": "3ea0600d7ba8e955b138dbe9a7de1ac91b98f6374c944c1c4085576551f8d23b",
+        "SECURITY-JWT-7ef7cfbcd6": "5663dcb4208cd48e277cb93bc8548518f149bd3cf70df0c6bd649cbe84e05dd6",
+        "SECURITY-JWT-7fd60c237b": "643038cad70e1c33e90d6b8b1a30bf78c06cf110e27842c4ce560f8d137678cf",
+        "SECURITY-JWT-7ffe0ad4a1": "96e6ebc392e8b2462b324c2b07fd89d7916db1205422e14fe19f41026e4661ed",
+        "SECURITY-JWT-80bc6c42ba": "49de8397d994bfb15a43c0053a3524da8934d89700c9f7085b96d40880ad1ed8",
+        "SECURITY-JWT-825c43dc18": "f806f707844549ef8a24d31f8c2c2217819735ba22f8dfb9ce88a8e1e7cbc600",
+        "SECURITY-JWT-870738a667": "57c8d2ea409d3a066765dae5653549a3b661225c38f1a7a925508f82696429a0",
+        "SECURITY-JWT-87b73f312e": "d249c60fcdb8f0775d602f528472fe49a49986cfe4c20b124f947f045b49830c",
+        "SECURITY-JWT-883dc2ace9": "90387d76057624730d76022c748e1e72372389f98125bd5f7894978b0fd275a8",
+        "SECURITY-JWT-8a1e9bc0be": "c157c3c3c892f19799c3d1c17b30ad186387c8a95c9bc50a90c244dabe80f41c",
+        "SECURITY-JWT-8b2ef28945": "d6c540ca751643f68f27109c4e99a0058f76a3f2f9d77ab2e6ddf39730402032",
+        "SECURITY-JWT-8b569c5ca0": "4f1bbe3d216bc2d1659d274f26cb38b6c28bd5a92b1b703bb695d3c58bf37d97",
+        "SECURITY-JWT-8beec36e74": "8c5e27018de69fe667f53c458a35d76682c8911fb7fbd2fddcd5efd52e94c68b",
+        "SECURITY-JWT-8d22c920a5": "60b136d7139f341ca092e4f3eeb3b3bda39884b34454f9ef750e6fd8a8629343",
+        "SECURITY-JWT-8e3d1b0860": "bcf15e56ee7fbdcc955f557b429cc5b9e57baeb1f0560be8cf7f64a912d3a907",
+        "SECURITY-JWT-9562dc14a4": "f0458787554b67d54b63bbc6f30bbee207c6a61d324f9c8e922b07fed1016d7b",
+        "SECURITY-JWT-9620d3d29d": "389b7c8f7917a652e60b025bf648b6551bcddafba56c4f2d8f654814681408ee",
+        "SECURITY-JWT-965548f46b": "4d241f9b2d86c67ec3ca9ecc967dffcd7177724521fd6f97455635aae57760c0",
+        "SECURITY-JWT-97cc4db531": "eb9d184a84be4f4f5d6b9eab66129017a8972eeb269b6ce00e30683c6f4169e5",
+        "SECURITY-JWT-994718b76c": "700899a94cf8b1088d698bbc57b0fe190da975684098fdfe3e0181de047505da",
+        "SECURITY-JWT-9e4b845e14": "36a5043565a354e846124bb9a078903f89cf5336bd76ccbed8ae31358f90ce89",
+        "SECURITY-JWT-9efc3a1497": "54832c95e400658089e671166d09bbab1361b285cba378824c8f5b5a6163748b",
+        "SECURITY-JWT-a003668586": "f54c02b5c96adf3e40b4650cc153fa7c5cf57f001a3e0f0deaedfadb3e95987d",
+        "SECURITY-JWT-a0406be91f": "1c50ec0f0d77152e676b247392bb63e4851b142c6cff5e00fb95327c75430443",
+        "SECURITY-JWT-a139661dfd": "482d47dd37a3f7ded7185cd4c785c5292286940160dd22d1b5eca71a17116677",
+        "SECURITY-JWT-a5ea033572": "474af0318c51ac25091f67b1a5434a6e5947184691e643733e0a8b9c1f78f744",
+        "SECURITY-JWT-a8cc060b52": "555657622cfff1e10a231a68ce22a453452fe3a528d2f52c1c47cc980cd28caf",
+        "SECURITY-JWT-ab7d5e34cc": "ff953865d37ae03432879ba55406678a3d0716e777a9d9f54b8700fe21e1b56b",
+        "SECURITY-JWT-ad0364fcf2": "b4ddec8e13433cbdef6decb0cefe3badca8ef9ca7c758ed5b10fc3618cbc71ee",
+        "SECURITY-JWT-ad113b0e50": "75790715884acb34813aa8d61723a17efe85162323921f7cd5d3646c31dbc808",
+        "SECURITY-JWT-afa8fbf1e0": "259235584243bb0cfe13c82f539e0bdf3d703e46fad9d3659ccd39b0afe2dca5",
+        "SECURITY-JWT-afbbee423a": "971f2926724b78991f462039c65895b94411c7e6e2ab2c7438dab32fc83d3a42",
+        "SECURITY-JWT-b1bfd0f653": "538af126dfad6e03445af62c53c05ffc7a157aba78394fe6465cb1082051bb20",
+        "SECURITY-JWT-b1f96d7de0": "87726214558faada30c23448109384ec7c857b40f79cb625bba3399dd0e97bd5",
+        "SECURITY-JWT-b3923cc541": "1a0b44825566872d980c75082f5a2663901569a5036da4a794bb76b4155920ca",
+        "SECURITY-JWT-b3ae8a479b": "c9c8ed2c16e622c5b9b47ca98927dcc86f34b7f21eb32dc4309e649c4b65ec1f",
+        "SECURITY-JWT-b5384fa718": "0a68ab7bc27e4153acbfc1c8d2d2fac42d498aa858bd196cc9d48ed5ed14f1c9",
+        "SECURITY-JWT-b60ab92f16": "8c252c5d829b4837a92d4e509272fdd26cc6a5ce698af0037d34a6a69dbd3194",
+        "SECURITY-JWT-b6f2014f78": "62c1e1f211dc01ff6bbc05afa76ef8a397d15831c2d04966e4f610ee79bdff4c",
+        "SECURITY-JWT-b7379445b8": "f386032a59f383e422d1c98e0011cf074440e1c42cec68a87a227d255845059a",
+        "SECURITY-JWT-b869d5c513": "d7c7f87d33c5c6ed6f9d5d6d590fa3366dfcb6d803888c63b0f3aae7f5a94b1a",
+        "SECURITY-JWT-b8dd128deb": "51ce86c0b3911e682f7c930157b250f1004279839aae676d55e4d813ca9a1cd5",
+        "SECURITY-JWT-baa220768a": "b29b3df9f4d17f751f3ea966afa37d49b91a86df32d314b5cb722af250db576c",
+        "SECURITY-JWT-bcd4d7d55e": "7a932a4fd2e8918feefb9931bd2c89ee4917a3bfc182f1847be791a499380b8e",
+        "SECURITY-JWT-be10381379": "47bfdafac208f8f6316216513ae52f8437aecbc03d873d9b6bd87d7b0c24e48c",
+        "SECURITY-JWT-c3ab34cfd8": "c252d7bc8c9dbe6f622da1937c553d6ea67d602a95328d5eb92e347fe699450d",
+        "SECURITY-JWT-c81a5404be": "e2035a2528f28004c22683e7a49b8e0f379e6e75b8f53c0c3f45df3457320af0",
+        "SECURITY-JWT-c9407d0e40": "a729d5cb5938347775da3740ab9a9c11fa0d7d6bdd5e475f7683846e4c668e95",
+        "SECURITY-JWT-cae011a301": "d75c121bd071c3a121a9af6882dcb31b3f68c2da0551066f578174a1a29364a2",
+        "SECURITY-JWT-cb5ddd65db": "4d046dc1603a368ccad44c64f398321a9b54ce7660ba0ef3c0e5631352a35a8e",
+        "SECURITY-JWT-cdab11a49e": "49d7c8d055d9febfa429f6bd01b65210f9b61fdc3df9912d2b81e0c5d7e70d4c",
+        "SECURITY-JWT-d11c739ba8": "0612054c0ac4fe15a08e13c6eeb7b3f73770bb967bb5c5699cf11ec168ed89bf",
+        "SECURITY-JWT-d2ce5bf050": "c56d76cb8bcc4b669c53bc02e98b59600af405eec97d43bd2c605cdca8cb048c",
+        "SECURITY-JWT-d4b98e8e18": "96b90a1d48766e0e6364309725dffd3dcf5cce2fbf831bba505d311d0141e195",
+        "SECURITY-JWT-d9979e8268": "9811b3e313a970af9b839b08b72e596921620867e49155aa38f37417cf4f8511",
+        "SECURITY-JWT-da48c37833": "cfd702daae5b41ed4c96052922cfab78db9ddb5699079e0e58d2abfd307c55b7",
+        "SECURITY-JWT-dac641810e": "bd320bc9ff5210e9d806680f1b094390d091b64e556e9146281fa6898b2fe06f",
+        "SECURITY-JWT-db5f0aea6c": "a15eac2cf44c2d995934c725cbd0181deb78c5ee26219279707acbfcd4c3d0d3",
+        "SECURITY-JWT-db5fe9141f": "3accc1c48ec30b6aa881634bbde3b3f20627dfa36886adcd1cdfc51260af0fe6",
+        "SECURITY-JWT-db8a048d2b": "b88697339ea58a410288888522b149c08c541236a8fe36424dd60f03fb0f1a2e",
+        "SECURITY-JWT-dcaaa9bf75": "df91aed853bb10b084d27b72ab83d0df2e4155ba3c561dc21007cc007f3d1e0b",
+        "SECURITY-JWT-dd27edd9a4": "8c4f94d4ec1fa77fd2b10a3da78416be797e458935890ca6edf7f68456a6e6a5",
+        "SECURITY-JWT-dd55ba9e5a": "8ac2d9243479a42e5b51d29d1e8ae1f28cc3f0087bac9c09d40161611b1501b4",
+        "SECURITY-JWT-df2f304152": "f0ef23bef7c7989c10492ec0432429da67c48b9269abe0b8a2be0427c115415f",
+        "SECURITY-JWT-e047906d74": "e97684ba87aeb6c73f2c7c813b6ed85d5575108d0973a3c8a2b546c6e390198f",
+        "SECURITY-JWT-e1cc88ed3f": "0ca9d7544d8d15d393443c73cc77439f6c50d418af4b47b4f17f8a242317dff9",
+        "SECURITY-JWT-e205a8a453": "8d36184620c78c26af07927d432c62371d8e425448f5abcfd91c835cd79c509b",
+        "SECURITY-JWT-e389eb60a5": "16599f47c5f7de4dd0263e40d151a8179e97834c652fec139eb5e3b1b1c010c6",
+        "SECURITY-JWT-ecaa3cc4c4": "fc48ae89e83de907fc7a3edc281d2acb60584e4d7a178e39cbb37ec14330f6af",
+        "SECURITY-JWT-edbf686eca": "be3f4fcdf1e4a937913db12e22723069fa025aff5c04118ec6af8a73ab25d258",
+        "SECURITY-JWT-f0129c9943": "245fc2cbe2123b9d4eb6d9cc30ff331f695bc09dc16dd1e1dc0eca6bee033e54",
+        "SECURITY-JWT-f10b5d65e8": "21dc01cb6fb53ff708c1f58bf9060e22d2b111ed689daa648d5f2cf3d2458e5e",
+        "SECURITY-JWT-f13fcab5dd": "2dcd8f9fa8338e23fbddb04a964acbff3140b94ebbc1872e9ba8755dce22346b",
+        "SECURITY-JWT-f49ff544da": "9bbe13b7352816eaa12cbc4ee042d1b181a724d7461cb96653467c4d3970d616",
+        "SECURITY-JWT-f60d605a23": "6c2c6d78092bbb8a9e2150e27a0a5914005f2ab7e12bb1ea9b463a1dfe5baf63",
+        "SECURITY-JWT-f6eb762673": "903bdddd2d2beaf78ae3c6f6e6e573313c81be558141f294ecf48f7579b9200a",
+        "SECURITY-JWT-f758337aa2": "2863899040397f54ed2ee4d2719c89789356545f19eead08a912bcacaa2dbb07",
+        "SECURITY-JWT-f81498c9ea": "cd3540d787d1049238931d979e456b8736caa33027a84989532eff8c7c4bf613",
+        "SECURITY-JWT-f8b9ec6b76": "1c50a3b770397e4b147d67837d1eff1303c6d3ffbb6d4c38f04648a58ce4668d",
+        "SECURITY-JWT-fce7849c9e": "c3d7721d6b50022fbac86c75b6fec9567d373e4954e4ecbd34ffc77adcd9a47b",
+        "SECURITY-JWT-fd33a4f73b": "3fb936da35172d2a32af6295292691f6f896f49094f456cfb03c52c22805d628",
+        "SECURITY-JWT-ff0ae1b74b": "f7efdab4aa2d1c217620908aebe64bbe56cdec98d004a39bc48e57cb9035eb74",
+        "STATUS-ADVANCE": "3357bc235c6039e8c725ca956c58810534e88a81d99fe6f1cb2cb585079a83ce",
+        "STATUS-AUTH": "f5a487a10c073396dd2ae239dd7856935150959f6fb04510b35d6255647bdda0",
+        "STATUS-CASH": "c6fa473acd78df3f676dd1d9323cd3211a7f31219393d5679e888f93697187cd",
+        "STATUS-SETTLEMENT": "b5f0707b373536ab01b15f08de2bc976de0b9b9a8320db0dae12dc28bc1bf546"
+      },
+      "path": "src/openapi/resources/openapi-contract-metadata.json",
+      "sha256": "dc1b62bfc9966afc59e1f0573e77945e9dce8239f775325826e31df6f5bb670b"
+    }
+  },
+  "inputsSha256": "2d80f68ccc7fb7c3fdcfdb6ffdd4d32d52f86eab77a8c1e946ef2106ba2ae5c6",
+  "qualification": {
+    "architecture": "x86_64",
+    "event": "push",
+    "identityStrategy": "REVIEWED_SOURCE_PARENT_PLUS_WORKFLOW_ONLY_CHILD",
+    "pendingDecisions": 24,
+    "publication": "ALL305_HOLD",
+    "ref": "refs/heads/qualification/api01b-ci-foundation-r1",
+    "repository": "DonThuanUIT/family-management-backend",
+    "runner": "ubuntu-24.04",
+    "sourceCommitEmbedding": "LITERAL_REVIEWED_SOURCE_COMMIT_AFTER_SEPARATE_COMMIT_AUTHORIZATION",
+    "workflow": ".github/workflows/api01b-foundation-qualification.yml",
+    "workflowOnlyDelta": "ADD_EXACT_ONE_PATH"
+  },
+  "toolchains": {
+    "gradle": {
+      "executable": "bin/gradle",
+      "kind": "zip",
+      "prefix": "gradle-9.7.1",
+      "sha256": "acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a",
+      "url": "https://services.gradle.org/distributions/gradle-9.7.1-bin.zip",
+      "version": "9.7.1"
+    },
+    "jdk": {
+      "executable": "bin/java",
+      "kind": "tar",
+      "prefix": "jdk-25.0.4.1",
+      "sha256": "dd7e7f51d23bcffe85f1a439577ce1c0190a33417b34afdb338f9b3897bdeaec",
+      "url": "https://download.oracle.com/java/25/archive/jdk-25.0.4.1_linux-x64_bin.tar.gz",
+      "vendor": "Oracle Corporation",
+      "version": "25.0.4.1"
+    },
+    "python": {
+      "assetId": 602296995,
+      "executable": "bin/python3.14",
+      "implementation": "CPython",
+      "kind": "tar",
+      "prefix": "",
+      "releaseId": 400609475,
+      "sha256": "fa74abc70a55c10f6631967784878704eef81bbde9b8ec27469534f6ba997cb3",
+      "sourceReleaseSha256": "c2215904f02b175596dc49351585104f4bc20341e1c47378b26a2c274360ce73",
+      "url": "https://github.com/actions/python-versions/releases/download/3.14.8-36806082737/python-3.14.8-linux-24.04-x64.tar.gz",
+      "version": "3.14.8"
+    }
+  },
+  "version": 3
+}
