@@ -825,9 +825,127 @@ class PrivateHelperConfigurationTests(unittest.TestCase):
     def test_child_forwarding_is_metadata_only_and_keeps_loader_guard(self):
         values={'FM_TEST_HELPER_MODE':'invalid-private-canary'}
         with patch.dict(os.environ,values,clear=True),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
-        with patch.dict(os.environ,{'LD_PRELOAD':'private-canary','DB_PASSWORD':'private-canary'},clear=True):
+        with patch.dict(os.environ,{'LD_PRELOAD':'private-canary','DB_PASSWORD':'private-canary'},clear=True), PythonEnvironmentProfileTests().standard_identity():
             self.assertEqual({},launcher.child_environment())
 
+
+
+
+class PythonEnvironmentProfileTests(unittest.TestCase):
+    """Synthetic profile boundaries are separate from actual interpreter-startup checks."""
+    def standard_identity(self):
+        from contextlib import ExitStack
+        stack=ExitStack()
+        for name in ('executable','prefix','exec_prefix'):
+            stack.enter_context(patch.object(launcher.sys,name,'/synthetic-standard-python/'+name))
+        return stack
+
+    def test_standard_drops_setup_python_loader_and_all_unreviewed_loader_values(self):
+        for value in ('/opt/hostedtoolcache/Python/3.12.16/x64/lib','/unreviewed','/one:/two','relative','synthetic\nINJECT=value',''):
+            with self.subTest(value=value),self.standard_identity(),patch.dict(os.environ,{'PATH':'standard-path','LD_LIBRARY_PATH':value,'LD_PRELOAD':'private-canary','DB_PASSWORD':'private-canary'},clear=True):
+                env=launcher.child_environment()
+                self.assertEqual({'PATH':'standard-path'},env)
+
+    def test_actual_standard_child_python_starts_without_ambient_loader(self):
+        if launcher.interpreter_uses_private_root(launcher.private_python_root()):
+            self.skipTest('Actual standard startup belongs to permanent CI; this process is private qualification')
+        with patch.dict(os.environ,{'LD_LIBRARY_PATH':'/opt/hostedtoolcache/Python/3.12.16/x64/lib','DB_PASSWORD':'private-canary'}):
+            env=launcher.child_environment()
+        result=launcher.capture([sys.executable,'-I','-c','import os,json,platform;print(json.dumps({"version":platform.python_version(),"loader":os.getenv("LD_LIBRARY_PATH"),"secret":os.getenv("DB_PASSWORD")}))'],env=env,timeout=20)
+        self.assertEqual(0,result.returncode)
+        observed=json.loads(result.stdout);self.assertEqual(None,observed['loader']);self.assertEqual(None,observed['secret'])
+
+    def test_bootstrap_is_explicit_before_activation_not_an_already_private_interpreter(self):
+        source=Path(launcher.__file__).resolve().parents[1];q=json.loads((source/'ci/api01b-inputs.json').read_text('utf-8'))['qualification']
+        env={launcher.PYTHON_PROFILE_KEY:launcher.PYTHON_BOOTSTRAP,'LD_LIBRARY_PATH':'/opt/hostedtoolcache/Python/3.12.16/x64/lib','GITHUB_ACTIONS':'true','RUNNER_ENVIRONMENT':'github-hosted','GITHUB_EVENT_NAME':'push','GITHUB_REPOSITORY':q['repository'],'GITHUB_REF':q['ref'],'GITHUB_SHA':'a'*40,'API01B_SOURCE_COMMIT':'b'*40,'API01B_SOURCE_TREE':'c'*40,'API01B_SOURCE':'d'*64,'API01B_POLICY':'e'*64}
+        with self.standard_identity(),patch.dict(os.environ,env,clear=True):
+            child=launcher.child_environment();self.assertEqual(launcher.PYTHON_BOOTSTRAP,child[launcher.PYTHON_PROFILE_KEY]);self.assertNotIn('LD_LIBRARY_PATH',child)
+            for key,value in [('GITHUB_EVENT_NAME','pull_request'),('API01B_SOURCE','bad'),('GITHUB_REF','refs/heads/main'),('FM_TEST_HELPER_MODE','PINNED_PRIVATE_V1')]:
+                with self.subTest(key=key),patch.dict(os.environ,{key:value}),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+
+    def fixture(self,root):
+        return PrivateHelperConfigurationTests.fixture(self,root)
+
+    def private_model(self,root,values,exe,lib):
+        from contextlib import ExitStack
+        stack=ExitStack();stack.enter_context(patch.object(launcher,'__file__',str(root/'scripts/test-db.py')))
+        stack.enter_context(patch.object(launcher,'HELPER_EXE_SHA',hashlib.sha256(exe.read_bytes()).hexdigest()))
+        stack.enter_context(patch.object(launcher,'HELPER_LIB_SHA',hashlib.sha256(lib.read_bytes()).hexdigest()))
+        stack.enter_context(patch.object(launcher.sys,'executable',str(exe)))
+        for name in ('prefix','exec_prefix'):stack.enter_context(patch.object(launcher.sys,name,values['FM_TEST_HELPER_ROOT']))
+        stack.enter_context(patch.object(launcher,'private_python_runtime_identity'))
+        stack.enter_context(patch.dict(os.environ,{**values,launcher.PYTHON_PROFILE_KEY:launcher.PYTHON_ACTIVE,'LD_LIBRARY_PATH':str(lib.parent)},clear=True))
+        return stack
+
+    def test_private_active_and_helper_propagate_only_reviewed_library_and_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp).resolve();values,exe,lib=self.fixture(root)
+            with self.private_model(root,values,exe,lib):
+                child=launcher.child_environment();self.assertEqual(str(lib.parent),child['LD_LIBRARY_PATH']);self.assertEqual(launcher.PYTHON_ACTIVE,child[launcher.PYTHON_PROFILE_KEY])
+                for key,value in values.items():self.assertEqual(value,child[key])
+                os.environ.pop(launcher.PYTHON_PROFILE_KEY)
+                self.assertEqual(launcher.PYTHON_ACTIVE,launcher.child_environment()[launcher.PYTHON_PROFILE_KEY]) # Complete Java helper metadata is explicit helper identity evidence.
+
+    def test_private_missing_partial_mixed_and_downgraded_configuration_is_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp).resolve();values,exe,lib=self.fixture(root)
+            with self.private_model(root,values,exe,lib):
+                original=dict(os.environ)
+                for key in values:
+                    bad=dict(original);bad.pop(key)
+                    with self.subTest(missing=key),patch.dict(os.environ,bad,clear=True),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+                for marker in ('STANDARD','',launcher.PYTHON_BOOTSTRAP):
+                    with patch.dict(os.environ,{launcher.PYTHON_PROFILE_KEY:marker}),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+                with patch.dict(os.environ,{'GITHUB_RUN_ID':'999','GITHUB_RUN_ATTEMPT':'1'}),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+                for key in (*launcher.HELPER_KEYS,launcher.PYTHON_PROFILE_KEY):os.environ.pop(key,None)
+                with self.assertRaises(launcher.HelperRefusal):launcher.child_environment() # Interpreter remains private, even if every marker is deleted.
+
+    def test_private_loader_search_lists_identity_changes_and_mutation_are_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp).resolve();values,exe,lib=self.fixture(root)
+            with self.private_model(root,values,exe,lib):
+                for value in ('',str(lib.parent)+os.pathsep+'/unreviewed','/unreviewed',str(lib.parent)+'\nINJECT=canary'):
+                    with self.subTest(value=value),patch.dict(os.environ,{'LD_LIBRARY_PATH':value}),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+                for key,value in [('FM_TEST_HELPER_EXECUTABLE',str(exe)+'-other'),('FM_TEST_HELPER_LIBRARY',str(lib)+'-other')]:
+                    with patch.dict(os.environ,{key:value}),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+                original=lib.read_bytes();lib.write_bytes(original+b'changed')
+                with self.assertRaises(launcher.HelperRefusal) as error:launcher.child_environment()
+                self.assertEqual('HELPER_LIBRARY_IDENTITY',error.exception.reason);lib.write_bytes(original)
+                exe.write_bytes(exe.read_bytes()+b'changed')
+                with self.assertRaises(launcher.HelperRefusal) as error:launcher.child_environment()
+                self.assertEqual('HELPER_EXECUTABLE_IDENTITY',error.exception.reason)
+
+
+    def test_synthetic_private_runtime_proof_rejects_wrong_interpreter_prefix_version_and_maps(self):
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        import platform
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp).resolve();values,exe,lib=self.fixture(root)
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(launcher,'os',SimpleNamespace(name='posix')))
+                for name,value in [('system','Linux'),('machine','x86_64'),('python_implementation','CPython'),('python_version','3.14.8')]:stack.enter_context(patch.object(platform,name,return_value=value))
+                stack.enter_context(patch.object(launcher.sys,'executable',str(exe)))
+                stack.enter_context(patch.object(launcher.sys,'prefix',str(exe.parent.parent)))
+                stack.enter_context(patch.object(launcher.sys,'exec_prefix',str(exe.parent.parent)))
+                maps=stack.enter_context(patch.object(Path,'read_text',return_value='mapped '+str(lib)))
+                launcher.private_python_runtime_identity(values)
+                for name in ('executable','prefix','exec_prefix'):
+                    with self.subTest(identity=name),patch.object(launcher.sys,name,'/synthetic-wrong-runtime'),self.assertRaises(launcher.HelperRefusal):launcher.private_python_runtime_identity(values)
+                for name,value in [('system','Windows'),('machine','aarch64'),('python_implementation','Other'),('python_version','3.12.16')]:
+                    with self.subTest(identity=name),patch.object(platform,name,return_value=value),self.assertRaises(launcher.HelperRefusal):launcher.private_python_runtime_identity(values)
+                maps.return_value='mapped /synthetic-other/libpython3.14.so.1.0'
+                with self.assertRaises(launcher.HelperRefusal):launcher.private_python_runtime_identity(values)
+
+    def test_actual_private_interpreter_cannot_downgrade_or_start_without_identity(self):
+        if not launcher.interpreter_uses_private_root(launcher.private_python_root()):
+            self.skipTest('Requires actual approved native private interpreter; synthetic guards covered separately')
+        current=dict(os.environ)
+        for key in (*launcher.HELPER_KEYS,launcher.PYTHON_PROFILE_KEY):current.pop(key,None)
+        with patch.dict(os.environ,current,clear=True),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+        env=launcher.child_environment()
+        result=launcher.capture([sys.executable,'-I','-c','import platform;print(platform.python_version())'],env=env,timeout=20)
+        self.assertEqual(0,result.returncode);self.assertEqual('3.14.8',result.stdout.strip())
 
 
 if __name__ == "__main__":

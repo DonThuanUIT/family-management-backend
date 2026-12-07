@@ -445,7 +445,7 @@
       "compose.test.yml": "6b4e3334925b984b8b6de12b56500f0412fb740771df2d95a913167d53f09b83",
       "gradle/wrapper/gradle-wrapper.jar": "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d",
       "gradle/wrapper/gradle-wrapper.properties": "89c4ae09f7c0973022d5e162d7e18b062463bb65a8927e1c7b619e1f07cf3b85",
-      "scripts/test-db.py": "b1b8f9ceb4facade2dfe1f5538478c4eeaf63ee59e20ead9dbd01ed81bdb1ea9",
+      "scripts/test-db.py": "52666921639b581a1ad1c5db4915b7e37dba87bbabd7267fa3f06202f6da4640",
       "settings.gradle.kts": "05a3f93ec62d4538564dc28de657344b2b0c9fdf0920ed6b650ddc1d909b5b68"
     },
     "manual": {
@@ -2646,7 +2646,7 @@
       "sha256": "dc1b62bfc9966afc59e1f0573e77945e9dce8239f775325826e31df6f5bb670b"
     }
   },
-  "inputsSha256": "c622731b2e4ca555b6392be3fbddaae00b24984e0aa8dbc62f8873e52459ca35",
+  "inputsSha256": "248b9202f581f78ef3c60ef6595dd180a7eb4fe933706a9d3390fc14675fd122",
   "privateHelperPolicy": {
     "JavaWorkerLoaderInheritance": false,
     "executableSha256": "a5230d8adbd26c2185d77fb003597c4ee9c44c2369fc179122ff7c3a3a58ae59",
@@ -2672,7 +2672,7 @@
     "identityStrategy": "REVIEWED_SOURCE_PARENT_PLUS_WORKFLOW_ONLY_CHILD",
     "pendingDecisions": 24,
     "publication": "ALL305_HOLD",
-    "ref": "refs/heads/qualification/api01b-ci-foundation-r6",
+    "ref": "refs/heads/qualification/api01b-profile-correction-r1",
     "repository": "DonThuanUIT/family-management-backend",
     "runner": "ubuntu-24.04",
     "sourceCommitEmbedding": "LITERAL_REVIEWED_SOURCE_COMMIT_AFTER_SEPARATE_COMMIT_AUTHORIZATION",

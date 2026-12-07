@@ -149,32 +149,103 @@ def helper_runtime_probe():
     return 0
 
 
+PYTHON_PROFILE_KEY = "API01B_PYTHON_PROFILE"
+PYTHON_BOOTSTRAP = "BOOTSTRAP_V1"
+PYTHON_ACTIVE = "ACTIVE_PRIVATE_V1"
+
+
+def private_python_root():
+    return Path(__file__).resolve().parents[1] / "build/api01b/ci-toolchains/python"
+
+
+def interpreter_uses_private_root(root):
+    # Check both spelling and resolution; deleting a mode marker cannot downgrade
+    # an already active private interpreter, including its reviewed python alias.
+    for value in (sys.executable, sys.prefix, sys.exec_prefix):
+        path = Path(value)
+        if path.absolute().is_relative_to(root) or path.resolve().is_relative_to(root):
+            return True
+    return False
+
+
+def private_python_runtime_identity(config):
+    import platform
+    root = Path(config["FM_TEST_HELPER_ROOT"])
+    executable = Path(config["FM_TEST_HELPER_EXECUTABLE"])
+    library = Path(config["FM_TEST_HELPER_LIBRARY"])
+    if (os.name != "posix" or platform.system() != "Linux"
+            or platform.machine() != "x86_64" or platform.python_implementation() != "CPython"
+            or platform.python_version() != "3.14.8"
+            or Path(sys.executable).resolve() != executable
+            or sys.prefix != str(root) or sys.exec_prefix != str(root)):
+        raise HelperRefusal("PYTHON_RUNTIME_IDENTITY")
+    try:
+        libraries = {line.split()[-1] for line in Path("/proc/self/maps").read_text().splitlines()
+                     if "libpython3.14" in line}
+    except OSError:
+        raise HelperRefusal("PYTHON_RUNTIME_IDENTITY") from None
+    if libraries != {str(library)}:
+        raise HelperRefusal("PYTHON_RUNTIME_IDENTITY")
+
+
+def python_environment_profile():
+    """Shared standard/bootstrap/active/helper boundary; never selects by ambient LD alone."""
+    root = private_python_root()
+    marker = os.environ.get(PYTHON_PROFILE_KEY)
+    loader = os.environ.get("LD_LIBRARY_PATH", "")
+    private_interpreter = interpreter_uses_private_root(root)
+    helper_present = bool(HELPER_KEYS & set(os.environ))
+    # Private-looking loader configuration is downgrade evidence, not permission
+    # to forward it. Unrelated standard loader settings are dropped below.
+    private_loader = str(root) in loader
+    if marker not in {None, PYTHON_BOOTSTRAP, PYTHON_ACTIVE}:
+        raise HelperRefusal("HELPER_CONFIGURATION")
+    if marker == PYTHON_BOOTSTRAP:
+        if private_interpreter or helper_present or private_loader:
+            raise HelperRefusal("HELPER_CONFIGURATION")
+        try:
+            policy = json.loads((Path(__file__).resolve().parents[1] / "ci/api01b-inputs.json").read_text(encoding="utf-8"))
+            qualification = policy["qualification"]
+            expected = {"GITHUB_ACTIONS":"true", "RUNNER_ENVIRONMENT":"github-hosted", "GITHUB_EVENT_NAME":"push",
+                        "GITHUB_REPOSITORY":qualification["repository"], "GITHUB_REF":qualification["ref"]}
+            if any(os.environ.get(k) != v for k,v in expected.items()):
+                raise HelperRefusal("HELPER_CONFIGURATION")
+            for key in ("GITHUB_SHA", "API01B_SOURCE_COMMIT", "API01B_SOURCE_TREE"):
+                if not re.fullmatch(r"[a-f0-9]{40}", os.environ.get(key,"")):
+                    raise HelperRefusal("HELPER_CONFIGURATION")
+            for key in ("API01B_SOURCE", "API01B_POLICY"):
+                if not re.fullmatch(r"[a-f0-9]{64}", os.environ.get(key,"")):
+                    raise HelperRefusal("HELPER_CONFIGURATION")
+        except (OSError, ValueError, KeyError):
+            raise HelperRefusal("HELPER_CONFIGURATION") from None
+        return PYTHON_BOOTSTRAP, {}
+    if marker == PYTHON_ACTIVE or helper_present:
+        if loader != str(root / "lib") or any(c in loader for c in ("\r", "\n", os.pathsep)):
+            raise HelperRefusal("HELPER_LOADER_CONFIG")
+        values = dict(os.environ)
+        if not helper_present:
+            invocation = os.environ.get("GITHUB_RUN_ID", "") + "-" + os.environ.get("GITHUB_RUN_ATTEMPT", "")
+            values.update(FM_TEST_HELPER_MODE="PINNED_PRIVATE_V1", FM_TEST_HELPER_ROOT=str(root),
+                          FM_TEST_HELPER_EXECUTABLE=str(root/"bin/python3.14"),
+                          FM_TEST_HELPER_LIBRARY=str(root/"lib/libpython3.14.so.1.0"), FM_TEST_HELPER_INVOCATION=invocation)
+        config = helper_configuration(values, exe_sha=HELPER_EXE_SHA, lib_sha=HELPER_LIB_SHA)
+        if os.environ.get("GITHUB_RUN_ID") and config["FM_TEST_HELPER_INVOCATION"] != os.environ["GITHUB_RUN_ID"] + "-" + os.environ.get("GITHUB_RUN_ATTEMPT", ""):
+            raise HelperRefusal("HELPER_CONFIGURATION")
+        private_python_runtime_identity(config)
+        return PYTHON_ACTIVE, config
+    if private_interpreter or private_loader:
+        raise HelperRefusal("HELPER_CONFIGURATION")
+    return "STANDARD", {}
+
+
 def child_environment():
     env = {k: v for k, v in os.environ.items() if k.upper() in OS_KEYS}
-    loader = os.environ.get("LD_LIBRARY_PATH")
-    if loader:
-        # R2 CPython distribution has an absolute hosted-toolcache RUNPATH. Forward
-        # only this verified private SDK library, never an arbitrary loader search list.
-        source_root = Path(__file__).resolve().parents[1]
-        expected = source_root / "build/api01b/ci-toolchains/python/lib"
-        library = expected / "libpython3.14.so.1.0"
-        if loader != str(expected) or any(c in loader for c in ("\r", "\n", os.pathsep)):
-            raise SafetyError("Unapproved private SDK loader path")
-        for part in (library, expected, *expected.parents):
-            if part == source_root.parent:
-                break
-            if not part.exists() or part.is_symlink() or getattr(part.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                raise SafetyError("Redirected private SDK loader")
-        if not library.is_file() or library.stat().st_nlink != 1:
-            raise SafetyError("Invalid private SDK library")
-        identity = hashlib.sha256()
-        with library.open("rb") as handle:
-            while data := handle.read(1024 * 1024):
-                identity.update(data)
-        if identity.hexdigest() != "ce19367f84f6a9f096c0ccd2047aba8197101e5637e065471235aed8df7cbb3c":
-            raise SafetyError("Private SDK library identity differs")
-        env["LD_LIBRARY_PATH"] = loader
-    env.update(helper_configuration())
+    profile, config = python_environment_profile()
+    if profile != "STANDARD":
+        env[PYTHON_PROFILE_KEY] = profile
+    if profile == PYTHON_ACTIVE:
+        env["LD_LIBRARY_PATH"] = str(private_python_root() / "lib")
+        env.update(config)
     return env
 
 

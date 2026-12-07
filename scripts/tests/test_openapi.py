@@ -845,7 +845,8 @@ class HostedCorrectionDiagnosticsTests(unittest.TestCase):
         identity,files=self.activation_fixture()
         with patch.object(api,'load',return_value=identity),patch.object(api,'checked_local_file'),patch.object(api,'verify_sdk_installed'),patch.object(api,'ci_manifest'),patch.dict(os.environ,files):
             api.activate_ci_environment()
-        self.assertEqual(6,len(Path(files['GITHUB_ENV']).read_text().splitlines()))
+        self.assertEqual(7,len(Path(files['GITHUB_ENV']).read_text().splitlines()))
+        self.assertIn('API01B_PYTHON_PROFILE=ACTIVE_PRIVATE_V1',Path(files['GITHUB_ENV']).read_text())
         self.assertEqual(2,len(Path(files['GITHUB_PATH']).read_text().splitlines()))
 
     def test_activation_rejects_newline_path_escape_and_wrong_source(self):
@@ -995,7 +996,13 @@ class SDKSafeDiagnosticTests(unittest.TestCase):
             with self.subTest(key=key),self.assertRaises(ValueError):api.validate_diagnostic_payload(other)
     def test_arbitrary_loader_paths_remain_excluded_from_child_environment(self):
         for value in ('/unreviewed','/one:/two','relative','synthetic\nINJECT=value'):
-            with patch.dict(os.environ,{'LD_LIBRARY_PATH':value}),self.assertRaises(api.launcher.SafetyError):api.launcher.child_environment()
+            with patch.dict(os.environ,{'LD_LIBRARY_PATH':value,api.launcher.PYTHON_PROFILE_KEY:api.launcher.PYTHON_ACTIVE}),self.assertRaises(api.launcher.SafetyError):api.launcher.child_environment()
+
+
+    def test_both_launcher_paths_share_one_environment_profile_decision(self):
+        with patch.dict(os.environ,{'PATH':'standard-path','LD_LIBRARY_PATH':'/opt/hostedtoolcache/Python/3.12.16/x64/lib'},clear=True), patch.object(api.launcher.sys,'executable','/synthetic-standard/python'), patch.object(api.launcher.sys,'prefix','/synthetic-standard'), patch.object(api.launcher.sys,'exec_prefix','/synthetic-standard'):
+            self.assertEqual({'PATH':'standard-path'},api.ci_child_environment())
+            self.assertEqual(api.launcher.child_environment(),api.ci_child_environment())
 
 
 class FormBoundedParentTests(unittest.TestCase):

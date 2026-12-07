@@ -1361,13 +1361,8 @@ def verify_sdk_installed(identity, policy):
 
 
 def ci_child_environment():
-    env=launcher.child_environment();value=os.environ.get("LD_LIBRARY_PATH")
-    if value:
-        # This process-local loader path is exclusively the pinned SDK library root.
-        expected=Path(__file__).resolve().parents[1]/"build/api01b/ci-toolchains/python/lib"
-        if value!=str(expected) or any(c in value for c in ("\n","\r",os.pathsep)) or not expected.is_dir() or expected.resolve()!=expected:raise ValueError("Unreviewed private loader path")
-        env["LD_LIBRARY_PATH"]=value
-    return env
+    # One reviewed standard/bootstrap/private decision path for every Python launcher.
+    return launcher.child_environment()
 
 
 def download_tool(tool, target):
@@ -1967,6 +1962,7 @@ def activate_ci_environment():
             if part.is_symlink() or getattr(part.lstat(),"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT:raise ValueError("Redirected activation directory")
         return str(p)
     environment="".join(key+"="+directory(values[key])+"\n" for key in sorted(values))
+    environment += launcher.PYTHON_PROFILE_KEY + "=" + launcher.PYTHON_ACTIVE + "\n"
     paths="".join(directory(str(Path(identity["installed"][key]["home"])/"bin"))+"\n" for key in ("jdk","python"))
     temp=Path(os.environ.get("RUNNER_TEMP",""))
     if not temp.is_absolute() or not temp.is_dir() or str(temp)!=str(temp.resolve(strict=True)):raise ValueError("Invalid runner command root")
@@ -1987,7 +1983,7 @@ def activate_ci_environment():
             if not stat.S_ISREG(opened.st_mode) or opened.st_nlink!=1 or (opened.st_dev,opened.st_ino)!=(before.st_dev,before.st_ino):raise ValueError("Command file changed")
             with os.fdopen(fd,"ab",closefd=False) as output:output.write(payload.encode());output.flush()
         finally:os.close(fd)
-    return {"environmentKeys":6,"pathEntries":2}
+    return {"environmentKeys":7,"pathEntries":2}
 
 
 def verify_expected_parity_block(run, policy):
