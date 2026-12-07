@@ -53,4 +53,12 @@ class CurrentUserProviderTest {
         assertFalse(provider.hasAuthority(SystemRoles.ADMIN));
         assertEquals(Optional.empty(), provider.currentMemberId());
     }
+
+    @Test void onlyJwtPrincipalExposesTrustedIdentity() {
+        authenticate("ACCOUNT", SystemRoles.ADMIN);
+        assertTrue(provider.currentJwtPrincipal().isEmpty());
+        authenticate(new JwtPrincipal("ACCOUNT", "MEMBER", "CLAN_A"), SystemRoles.ADMIN);
+        assertEquals("CLAN_A", provider.currentJwtPrincipal().orElseThrow().clanId());
+    }
+
 }

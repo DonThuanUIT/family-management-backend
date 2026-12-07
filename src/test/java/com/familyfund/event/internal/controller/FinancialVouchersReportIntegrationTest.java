@@ -96,7 +96,9 @@ class FinancialVouchersReportIntegrationTest {
                 .memberId(DONOR).fullName("Lê Thị Mai").gender("Female").generation(2).branch(branch).build());
 
         userAccountRepository.saveAndFlush(UserAccount.builder()
-                .accountId(HEAD_ACCOUNT).phoneNumber("0999070001")
+                .accountId(HEAD_ACCOUNT).memberId(RECIPIENT)
+                .roles(java.util.Set.of(entityManager.getReference(com.familyfund.identity.internal.entity.SystemRole.class, SystemRoles.CLAN_HEAD)))
+                .phoneNumber("0999070001")
                 .passwordHash("{noop}it").accountStatus(AccountStatus.Active).build());
         userAccountRepository.saveAndFlush(UserAccount.builder()
                 .accountId("ACC_70_MEMBER").memberId(donor.getMemberId()).phoneNumber("0999070002")
@@ -319,7 +321,13 @@ class FinancialVouchersReportIntegrationTest {
     @DisplayName("200: the revenue-expense balance matches the US-14 transparency report of the same event")
     void balanceMatchesTransparencyReport() throws Exception {
         TenantContext.setClanId(CLAN);
-        EventTransparencyReportResponse transparency = eventService.getTransparencyReport(EVENT);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+            new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                new com.familyfund.core.security.JwtPrincipal(HEAD_ACCOUNT, RECIPIENT, CLAN), null,
+                java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(SystemRoles.CLAN_HEAD))));
+        EventTransparencyReportResponse transparency;
+        try { transparency = eventService.getTransparencyReport(EVENT); }
+        finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
 
         mockMvc.perform(get(PATH)
                         .param("eventId", EVENT)

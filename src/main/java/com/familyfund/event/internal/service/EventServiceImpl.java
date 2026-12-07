@@ -63,6 +63,7 @@ public class EventServiceImpl implements EventService {
     private final GenealogyQueryService genealogyQueryService;
     private final ApplicationEventPublisher eventPublisher;
     private final EventTaskRepository eventTaskRepository;
+    private final com.familyfund.core.tenant.AuthenticatedTenantGuard tenantGuard;
 
     @Autowired
     public EventServiceImpl(
@@ -74,7 +75,8 @@ public class EventServiceImpl implements EventService {
             CurrentUserProvider currentUserProvider,
             GenealogyQueryService genealogyQueryService,
             ApplicationEventPublisher eventPublisher,
-            EventTaskRepository eventTaskRepository
+            EventTaskRepository eventTaskRepository,
+            com.familyfund.core.tenant.AuthenticatedTenantGuard tenantGuard
     ) {
         this.eventRepository = eventRepository;
         this.eventPersonnelRepository = eventPersonnelRepository;
@@ -85,6 +87,14 @@ public class EventServiceImpl implements EventService {
         this.genealogyQueryService = genealogyQueryService;
         this.eventPublisher = eventPublisher;
         this.eventTaskRepository = eventTaskRepository;
+        this.tenantGuard = tenantGuard;
+    }
+
+    public EventServiceImpl(EventRepository events, EventPersonnelRepository personnel,
+            EventNotificationRepository notifications, EventMapper mapper, EventIdGenerator ids,
+            CurrentUserProvider caller, GenealogyQueryService genealogy, ApplicationEventPublisher publisher,
+            EventTaskRepository tasks) {
+        this(events, personnel, notifications, mapper, ids, caller, genealogy, publisher, tasks, null);
     }
 
     public EventServiceImpl(
@@ -725,7 +735,8 @@ public class EventServiceImpl implements EventService {
     @Override
     @Transactional(readOnly = true)
     public EventTransparencyReportResponse getTransparencyReport(String eventId) {
-        String clanId = TenantContext.getClanId();
+        if (tenantGuard == null) throw new org.springframework.security.access.AccessDeniedException("Trusted tenant authorization required");
+        String clanId = tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_BRANCH_HEAD", "ROLE_MEMBER", "ROLE_ADMIN");
         if (eventId == null || eventId.isBlank()) {
             throw new BadRequestException("Mã sự kiện không được để trống");
         }

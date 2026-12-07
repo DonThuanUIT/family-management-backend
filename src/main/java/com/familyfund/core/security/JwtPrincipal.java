@@ -13,7 +13,11 @@ import java.security.Principal;
  * @param accountId {@code user_accounts.account_id} (JWT subject)
  * @param memberId  {@code members.member_id}; {@code null} while the account is not linked to a profile
  */
-public record JwtPrincipal(String accountId, String memberId) implements Principal, MemberLinkedPrincipal {
+public record JwtPrincipal(String accountId, String memberId, String clanId) implements Principal, MemberLinkedPrincipal {
+    /** Legacy principals carry no trusted tenant and cannot authorize protected reads. */
+    public JwtPrincipal(String accountId, String memberId) {
+        this(accountId, memberId, null);
+    }
 
     @Override
     public String getName() {

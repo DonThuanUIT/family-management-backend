@@ -61,6 +61,8 @@ class EventTransparencyReportServiceTest {
     @Mock
     private EventTaskRepository eventTaskRepository;
 
+    @Mock
+    private com.familyfund.core.tenant.AuthenticatedTenantGuard tenantGuard;
     private EventServiceImpl eventService;
 
     @BeforeEach
@@ -76,8 +78,9 @@ class EventTransparencyReportServiceTest {
                 currentUserProvider,
                 genealogyQueryService,
                 eventPublisher,
-                eventTaskRepository
+                eventTaskRepository, tenantGuard
         );
+        org.mockito.Mockito.lenient().when(tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_BRANCH_HEAD", "ROLE_MEMBER", "ROLE_ADMIN")).thenReturn(CLAN_ID);
     }
 
     @AfterEach

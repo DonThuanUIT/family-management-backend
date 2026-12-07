@@ -87,6 +87,9 @@ class EventServiceImplTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private com.familyfund.core.tenant.AuthenticatedTenantGuard tenantGuard;
+
     @InjectMocks
     private EventServiceImpl eventService;
 
@@ -544,4 +547,12 @@ class EventServiceImplTest {
             assertThrows(ResourceNotFoundException.class, () -> eventService.getEventNotifications(EVENT_ID));
         }
     }
+
+    @Test void reportAuthorizationPrecedesEventLookup() {
+        doThrow(new org.springframework.security.access.AccessDeniedException("denied"))
+                .when(tenantGuard).requireClan("ROLE_CLAN_HEAD", "ROLE_BRANCH_HEAD", "ROLE_MEMBER", "ROLE_ADMIN");
+        assertThrows(org.springframework.security.access.AccessDeniedException.class, () -> eventService.getTransparencyReport(EVENT_ID));
+        verifyNoInteractions(eventRepository);
+    }
+
 }

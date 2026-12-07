@@ -35,6 +35,7 @@ public class InvitationServiceImpl implements InvitationService {
     private final InvitationCodeRepository invitationCodeRepository;
     private final GenealogyQueryService genealogyQueryService;
     private final InviteCodeGenerator inviteCodeGenerator;
+    private final com.familyfund.core.tenant.AuthenticatedTenantGuard tenantGuard;
 
     @Override
     @Transactional
@@ -199,7 +200,7 @@ public class InvitationServiceImpl implements InvitationService {
 
     @Override
     public List<InviteCodeResponse> getActiveGeneralInvites() {
-        String clanId = TenantContext.getClanId();
+        String clanId = tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_ADMIN");
         return invitationCodeRepository
                 .findAllByClanIdAndInviteTypeAndIsActiveTrueOrderByCreatedAtDesc(clanId, InviteType.GeneralClanInvite)
                 .stream()

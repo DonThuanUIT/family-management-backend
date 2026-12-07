@@ -100,6 +100,7 @@ class JwtAuthenticationFilterTest {
         JwtPrincipal principal = (JwtPrincipal) auth.getPrincipal();
         assertThat(principal.getAccountId()).isEqualTo("ACC_001");
         assertThat(principal.getMemberId()).isEqualTo("MEM_001");
+        assertThat(principal.clanId()).isEqualTo("CLAN_TRAN");
 
         // Verify transparent tenancy synchronization (Task #9)
         assertThat(TenantContext.getClanId()).isEqualTo("CLAN_TRAN");
@@ -268,5 +269,22 @@ class JwtAuthenticationFilterTest {
         // Security context remains unauthenticated, filter chain continues to next filter
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    void malformedClanRetainsBaselineAuthenticationButNeverTrustedTenant() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer synthetic-malformed-clan");
+        when(jwtTokenProvider.validateToken("synthetic-malformed-clan")).thenReturn(true);
+        when(jwtTokenProvider.getAccountId("synthetic-malformed-clan")).thenReturn("ACC_001");
+        when(jwtTokenProvider.getMemberId("synthetic-malformed-clan")).thenReturn("MEM_001");
+        when(jwtTokenProvider.getRoles("synthetic-malformed-clan")).thenReturn(Set.of("ROLE_CLAN_HEAD"));
+        when(jwtTokenProvider.getClanId("synthetic-malformed-clan")).thenThrow(new IllegalArgumentException("synthetic malformed clan"));
+        jwtAuthenticationFilter.doFilter(request, new MockHttpServletResponse(), filterChain);
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        assertThat(auth).isNotNull();
+        assertThat(auth.getName()).isEqualTo("ACC_001");
+        assertThat(((JwtPrincipal) auth.getPrincipal()).clanId()).isNull();
+        verify(filterChain).doFilter(org.mockito.ArgumentMatchers.eq(request), any(MockHttpServletResponse.class));
     }
 }
