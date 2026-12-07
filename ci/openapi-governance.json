@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "mode": "C0_QUALIFICATION_ONLY",
+  "specPath": "docker/swagger/openapi.yaml",
+  "inputFormat": "OPENAPI_3_0_JSON",
+  "manualAdapter": {
+    "inputRoot": "docker/swagger/",
+    "configPath": "ci/redocly.yaml",
+    "configSha256": "00969920855f7be3cd2ed4f68d751d9365097b625a0b7e562f98c6d829cb5e78",
+    "trustedConfigRevision": "96ceef2ac3ff128a5aebac10af26a2933aadcff3",
+    "image": "redocly/cli@sha256:912aba196b6879cf69b872946c89db937ea4ef663670cfae5a1dc87f743978fc",
+    "version": "2.81.0",
+    "network": "none",
+    "maxFiles": 64,
+    "maxTotalBytes": 16777216
+  },
+  "tool": {
+    "version": "1.42.0",
+    "releaseCommit": "4f4be2455f22b81560263486f1686ee7b0b0b620",
+    "windows-amd64": {
+      "asset": "oasdiff_1.42.0_windows_amd64.tar.gz",
+      "sha256": "c21ac4963a53db2429740608df996ee97a29db91664b5b5fedccbe06ba8560ac",
+      "member": "oasdiff.exe"
+    },
+    "linux-amd64": {
+      "asset": "oasdiff_1.42.0_linux_amd64.tar.gz",
+      "sha256": "38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462",
+      "member": "oasdiff"
+    }
+  },
+  "failOn": "WARN",
+  "allowExternalRefs": false,
+  "waivers": [],
+  "timeoutSeconds": 30,
+  "maxInputBytes": 8388608,
+  "maxOutputBytes": 8388608,
+  "reportFiles": ["result.json", "changes.json", "summary.md"]
+}
