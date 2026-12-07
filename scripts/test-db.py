@@ -100,7 +100,31 @@ def select_image(requested=None):
 
 
 def child_environment():
-    return {k: v for k, v in os.environ.items() if k.upper() in OS_KEYS}
+    env = {k: v for k, v in os.environ.items() if k.upper() in OS_KEYS}
+    loader = os.environ.get("LD_LIBRARY_PATH")
+    if loader:
+        # R2 CPython distribution has an absolute hosted-toolcache RUNPATH. Forward
+        # only this verified private SDK library, never an arbitrary loader search list.
+        source_root = Path(__file__).resolve().parents[1]
+        expected = source_root / "build/api01b/ci-toolchains/python/lib"
+        library = expected / "libpython3.14.so.1.0"
+        if loader != str(expected) or any(c in loader for c in ("\r", "\n", os.pathsep)):
+            raise SafetyError("Unapproved private SDK loader path")
+        for part in (library, expected, *expected.parents):
+            if part == source_root.parent:
+                break
+            if not part.exists() or part.is_symlink() or getattr(part.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                raise SafetyError("Redirected private SDK loader")
+        if not library.is_file() or library.stat().st_nlink != 1:
+            raise SafetyError("Invalid private SDK library")
+        identity = hashlib.sha256()
+        with library.open("rb") as handle:
+            while data := handle.read(1024 * 1024):
+                identity.update(data)
+        if identity.hexdigest() != "ce19367f84f6a9f096c0ccd2047aba8197101e5637e065471235aed8df7cbb3c":
+            raise SafetyError("Private SDK library identity differs")
+        env["LD_LIBRARY_PATH"] = loader
+    return env
 
 
 def command(args, env=None, timeout=120):

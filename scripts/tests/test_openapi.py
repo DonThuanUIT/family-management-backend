@@ -725,13 +725,13 @@ class HostedOrchestrationTests(unittest.TestCase):
             for target,value in [('hosted_preflight',runner),('ci_manifest',policy),('load',None),('prepare_ci_inputs',{}),('contract_fixture',{}),('generate',None),('review_run',None),('source_fingerprint','reviewed')]:
                 if target=='load':stack.enter_context(patch.object(api,target,side_effect=read))
                 else:stack.enter_context(patch.object(api,target,return_value=value))
-            stack.enter_context(patch.object(api,'verify_installed_tools',side_effect=ValueError('integrity') if failure=='identity' else None))
+            stack.enter_context(patch.object(api,'verify_sdk_installed',side_effect=ValueError('integrity') if failure=='identity' else None))
             stack.enter_context(patch.object(api.shutil,'which',return_value='docker'))
             stack.enter_context(patch.object(api.launcher,'validate_local_context'))
             stack.enter_context(patch.object(api.launcher,'command',side_effect=docker))
             stack.enter_context(patch.object(api,'qualification_stage',side_effect=lambda name,action:action()))
             stack.enter_context(patch.object(api,'diagnostic_counts'))
-            stack.enter_context(patch.object(api,'diagnostic_state',return_value={'observedIdentities':{},'observedRuntime':{}}))
+            stack.enter_context(patch.object(api,'diagnostic_state',return_value={'observedIdentities':{},'observedRuntime':{},'archiveEvidence':{}}))
             stack.enter_context(patch.object(api,'store_diagnostic'))
             stack.enter_context(patch.object(api,'verify_current_runtime_audits'))
             stack.enter_context(patch.object(api,'verify_bind_negative_inventory'))
@@ -827,7 +827,7 @@ class HostedCorrectionDiagnosticsTests(unittest.TestCase):
 
     def activation_fixture(self):
         root=self.root/'build/api01b/ci-toolchains';root.mkdir(parents=True)
-        environment={key:str(root/(key.lower() if key not in {'TEMP','TMP','TMPDIR'} else 'tmp')) for key in ('JAVA_HOME','GRADLE_USER_HOME','TEMP','TMP','TMPDIR')}
+        environment={key:str(root/(key.lower() if key not in {'TEMP','TMP','TMPDIR'} else 'tmp')) for key in ('JAVA_HOME','GRADLE_USER_HOME','TEMP','TMP','TMPDIR','LD_LIBRARY_PATH')}
         for value in environment.values():Path(value).mkdir(exist_ok=True)
         installed={key:{'home':str(root/key)} for key in ('jdk','python')}
         for item in installed.values():(Path(item['home'])/'bin').mkdir(parents=True)
@@ -838,9 +838,9 @@ class HostedCorrectionDiagnosticsTests(unittest.TestCase):
 
     def test_activation_validates_both_targets_and_payloads_before_writing(self):
         identity,files=self.activation_fixture()
-        with patch.object(api,'load',return_value=identity),patch.object(api,'checked_local_file'),patch.object(api,'verify_installed_tools'),patch.object(api,'ci_manifest'),patch.dict(os.environ,files):
+        with patch.object(api,'load',return_value=identity),patch.object(api,'checked_local_file'),patch.object(api,'verify_sdk_installed'),patch.object(api,'ci_manifest'),patch.dict(os.environ,files):
             api.activate_ci_environment()
-        self.assertEqual(5,len(Path(files['GITHUB_ENV']).read_text().splitlines()))
+        self.assertEqual(6,len(Path(files['GITHUB_ENV']).read_text().splitlines()))
         self.assertEqual(2,len(Path(files['GITHUB_PATH']).read_text().splitlines()))
 
     def test_activation_rejects_newline_path_escape_and_wrong_source(self):
@@ -850,7 +850,7 @@ class HostedCorrectionDiagnosticsTests(unittest.TestCase):
             if kind=='newline':identity['environment']['JAVA_HOME']+='\nINJECTED=synthetic'
             if kind=='outside-path':settings['GITHUB_PATH']=str(self.root/('add_path_'+'c'*36));Path(settings['GITHUB_PATH']).touch()
             if kind=='wrong-source':identity['runner']['sourceCommit']='f'*40
-            with patch.object(api,'load',return_value=identity),patch.object(api,'checked_local_file'),patch.object(api,'verify_installed_tools'),patch.object(api,'ci_manifest'),patch.dict(os.environ,settings):
+            with patch.object(api,'load',return_value=identity),patch.object(api,'checked_local_file'),patch.object(api,'verify_sdk_installed'),patch.object(api,'ci_manifest'),patch.dict(os.environ,settings):
                 with self.subTest(kind=kind),self.assertRaises(ValueError):api.activate_ci_environment()
             self.assertEqual(b'',Path(files['GITHUB_ENV']).read_bytes());self.assertEqual(b'',Path(files['GITHUB_PATH']).read_bytes())
 
@@ -911,6 +911,86 @@ class HostedTwoCommitTests(unittest.TestCase):
                 with self.assertRaises(ValueError):api.ci_input_digest('input',expected,policy,True)
                 path.write_bytes(b'other\r\n')
                 with self.assertRaises(ValueError):api.ci_input_digest('input',expected,policy,False)
+
+
+class SDKMetadataFirstTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
+    def tar(self,entries):
+        import tarfile,io
+        archive=self.root/'fixture.tar'
+        with tarfile.open(archive,'w') as t:
+            for name,kind,target in entries:
+                info=tarfile.TarInfo(name)
+                if kind=='file':info.size=3;t.addfile(info,io.BytesIO(b'abc'))
+                else:
+                    info.type={'symlink':tarfile.SYMTYPE,'hardlink':tarfile.LNKTYPE,'directory':tarfile.DIRTYPE,'fifo':tarfile.FIFOTYPE}[kind];info.linkname=target;t.addfile(info)
+        return archive
+    def test_link_only_implicit_parents_are_materialized_before_any_symlink(self):
+        archive=self.tar([('sdk/payload','file',''),('sdk/legal/package/COPYRIGHT','symlink','../../payload')]);plan=api.archive_plan(archive,'tar','sdk')
+        self.assertEqual('sdk/payload',plan['entries']['sdk/legal/package/COPYRIGHT']['resolved'])
+        destination=self.root/'out';observed=[]
+        def no_native_symlink(path,target,*args,**kwargs):
+            self.assertTrue(path.parent.is_dir());self.assertEqual(b'abc',(destination/'sdk/payload').read_bytes());observed.append(True);raise OSError('synthetic unavailable OS feature')
+        with patch.object(Path,'symlink_to',no_native_symlink):
+            with self.assertRaises(api.ArchiveRefusal) as error:api.materialize_archive(archive,destination,plan)
+        self.assertEqual('OS_MATERIALIZATION_REFUSED',error.exception.guard);self.assertEqual([True],observed)
+    def test_metadata_refusals_never_create_partial_destination(self):
+        cases=[([('sdk/file','file',''),('sdk/../escape','file','')],'PATH_REFUSED'),
+               ([('sdk/file','file',''),('sdk/file','file','')],'DUPLICATE_MEMBER'),
+               ([('sdk/real','file',''),('sdk/alias','symlink','real'),('sdk/alias/child','file','')],'REDIRECTED_ANCESTOR'),
+               ([('sdk/alias','symlink','missing')],'LINK_MISSING'),
+               ([('sdk/a','symlink','b'),('sdk/b','symlink','a')],'LINK_CYCLE'),
+               ([('sdk/a','symlink','../foreign')],'LINK_ESCAPE'),
+               ([('sdk/file','file',''),('sdk/alias','hardlink','sdk/file')],'SPECIAL_MEMBER'),
+               ([('sdk/pipe','fifo','')],'SPECIAL_MEMBER'),
+               ([('sdk/dir','directory',''),('sdk/alias','symlink','dir')],'LINK_TYPE')]
+        for index,(entries,code) in enumerate(cases):
+            archive=self.tar(entries);destination=self.root/('out'+str(index))
+            with self.subTest(code=code),self.assertRaises(api.ArchiveRefusal) as error:api.safe_tool_archive(archive,destination,'tar',installation_prefix='sdk')
+            self.assertEqual(code,error.exception.guard);self.assertFalse(destination.exists())
+    def test_forward_internal_file_link_chains_are_validated_without_native_execution(self):
+        archive=self.tar([('sdk/a','symlink','b'),('sdk/b','symlink','c'),('sdk/c','file','')]);plan=api.archive_plan(archive,'tar','sdk')
+        self.assertEqual('sdk/c',plan['entries']['sdk/a']['resolved']);self.assertEqual(3,plan['members'])
+    def test_symlink_target_cannot_escape_installation_prefix_within_outer_destination(self):
+        archive=self.tar([('sdk/a','symlink','../other/payload'),('other/payload','file','')])
+        with self.assertRaises(api.ArchiveRefusal) as error:api.archive_plan(archive,'tar','sdk')
+        self.assertIn(error.exception.guard,{'LINK_ESCAPE','PATH_REFUSED'})
+    def test_declared_expansion_and_member_limits_are_enforced_before_payload_reads(self):
+        import tarfile,itertools
+        from unittest.mock import MagicMock
+        item=tarfile.TarInfo('oversized');item.size=2*1024**3+1;context=MagicMock();context.__enter__.return_value=context;context.__iter__.side_effect=lambda:iter([item])
+        with patch('tarfile.open',return_value=context),self.assertRaises(api.ArchiveRefusal) as error:api.archive_plan(self.root/'unused','tar')
+        self.assertEqual('EXPANSION_LIMIT',error.exception.guard)
+        item.size=0;context.__iter__.side_effect=lambda:itertools.repeat(item,100001)
+        with patch('tarfile.open',return_value=context),self.assertRaises(api.ArchiveRefusal) as error:api.archive_plan(self.root/'unused','tar')
+        self.assertEqual('MEMBER_LIMIT',error.exception.guard)
+    def test_duplicate_root_directory_and_non_directory_root_are_refused(self):
+        for entries in [[('.','directory',''),('./','directory','')],[('.','file','')]]:
+            with self.assertRaises(api.ArchiveRefusal):api.archive_plan(self.tar(entries),'tar')
+
+
+class SDKSafeDiagnosticTests(unittest.TestCase):
+    setUp=HostedCorrectionDiagnosticsTests.setUp
+    def test_failed_archive_rule_is_recoverable_without_raw_member_names(self):
+        import contextlib,io
+        console=io.StringIO()
+        tool={'sha256':api.SDK_DIGESTS['jdk'],'kind':'tar','prefix':'sdk'}
+        error=api.ArchiveRefusal('LINK_MISSING','symlink','sdk/private-member',12,3456)
+        with contextlib.redirect_stdout(console),patch.object(api,'archive_plan',side_effect=error):
+            with self.assertRaises(api.ArchiveRefusal):api.qualification_stage('archive-verification',lambda:api.materialize_approved_sdk('jdk',Path('unused'),self.root/'out',tool))
+            api.audit_qualification_summaries()
+        value=json.loads((self.root/api.SAFE_SUMMARIES[1]).read_text());record=value['archiveEvidence']['jdk']
+        self.assertEqual('LINK_MISSING',record['guard']);self.assertEqual('validation',record['phase']);self.assertEqual(12,record['members']);self.assertEqual(api.digest(b'sdk/private-member'),record['memberIdentity']);self.assertNotIn('private-member',json.dumps(value)+console.getvalue())
+    def test_archive_report_rejects_unapproved_names_digests_guards_and_counts(self):
+        state=api.diagnostic_state();record={'tool':'jdk','archiveSha256':api.SDK_DIGESTS['jdk'],'phase':'validation','state':'FAIL','guard':'LINK_MISSING','memberType':'symlink','memberIdentity':'a'*64,'members':12,'expandedBytes':100}
+        state['archiveEvidence']['jdk']=record;api.validate_diagnostic_payload(state)
+        for key,value in [('memberPath','private/name'),('archiveSha256','0'*64),('guard','UNREVIEWED'),('memberIdentity','raw/path'),('members',100001),('expandedBytes',2*1024**3+1)]:
+            other=copy.deepcopy(state);other['archiveEvidence']['jdk'][key]=value
+            with self.subTest(key=key),self.assertRaises(ValueError):api.validate_diagnostic_payload(other)
+    def test_arbitrary_loader_paths_remain_excluded_from_child_environment(self):
+        for value in ('/unreviewed','/one:/two','relative','synthetic\nINJECT=value'):
+            with patch.dict(os.environ,{'LD_LIBRARY_PATH':value}),self.assertRaises(api.launcher.SafetyError):api.launcher.child_environment()
 
 
 if __name__ == "__main__": unittest.main()

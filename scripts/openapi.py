@@ -611,7 +611,7 @@ def dependency_fingerprint():
 def generation(image):
     fingerprint = source_fingerprint()
     result = launcher.capture([sys.executable, "-X", "utf8", "-B", str(ROOT / "scripts/test-db.py"),
-                               "generate-openapi", "--image", image], env=launcher.child_environment(), timeout=1500)
+                               "generate-openapi", "--image", image], env=ci_child_environment(), timeout=1500)
     output = result.stdout + result.stderr
     # Keep private logs in ignored build; never echo arbitrary application logs.
     if launcher.SENSITIVE.search(output.encode()):
@@ -671,7 +671,7 @@ def generate(image):
     if not bash: raise ValueError("Bash required for pinned Redocly adapter")
     for out, document, _, _, _ in (first, second):
         # Posix path conversion is delegated to Git Bash; no arbitrary validator path is accepted.
-        result = launcher.capture([bash, "ci/validate-openapi.sh", "--generated", out.name], env=launcher.child_environment(), timeout=300)
+        result = launcher.capture([bash, "ci/validate-openapi.sh", "--generated", out.name], env=ci_child_environment(), timeout=300)
         if result.returncode: raise ValueError("Required Redocly generated validation failed")
         diff = differences(load(out / "validation/manual.json"), document, load(out / "inventory.json"))
         if diff["runtimeMissingFromGenerated"] or diff["generatedMissingFromRuntime"]:
@@ -732,7 +732,7 @@ def contract_fixture(image):
     """Run the fixed audited fixture and freeze exact audited bytes, never historical PASS inputs."""
     fingerprint = source_fingerprint()
     execution = launcher.capture([sys.executable, "-X", "utf8", "-B", str(ROOT / "scripts/test-db.py"),
-        "verify-openapi-contract", "--image", image], env=launcher.child_environment(), timeout=1800)
+        "verify-openapi-contract", "--image", image], env=ci_child_environment(), timeout=1800)
     output = execution.stdout + execution.stderr
     if launcher.SENSITIVE.search(output.encode()): raise ValueError("Sensitive contract output refused")
     log = ROOT / "build/api01b/ci-hosted" / ("contract-invocation-" + os.urandom(8).hex() + ".log")
@@ -1012,65 +1012,186 @@ def verify_workflow_ancestry(candidate_sha, head):
     if delta!=["A\t"+CI_WORKFLOW]:raise ValueError("Workflow commit must add exactly one workflow path")
     if launcher.command(["git","--no-optional-locks","ls-tree",candidate_sha,"--",CI_WORKFLOW]):raise ValueError("Qualification workflow already exists in source parent")
     workflow=ci_source_file(CI_WORKFLOW).read_bytes()
-    blob=launcher.capture(["git","--no-optional-locks","show",head+":"+CI_WORKFLOW],env=launcher.child_environment(),timeout=30)
+    blob=launcher.capture(["git","--no-optional-locks","show",head+":"+CI_WORKFLOW],env=ci_child_environment(),timeout=30)
     if blob.returncode or blob.stdout.encode()!=workflow:raise ValueError("Workflow checkout differs from immutable Git bytes")
 
 
-def safe_tool_archive(archive, destination, kind):
-    """Hash-verified SDK archive only. No installer, pip, traversal, device or external links."""
-    import tarfile, zipfile, posixpath
+SDK_DIGESTS = {"jdk":"dd7e7f51d23bcffe85f1a439577ce1c0190a33417b34afdb338f9b3897bdeaec","gradle":"acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a","python":"fa74abc70a55c10f6631967784878704eef81bbde9b8ec27469534f6ba997cb3"}
+ARCHIVE_GUARDS = {"VALIDATED","MATERIALIZED","RUNTIME_PROBED","INSTALLED_VERIFIED","PATH_REFUSED","DUPLICATE_MEMBER","REDIRECTED_ANCESTOR","SPECIAL_MEMBER","MEMBER_LIMIT","EXPANSION_LIMIT","LINK_ESCAPE","LINK_MISSING","LINK_TYPE","LINK_CYCLE","LINK_CHAIN_LIMIT","DESTINATION_EXISTS","OS_MATERIALIZATION_REFUSED","ARCHIVE_READ_REFUSED","INTEGRITY_REFUSED","IDENTITY_REFUSED","ACQUISITION_REFUSED"}
+
+
+class ArchiveRefusal(ValueError):
+    def __init__(self, guard, member_type="none", member="", count=0, expanded=0):
+        self.guard=guard;self.member_type=member_type;self.member_identity=digest(member.encode(errors="surrogatepass")) if member else ""
+        self.count=min(count,100000);self.expanded=min(expanded,2*1024**3)
+        super().__init__(guard) # Never arbitrary member paths or vendor exception text.
+
+
+def archive_plan(archive, kind, installation_prefix=""):
+    """Complete bounded metadata validation, before creating any destination."""
+    import tarfile,zipfile,posixpath
     from pathlib import PurePosixPath
-    destination = Path(destination)
-    if destination.exists(): raise ValueError("Tool destination already exists")
-    destination.mkdir(parents=True); records = {}; links = []; total = 0
-    def name_of(value):
-        p = PurePosixPath(value)
-        if p.is_absolute() or ".." in p.parts or "\\" in value or ":" in value or "\x00" in value:
-            raise ValueError("Unsafe SDK member")
+    entries={};order=[];total=0;count=0;root_seen=False
+    def refuse(code, typ="none", name=""):raise ArchiveRefusal(code,typ,name,count,total)
+    def normalized(value):
+        p=PurePosixPath(value)
+        if not value or p.is_absolute() or ".." in p.parts or any(c in value for c in ("\\",":","\x00")):refuse("PATH_REFUSED","none",value)
         return p.as_posix().removeprefix("./")
-    def member(name, data, mode):
-        nonlocal total
-        total += len(data)
-        if total > 2 * 1024**3 or len(records) > 100000: raise ValueError("SDK expansion bound")
-        path = destination / name; path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("xb") as out: out.write(data)
-        path.chmod((mode & 0o755) or 0o644); records[name] = digest(data)
-    if kind == "zip":
+    prefix=normalized(installation_prefix) if installation_prefix else ""
+    if kind=="zip":
         with zipfile.ZipFile(archive) as z:
-            seen = set()
-            for info in z.infolist():
-                name = name_of(info.filename)
-                if name in seen: raise ValueError("Duplicate SDK member")
-                seen.add(name)
-                if info.is_dir(): (destination / name).mkdir(parents=True, exist_ok=True); continue
-                mode = info.external_attr >> 16
-                if stat.S_ISLNK(mode): raise ValueError("ZIP link refused")
-                if total+info.file_size>2*1024**3: raise ValueError("SDK expansion bound")
-                member(name, z.read(info), mode)
-    elif kind == "tar":
+            if len(z.infolist())>100000:refuse("MEMBER_LIMIT")
+            metadata=[(i.filename,"directory" if i.is_dir() else "symlink" if stat.S_ISLNK(i.external_attr>>16) else "special" if stat.S_IFMT(i.external_attr>>16) not in (0,stat.S_IFREG) else "file",i.file_size,i.external_attr>>16,"",i.filename) for i in z.infolist()]
+    elif kind=="tar":
         with tarfile.open(archive) as t:
-            members = t.getmembers(); seen = set(); link_names = {name_of(i.name) for i in members if i.issym()}
-            for info in members:
-                name = name_of(info.name)
-                if name == "." and info.isdir(): continue
-                if name in seen or any(p.as_posix() in link_names for p in PurePosixPath(name).parents):
-                    raise ValueError("Duplicate or redirected SDK member")
-                seen.add(name)
-                if info.isdir(): (destination / name).mkdir(parents=True, exist_ok=True)
-                elif info.isfile():
-                    if total+info.size>2*1024**3: raise ValueError("SDK expansion bound")
-                    member(name, t.extractfile(info).read(), info.mode)
-                elif info.issym():
-                    target = posixpath.normpath(posixpath.join(posixpath.dirname(name), info.linkname))
-                    name_of(target)
-                    if PurePosixPath(info.linkname).is_absolute() or "\\" in info.linkname: raise ValueError("External SDK link")
-                    links.append((name, info.linkname))
-                else: raise ValueError("Unsupported SDK member type")
-            for name, target in links: (destination / name).symlink_to(target)
-            for name, _ in links:
-                if not (destination / name).resolve(strict=True).is_relative_to(destination.resolve()): raise ValueError("SDK link escape")
-    else: raise ValueError("Unknown SDK archive")
-    return records
+            metadata=[]
+            for i in t:
+                if len(metadata)>=100000:refuse("MEMBER_LIMIT")
+                typ="directory" if i.isdir() else "file" if i.isfile() and not i.issparse() else "symlink" if i.issym() else "hardlink" if i.islnk() else "special"
+                metadata.append((i.name,typ,i.size,i.mode,i.linkname,i.name))
+    else:refuse("SPECIAL_MEMBER")
+    for raw,typ,size,mode,link,original in metadata:
+        count+=1
+        if count>100000:refuse("MEMBER_LIMIT",typ)
+        name=normalized(raw)
+        if name==".":
+            if typ!="directory":refuse("PATH_REFUSED",typ,name)
+            if root_seen:refuse("DUPLICATE_MEMBER",typ,name)
+            root_seen=True;continue
+        if name in entries:refuse("DUPLICATE_MEMBER",typ,name)
+        if prefix and name!=prefix and not name.startswith(prefix+"/"):refuse("PATH_REFUSED",typ,name)
+        if typ not in {"directory","file","symlink"} or (kind=="zip" and typ=="symlink"):refuse("SPECIAL_MEMBER",typ,name)
+        if size<0:refuse("EXPANSION_LIMIT",typ,name)
+        total+=size
+        if total>2*1024**3:refuse("EXPANSION_LIMIT",typ,name)
+        entry={"name":name,"type":typ,"bytes":size,"mode":mode,"original":original,"link":link}
+        if typ=="symlink":
+            if PurePosixPath(link).is_absolute() or any(c in link for c in ("\\",":","\x00")):refuse("LINK_ESCAPE",typ,name)
+            target=posixpath.normpath(posixpath.join(posixpath.dirname(name),link))
+            if target in ("",".","..") or target.startswith("../") or (prefix and target!=prefix and not target.startswith(prefix+"/")):refuse("LINK_ESCAPE",typ,name)
+            entry["target"]=normalized(target)
+        entries[name]=entry;order.append(name)
+    for name,entry in entries.items():
+        for parent in PurePosixPath(name).parents:
+            other=entries.get(parent.as_posix())
+            if other and other["type"]!="directory":refuse("REDIRECTED_ANCESTOR",entry["type"],name)
+    def resolve(name,chain):
+        while True:
+            if name in chain:refuse("LINK_CYCLE","symlink",name)
+            if len(chain)>64:refuse("LINK_CHAIN_LIMIT","symlink",name)
+            chain.add(name);entry=entries.get(name)
+            if entry is None:refuse("LINK_MISSING","symlink",name)
+            if entry["type"]=="symlink":name=entry["target"];continue
+            if entry["type"]!="file":refuse("LINK_TYPE","symlink",name)
+            return name
+    for name,entry in entries.items():
+        if entry["type"]=="symlink":entry["resolved"]=resolve(name,set())
+    return {"entries":entries,"order":order,"members":count,"expandedBytes":total,"kind":kind,"prefix":prefix}
+
+
+def materialize_archive(archive, destination, plan):
+    import tarfile,zipfile
+    from pathlib import PurePosixPath
+    destination=Path(destination)
+    if destination.exists() or destination.is_symlink():raise ArchiveRefusal("DESTINATION_EXISTS")
+    for parent in destination.parents:
+        if parent.exists() and (parent.is_symlink() or getattr(parent.lstat(),"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT):raise ArchiveRefusal("REDIRECTED_ANCESTOR")
+    entries=plan["entries"];records={};current=None
+    try:
+        destination.mkdir(parents=True)
+        # Include implicit parents of links as well as files, before creating ANY links.
+        directories={p.as_posix() for name in entries for p in PurePosixPath(name).parents if p.as_posix()!="."}
+        directories.update(name for name,e in entries.items() if e["type"]=="directory")
+        for name in sorted(directories,key=lambda n:(len(PurePosixPath(n).parts),n)):(destination/name).mkdir(exist_ok=True)
+        handle=zipfile.ZipFile(archive) if plan["kind"]=="zip" else tarfile.open(archive)
+        with handle:
+            for name in plan["order"]:
+                current=entries[name]
+                if current["type"]!="file":continue
+                reader=handle.open(current["original"]) if plan["kind"]=="zip" else handle.extractfile(current["original"])
+                size=0;h=hashlib.sha256()
+                with reader, (destination/name).open("xb") as output:
+                    while data:=reader.read(1024*1024):
+                        size+=len(data)
+                        if size>current["bytes"]:raise ArchiveRefusal("EXPANSION_LIMIT","file",name,plan["members"],plan["expandedBytes"])
+                        output.write(data);h.update(data)
+                if size!=current["bytes"]:raise ArchiveRefusal("INTEGRITY_REFUSED","file",name)
+                (destination/name).chmod((current["mode"]&0o755) or 0o644);records[name]=h.hexdigest()
+        for name in plan["order"]:
+            current=entries[name]
+            if current["type"]=="symlink":(destination/name).symlink_to(current["link"])
+        for name,current in entries.items():
+            if current["type"]=="symlink":
+                path=destination/name
+                if not path.is_symlink() or path.resolve(strict=True)!=(destination/current["resolved"]).resolve(strict=True) or not path.resolve().is_relative_to(destination.resolve()):raise ArchiveRefusal("LINK_ESCAPE","symlink",name)
+        return records
+    except OSError as error:
+        raise ArchiveRefusal("OS_MATERIALIZATION_REFUSED",current["type"] if current else "none",current["name"] if current else "",plan["members"],plan["expandedBytes"]) from None
+
+
+def safe_tool_archive(archive, destination, kind, *, installation_prefix=""):
+    plan=archive_plan(archive,kind,installation_prefix)
+    return materialize_archive(archive,destination,plan)
+
+
+def archive_diagnostic(tool, phase, state, guard, plan=None, failure=None):
+    value=diagnostic_state()
+    value["archiveEvidence"][tool]={"tool":tool,"archiveSha256":SDK_DIGESTS[tool],"phase":phase,"state":state,"guard":guard,
+        "memberType":failure.member_type if failure else "none","memberIdentity":failure.member_identity if failure else "",
+        "members":failure.count if failure else plan["members"] if plan else 0,"expandedBytes":failure.expanded if failure else plan["expandedBytes"] if plan else 0}
+    store_diagnostic(value)
+
+
+def materialize_approved_sdk(name, archive, destination, tool):
+    if tool["sha256"]!=SDK_DIGESTS[name]:raise ArchiveRefusal("INTEGRITY_REFUSED")
+    phase="validation";plan=None
+    try:
+        plan=archive_plan(archive,tool["kind"],tool["prefix"])
+        archive_diagnostic(name,phase,"PASS","VALIDATED",plan)
+        phase="materialization";records=materialize_archive(archive,destination,plan)
+        archive_diagnostic(name,phase,"PASS","MATERIALIZED",plan)
+        return records
+    except ArchiveRefusal as error:
+        archive_diagnostic(name,phase,"FAIL",error.guard,plan,error);raise
+    except Exception:
+        error=ArchiveRefusal("ARCHIVE_READ_REFUSED")
+        archive_diagnostic(name,phase,"FAIL",error.guard,plan,error)
+        raise error from None
+
+
+def sdk_identity_probe(name, action):
+    previous=diagnostic_state()["archiveEvidence"][name];counts={"members":previous["members"],"expandedBytes":previous["expandedBytes"]}
+    try:result=qualification_stage("installed-identity",action)
+    except BaseException:
+        archive_diagnostic(name,"installed-identity","FAIL","IDENTITY_REFUSED",counts);raise
+    archive_diagnostic(name,"installed-identity","PASS","RUNTIME_PROBED",counts)
+    return result
+
+
+def verify_sdk_installed(identity, policy):
+    try:verify_installed_tools(identity,policy)
+    except BaseException as error:
+        tool=None;trace=error.__traceback__
+        while trace:
+            if trace.tb_frame.f_code.co_name=="verify_installed_tools":tool=trace.tb_frame.f_locals.get("name")
+            trace=trace.tb_next
+        if tool in SDK_DIGESTS:
+            previous=diagnostic_state()["archiveEvidence"][tool];counts={"members":previous["members"],"expandedBytes":previous["expandedBytes"]}
+            archive_diagnostic(tool,"installed-identity","FAIL",error.guard if isinstance(error,ArchiveRefusal) else "IDENTITY_REFUSED",counts,error if isinstance(error,ArchiveRefusal) else None)
+        raise
+    for tool in policy["toolchains"]:
+        previous=diagnostic_state()["archiveEvidence"][tool]
+        archive_diagnostic(tool,"installed-identity","PASS","INSTALLED_VERIFIED",{"members":previous["members"],"expandedBytes":previous["expandedBytes"]})
+
+
+def ci_child_environment():
+    env=launcher.child_environment();value=os.environ.get("LD_LIBRARY_PATH")
+    if value:
+        # This process-local loader path is exclusively the pinned SDK library root.
+        expected=Path(__file__).resolve().parents[1]/"build/api01b/ci-toolchains/python/lib"
+        if value!=str(expected) or any(c in value for c in ("\n","\r",os.pathsep)) or not expected.is_dir() or expected.resolve()!=expected:raise ValueError("Unreviewed private loader path")
+        env["LD_LIBRARY_PATH"]=value
+    return env
 
 
 def download_tool(tool, target):
@@ -1087,7 +1208,7 @@ def download_tool(tool, target):
                 size += len(data)
                 if size > 400*1024**2 or time.monotonic()-start > 600: raise ValueError("SDK download bound")
                 h.update(data); output.write(data)
-    if h.hexdigest() != tool["sha256"]: raise ValueError("SDK archive integrity mismatch")
+    if h.hexdigest() != tool["sha256"]: raise ArchiveRefusal("INTEGRITY_REFUSED")
     return size
 
 
@@ -1099,14 +1220,17 @@ def ci_bootstrap(inputs, expected_source, expected_policy, expected_workflow, ca
     if root.exists(): raise ValueError("Fresh toolchain workspace required")
     root.mkdir(parents=True); installed = {}; tool_dirs = {}
     for name, tool in policy["toolchains"].items():
-        archive = root / (name + (".zip" if tool["kind"] == "zip" else ".tar.gz")); size = download_tool(tool, archive)
+        archive = root / (name + (".zip" if tool["kind"] == "zip" else ".tar.gz"))
+        try: size = download_tool(tool, archive)
+        except BaseException as error:
+            archive_diagnostic(name,"acquisition","FAIL",error.guard if isinstance(error,ArchiveRefusal) else "ACQUISITION_REFUSED",failure=error if isinstance(error,ArchiveRefusal) else None);raise
         if name == "gradle":
             # Same URL hash/path algorithm as the existing Gradle Wrapper; verified distribution is seeded privately.
             value = int.from_bytes(hashlib.md5(tool["url"].encode(), usedforsecurity=False).digest(), "big"); encoded = ""
             while value: value, rem = divmod(value, 36); encoded = "0123456789abcdefghijklmnopqrstuvwxyz"[rem] + encoded
             destination = root / "gradle-user/wrapper/dists/gradle-9.7.1-bin" / encoded
         else: destination = root / name
-        records = qualification_stage("archive-verification", lambda: safe_tool_archive(archive, destination, tool["kind"]))
+        records = qualification_stage("archive-verification", lambda: materialize_approved_sdk(name, archive, destination, tool))
         home = destination / tool["prefix"] if tool["prefix"] else destination
         executable = home / tool["executable"]; key = executable.relative_to(destination).as_posix()
         if key not in records or digest(executable.read_bytes()) != records[key]: raise ValueError("Installed SDK identity mismatch")
@@ -1118,21 +1242,33 @@ def ci_bootstrap(inputs, expected_source, expected_policy, expected_workflow, ca
     alias = tool_dirs["python"] / "bin/python"
     if not alias.exists(): alias.symlink_to("python3.14")
     if alias.resolve() != Path(installed["python"]["executable"]).resolve(): raise ValueError("Unexpected Python alias")
-    env = launcher.child_environment(); temp = root / "tmp"; temp.mkdir()
-    env.update(JAVA_HOME=str(tool_dirs["jdk"]), GRADLE_USER_HOME=str(root/"gradle-user"), TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp))
+    env = ci_child_environment(); temp = root / "tmp"; temp.mkdir()
+    env.update(JAVA_HOME=str(tool_dirs["jdk"]), GRADLE_USER_HOME=str(root/"gradle-user"), TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp), LD_LIBRARY_PATH=str(tool_dirs["python"]/"lib"))
     env["PATH"] = str(tool_dirs["python"]/"bin") + os.pathsep + str(tool_dirs["jdk"]/"bin") + os.pathsep + env.get("PATH", "")
-    py = launcher.command([installed["python"]["executable"], "-B", "-I", "-c", 'import sys,platform,json,ssl;print(json.dumps({"version":platform.python_version(),"implementation":platform.python_implementation(),"machine":platform.machine(),"ssl":ssl.OPENSSL_VERSION}))'], env=env)
-    python_identity = json.loads(py)
-    if python_identity["version"] != "3.14.8" or python_identity["implementation"] != "CPython" or python_identity["machine"] != "x86_64": raise ValueError("Interpreter identity differs")
-    java = launcher.capture([installed["jdk"]["executable"], "-XshowSettings:properties", "-version"], env=env, timeout=30)
-    properties = dict(re.findall(r"^\s*(java.version|java.vendor|java.runtime.version|os.arch)\s*=\s*(.*)$", java.stdout+java.stderr, re.M))
-    if java.returncode or properties.get("java.version") != "25.0.4.1" or properties.get("java.vendor") != "Oracle Corporation" or properties.get("os.arch") != "amd64": raise ValueError("JVM identity differs")
-    gradle = launcher.command([installed["gradle"]["executable"], "--version"], env=env, timeout=120)
-    if not re.search(r"(?m)^Gradle 9\.7\.1\s*$", gradle): raise ValueError("Gradle identity differs")
+    def python_probe():
+        py = launcher.command([installed["python"]["executable"], "-B", "-I", "-c", 'import sys,platform,json,ssl,pathlib,hashlib;paths=sorted({str(pathlib.Path(line.split()[-1]).resolve()) for line in pathlib.Path("/proc/self/maps").read_text().splitlines() if "/libpython3.14.so" in line});print(json.dumps({"version":platform.python_version(),"implementation":platform.python_implementation(),"machine":platform.machine(),"ssl":ssl.OPENSSL_VERSION,"prefix":sys.prefix,"execPrefix":sys.exec_prefix,"sslModule":ssl.__file__,"sharedLibraries":paths,"sharedLibrarySha256":hashlib.sha256(pathlib.Path(paths[0]).read_bytes()).hexdigest() if len(paths)==1 else ""}))'], env=env)
+        python_identity = json.loads(py)
+        if python_identity["version"] != "3.14.8" or python_identity["implementation"] != "CPython" or python_identity["machine"] != "x86_64": raise ValueError("Interpreter identity differs")
+        if any(Path(python_identity[k]).resolve()!=tool_dirs["python"].resolve() for k in ("prefix","execPrefix")) or not Path(python_identity["sslModule"]).resolve().is_relative_to(tool_dirs["python"].resolve()):raise ArchiveRefusal("IDENTITY_REFUSED")
+        expected_library=(tool_dirs["python"]/"lib/libpython3.14.so.1.0").resolve(strict=True)
+        if python_identity["sharedLibraries"]!=[str(expected_library)] or python_identity["sharedLibrarySha256"]!=digest(expected_library.read_bytes()):raise ArchiveRefusal("IDENTITY_REFUSED")
+        return python_identity
+    python_identity=sdk_identity_probe("python",python_probe)
+    def jdk_probe():
+        java = launcher.capture([installed["jdk"]["executable"], "-XshowSettings:properties", "-version"], env=env, timeout=30)
+        properties = dict(re.findall(r"^\s*(java.version|java.vendor|java.runtime.version|os.arch)\s*=\s*(.*)$", java.stdout+java.stderr, re.M))
+        if java.returncode or properties.get("java.version") != "25.0.4.1" or properties.get("java.vendor") != "Oracle Corporation" or properties.get("os.arch") != "amd64": raise ValueError("JVM identity differs")
+        return properties
+    properties=sdk_identity_probe("jdk",jdk_probe)
+    def gradle_probe():
+        gradle = launcher.command([installed["gradle"]["executable"], "--version"], env=env, timeout=120)
+        if not re.search(r"(?m)^Gradle 9\.7\.1\s*$", gradle): raise ValueError("Gradle identity differs")
+        return gradle
+    gradle=sdk_identity_probe("gradle",gradle_probe)
     receipt = {"status": "VERIFIED_PINNED_ACQUISITION_AND_INSTALLED_IDENTITIES", "runner": runner, "installed": installed,
                "pythonRuntime": python_identity, "javaRuntime": properties, "gradleRuntime": "9.7.1",
-               "environment": {k: env[k] for k in ("JAVA_HOME", "GRADLE_USER_HOME", "TEMP", "TMP", "TMPDIR")}}
-    qualification_stage("installed-identity", lambda: verify_installed_tools(receipt, policy))
+               "environment": {k: env[k] for k in ("JAVA_HOME", "GRADLE_USER_HOME", "TEMP", "TMP", "TMPDIR", "LD_LIBRARY_PATH")}}
+    qualification_stage("installed-identity", lambda: verify_sdk_installed(receipt, policy))
     record_tool_identities(receipt)
     write_ci_json("build/api01b/ci-toolchains/identity.json", receipt)
     return receipt
@@ -1174,17 +1310,23 @@ def verify_installed_tools(identity, policy):
                     if item.isfile():
                         target=destination/PurePosixPath(item.name)
                         if not target.resolve().is_relative_to(root.resolve()) or digest(target.read_bytes())!=digest(t.extractfile(item).read()):raise ValueError("Installed SDK file changed")
+        plan=archive_plan(archive,tool["kind"],tool["prefix"])
+        for member,entry in plan["entries"].items():
+            target=destination/member
+            if entry["type"]=="symlink":
+                if not target.is_symlink() or target.readlink().as_posix()!=entry["link"] or target.resolve(strict=True)!=(destination/entry["resolved"]).resolve(strict=True):raise ArchiveRefusal("IDENTITY_REFUSED","symlink",member)
+            elif entry["type"]=="file" and (target.is_symlink() or not target.is_file()):raise ArchiveRefusal("IDENTITY_REFUSED","file",member)
         path = Path(record["executable"])
         if (record["archiveSha256"] != tool["sha256"] or record["version"] != tool["version"]
                 or record["executableSha256"] != expected or not path.resolve().is_relative_to(root.resolve())
                 or digest(path.read_bytes()) != expected): raise ValueError("Installed tool is not pinned archive executable")
     expected_environment = {"JAVA_HOME":identity["installed"]["jdk"]["home"], "GRADLE_USER_HOME":str(root/"gradle-user"),
-                            "TEMP":str(root/"tmp"), "TMP":str(root/"tmp"), "TMPDIR":str(root/"tmp")}
+                            "TEMP":str(root/"tmp"), "TMP":str(root/"tmp"), "TMPDIR":str(root/"tmp"), "LD_LIBRARY_PATH":str(Path(identity["installed"]["python"]["home"])/"lib")}
     if identity["environment"] != expected_environment: raise ValueError("Unreviewed tool/cache/temp locations")
 
 
 def ci_fixed_run(args, name, timeout=1800):
-    result = launcher.capture(args, env=launcher.child_environment(), timeout=timeout)
+    result = launcher.capture(args, env=ci_child_environment(), timeout=timeout)
     data = (result.stdout+result.stderr).encode()
     if launcher.SENSITIVE.search(data): raise ValueError("Sensitive CI output refused")
     log = ci_output("build/api01b/ci-hosted/"+name+".log"); log.parent.mkdir(parents=True, exist_ok=True)
@@ -1237,7 +1379,7 @@ def verify_ci(inputs, image, expected_source=None, expected_policy=None, expecte
     if image != policy["images"]["postgres"]: raise ValueError("Exact approved image required")
     identity = load(checked_local_file("build/api01b/ci-toolchains/identity.json", evidence=True))
     if identity["runner"] != runner or identity["status"] != "VERIFIED_PINNED_ACQUISITION_AND_INSTALLED_IDENTITIES": raise ValueError("Toolchain receipt belongs to other source/runner")
-    qualification_stage("installed-identity", lambda: verify_installed_tools(identity, policy))
+    qualification_stage("installed-identity", lambda: verify_sdk_installed(identity, policy))
     for item in identity["installed"].values():
         path = Path(item["executable"])
         if not path.resolve().is_relative_to((ROOT/"build/api01b/ci-toolchains").resolve()) or digest(path.read_bytes()) != item["executableSha256"]: raise ValueError("Installed tool modified")
@@ -1344,7 +1486,7 @@ def stable_regular_bytes(path, limit=65536):
 def diagnostic_state():
     path=ci_output("build/api01b/ci-hosted/diagnostic-state.json");binding=qualification_binding()
     if not path.exists():
-        value={"binding":binding,"stages":{stage:{"state":"NOT_RUN","reason":"NOT_STARTED"} for stage in QUALIFICATION_STAGES},"counts":{"formCases":0,"freshWitnesses":0,"pendingDecisions":24,"publicationHolds":305},"observedIdentities":{},"observedRuntime":{}}
+        value={"binding":binding,"stages":{stage:{"state":"NOT_RUN","reason":"NOT_STARTED"} for stage in QUALIFICATION_STAGES},"counts":{"formCases":0,"freshWitnesses":0,"pendingDecisions":24,"publicationHolds":305},"observedIdentities":{},"observedRuntime":{},"archiveEvidence":{}}
         value["stages"]["cleanup-artifact-safety"]={"state":"UNKNOWN","reason":"NOT_OBSERVED"}
         return value
     value=json.loads(stable_regular_bytes(path),object_pairs_hook=pairs_unique)
@@ -1354,7 +1496,7 @@ def diagnostic_state():
 
 
 def validate_diagnostic_payload(value):
-    if set(value)!={"binding","stages","counts","observedIdentities","observedRuntime"} or value["binding"]!=qualification_binding(): raise ValueError("Diagnostic schema/binding differs")
+    if set(value)!={"binding","stages","counts","observedIdentities","observedRuntime","archiveEvidence"} or value["binding"]!=qualification_binding(): raise ValueError("Diagnostic schema/binding differs")
     if set(value["stages"])!=set(QUALIFICATION_STAGES): raise ValueError("Unexpected diagnostic stage")
     for item in value["stages"].values():
         if set(item)!={"state","reason"} or item["state"] not in DIAGNOSTIC_STATES or item["reason"] not in DIAGNOSTIC_CODES: raise ValueError("Diagnostic enum differs")
@@ -1366,13 +1508,24 @@ def validate_diagnostic_payload(value):
         count=value["counts"][name]
         if type(count)!=int or not 0<=count<=maximum: raise ValueError("Unbounded diagnostic count")
     if value["counts"]["pendingDecisions"]!=24 or value["counts"]["publicationHolds"]!=305: raise ValueError("Acceptance boundary changed")
-    allowed={"jdkArchive","gradleArchive","pythonArchive","jdkExecutable","gradleExecutable","pythonExecutable","postgresImage","redoclyImage"}
+    allowed={"jdkArchive","gradleArchive","pythonArchive","jdkExecutable","gradleExecutable","pythonExecutable","postgresImage","redoclyImage","pythonSharedLibrary"}
     if not set(value["observedIdentities"])<=allowed: raise ValueError("Unapproved identity field")
     if any(not re.fullmatch(r"[a-f0-9]{64}",v) for v in value["observedIdentities"].values()): raise ValueError("Invalid identity digest")
     runtime=value["observedRuntime"]
     if not set(runtime)<={"python","jdk","gradle","dockerClient","dockerServer","compose","ImageOS","ImageVersion"}:raise ValueError("Unexpected runtime identity")
     for key,item in runtime.items():
         if not isinstance(item,str) or len(item)>64 or not (item=="ubuntu24" if key=="ImageOS" else re.fullmatch(r"v?[0-9]+(?:\.[0-9]+){1,5}(?:[-+](?:rc|beta|ea)[0-9]+)?",item)):raise ValueError("Unapproved runtime version")
+    evidence=value["archiveEvidence"]
+    if not isinstance(evidence,dict) or not set(evidence)<=set(SDK_DIGESTS):raise ValueError("Unknown archive diagnostic tool")
+    for name,record in evidence.items():
+        if set(record)!={"tool","archiveSha256","phase","state","guard","memberType","memberIdentity","members","expandedBytes"}:raise ValueError("Unknown archive diagnostic field")
+        if record["tool"]!=name or record["archiveSha256"]!=SDK_DIGESTS[name] or record["phase"] not in {"acquisition","validation","materialization","installed-identity"} or record["state"] not in {"PASS","FAIL","UNKNOWN"} or record["guard"] not in ARCHIVE_GUARDS:raise ValueError("Archive diagnostic identity/enum mismatch")
+        pass_guards={"validation":{"VALIDATED"},"materialization":{"MATERIALIZED"},"installed-identity":{"RUNTIME_PROBED","INSTALLED_VERIFIED"},"acquisition":set()}
+        positive=set().union(*pass_guards.values())
+        if record["state"]=="PASS" and record["guard"] not in pass_guards[record["phase"]] or record["state"]!="PASS" and record["guard"] in positive:raise ValueError("Archive diagnostic disposition mismatch")
+        if record["memberType"] not in {"none","directory","file","symlink","hardlink","special"} or not re.fullmatch(r"(?:[a-f0-9]{64})?",record["memberIdentity"]):raise ValueError("Unsafe archive member diagnostic")
+        for key,maximum in (("members",100000),("expandedBytes",2*1024**3)):
+            if type(record[key])!=int or not 0<=record[key]<=maximum:raise ValueError("Unbounded archive diagnostic")
     return value
 
 
@@ -1411,14 +1564,15 @@ def record_tool_identities(identity):
         state["observedIdentities"][key+"Executable"]=record["executableSha256"]
         state["observedRuntime"][key]=record["version"]
     state["observedRuntime"].update({key:identity["runner"][key] for key in ("ImageOS","ImageVersion")})
+    state["observedIdentities"]["pythonSharedLibrary"]=identity["pythonRuntime"]["sharedLibrarySha256"]
     store_diagnostic(state)
 
 
 def audit_qualification_summaries():
     """Independent strict content/path/current-run audit before the two-path upload."""
     state=diagnostic_state();validate_diagnostic_payload(state)
-    summary={"schema":1,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD"}
-    identities={"schema":1,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"]}
+    summary={"schema":2,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD"}
+    identities={"schema":2,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"],"archiveEvidence":state["archiveEvidence"]}
     for relative,value in zip(SAFE_SUMMARIES,(summary,identities)):write_ci_json(relative,value)
     return validate_qualification_summaries()
 
@@ -1432,10 +1586,10 @@ def validate_qualification_summaries():
         values.append(value);records[relative]=digest(data)
     summary,identities=values
     if (set(summary)!={"schema","binding","stages","counts","compatibility","publication"}
-            or type(summary["schema"])!=int or summary["schema"]!=1 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
-            or set(identities)!={"schema","binding","observedIdentities","observedRuntime"} or type(identities["schema"])!=int or identities["schema"]!=1
+            or type(summary["schema"])!=int or summary["schema"]!=2 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
+            or set(identities)!={"schema","binding","observedIdentities","observedRuntime","archiveEvidence"} or type(identities["schema"])!=int or identities["schema"]!=2
             or summary["binding"]!=identities["binding"]):raise ValueError("Unsafe summary schema")
-    payload={"binding":summary["binding"],"stages":summary["stages"],"counts":summary["counts"],"observedIdentities":identities["observedIdentities"],"observedRuntime":identities["observedRuntime"]}
+    payload={"binding":summary["binding"],"stages":summary["stages"],"counts":summary["counts"],"observedIdentities":identities["observedIdentities"],"observedRuntime":identities["observedRuntime"],"archiveEvidence":identities["archiveEvidence"]}
     validate_diagnostic_payload(payload)
     if payload!=diagnostic_state(): raise ValueError("Summary not exact current invocation")
     for relative in SAFE_SUMMARIES:
@@ -1451,10 +1605,10 @@ def activate_ci_environment():
     binding=qualification_binding();runner=identity.get("runner",{})
     for key,other in (("sourceCommit","sourceCommit"),("workflowCommit","workflowCommit"),("sourceFingerprint","sourceFingerprint"),("ciPolicyFingerprint","policyFingerprint"),("workflowSha256","workflowSha256")):
         if runner.get(key)!=binding[other]:raise ValueError("Activation receipt belongs to another invocation source")
-    verify_installed_tools(identity,ci_manifest())
+    verify_sdk_installed(identity,ci_manifest())
     root=ci_output("build/api01b/ci-toolchains").resolve(strict=True)
     values=identity["environment"]
-    if set(values)!={"JAVA_HOME","GRADLE_USER_HOME","TEMP","TMP","TMPDIR"}:raise ValueError("Activation environment keys differ")
+    if set(values)!={"JAVA_HOME","GRADLE_USER_HOME","TEMP","TMP","TMPDIR","LD_LIBRARY_PATH"}:raise ValueError("Activation environment keys differ")
     def directory(value):
         if not isinstance(value,str) or any(c in value for c in "\r\n\x00") or len(value)>2048:raise ValueError("Unsafe activation value")
         p=Path(value)
@@ -1484,7 +1638,7 @@ def activate_ci_environment():
             if not stat.S_ISREG(opened.st_mode) or opened.st_nlink!=1 or (opened.st_dev,opened.st_ino)!=(before.st_dev,before.st_ino):raise ValueError("Command file changed")
             with os.fdopen(fd,"ab",closefd=False) as output:output.write(payload.encode());output.flush()
         finally:os.close(fd)
-    return {"environmentKeys":5,"pathEntries":2}
+    return {"environmentKeys":6,"pathEntries":2}
 
 
 def verify_expected_parity_block(run, policy):
