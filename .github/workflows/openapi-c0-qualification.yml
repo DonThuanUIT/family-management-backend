@@ -1,0 +1,490 @@
+# R3 REVIEW ONLY: source SHA placeholder is deliberately fail-closed until a separately approved local source commit.
+# REVIEW ARTIFACT ONLY. Not installed, published or authorized to execute.
+# Local source commit filled; publication/execution still require separate approval.
+# Then create a workflow-only child commit on qualification/api01c-c0-r3.
+name: API-01C C0 temporary qualification
+
+on:
+  push:
+    branches: [qualification/api01c-c0-r3]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api01c-c0-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  c0-qualification:
+    if: github.repository == 'DonThuanUIT/family-management-backend' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      APPROVED_SOURCE_SHA: 3890d615d7daf67af6b65f0c35249f9441354eb3
+      APPROVED_BASE_SHA: 96ceef2ac3ff128a5aebac10af26a2933aadcff3
+      APPROVED_POLICY_SHA256: 89d0f231307cbac0e323f2166fe1664e73251543982bd3e624b234e05b033608
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Require completed publication review
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$GITHUB_REF" == 'refs/heads/qualification/api01c-c0-r3' ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.APPROVED_SOURCE_SHA }}
+          path: c0-source
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: c0-orchestration
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Verify immutable execution source and workflow-only orchestration
+        id: verify_source
+        run: |
+          set -euo pipefail
+          [[ "$(git -C c0-source rev-parse HEAD)" == "$APPROVED_SOURCE_SHA" ]]
+          [[ "$(git -C c0-source rev-parse HEAD^)" == 'a62cd87f0ab18d4c7e2c069b41cd2cf0607bf400' ]]
+          [[ "$(git -C c0-orchestration rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git -C c0-orchestration rev-parse HEAD^)" == "$APPROVED_SOURCE_SHA" ]]
+          for checkout in c0-source c0-orchestration; do
+            for object in "$APPROVED_BASE_SHA" 'a62cd87f0ab18d4c7e2c069b41cd2cf0607bf400' "$APPROVED_SOURCE_SHA"; do
+              git -C "$checkout" cat-file -e "$object^{commit}"
+            done
+            git -C "$checkout" merge-base --is-ancestor "$APPROVED_BASE_SHA" "$APPROVED_SOURCE_SHA"
+          done
+          [[ "$(git -C c0-orchestration diff --name-only "$APPROVED_SOURCE_SHA" "$GITHUB_SHA")" == '.github/workflows/openapi-c0-qualification.yml' ]]
+          cd c0-source
+          git diff --exit-code
+          git diff --cached --exit-code
+          cat > "$RUNNER_TEMP/c0-source.sha256" <<'HASHES'
+          89d0f231307cbac0e323f2166fe1664e73251543982bd3e624b234e05b033608  ci/openapi-governance.json
+          ba6ae79c6b1ae466e34ec2218952a4e445bde66435e1ecf597c42772759693f6  scripts/contract-governance.py
+          593da1786bbef0d83165b716ff89424e8468924469103cc88ba197d131f10d92  scripts/tests/test_contract_governance.py
+          7341dfbdc400a2eba2580cf813d363280f06690daefd321c60e1bd41b2a48158  docs/testing/openapi-contract-governance.md
+          HASHES
+          sha256sum --check "$RUNNER_TEMP/c0-source.sha256"
+          changed="$(git diff --name-only "$APPROVED_BASE_SHA" "$APPROVED_SOURCE_SHA" | LC_ALL=C sort)"
+          expected="$(cut -d' ' -f3- "$RUNNER_TEMP/c0-source.sha256" | LC_ALL=C sort)"
+          [[ "$changed" == "$expected" ]]
+          printf '843f6410c0ab14e185e17b1b1b08149fb0efdd99830262741913633cd94cdc15  -\n' > "$RUNNER_TEMP/c0-manual.sha256"
+          git show "$APPROVED_BASE_SHA:docker/swagger/openapi.yaml" | sha256sum --check "$RUNNER_TEMP/c0-manual.sha256"
+      - id: python_setup
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+          check-latest: false
+      - name: Acquire exact tools before offline execution
+        id: acquire
+        run: |
+          set -euo pipefail
+          phase=C0_ACQUIRE_PREFLIGHT_FAILED
+          trap 'rc=$?; printf "::error::%s\n" "$phase"; exit "$rc"' ERR
+          [[ "$(python -c 'import platform; print(platform.python_version())')" == '3.12.12' ]]
+          [[ "$(uname -m)" == 'x86_64' ]]
+          root="$RUNNER_TEMP/api01c-c0-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 "$root"
+          mkdir -m 700 "$root/tools" "$root/home" "$root/private"
+          archive="$root/tools/oasdiff_1.42.0_linux_amd64.tar.gz"
+          phase=C0_ACQUIRE_ARCHIVE_DOWNLOAD_FAILED
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            'https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_amd64.tar.gz' -o "$archive" > "$root/private/archive-download.log" 2>&1
+          phase=C0_ACQUIRE_ARCHIVE_CHECKSUM_FAILED
+          printf '38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462  %s\n' "$archive" | sha256sum --check > "$root/private/archive-checksum.log" 2>&1
+          printf 'C0_ARCHIVE_CHECKSUM_VERIFIED\n'
+          phase=C0_ACQUIRE_REDOCLY_PULL_FAILED
+          docker --context default pull 'redocly/cli@sha256:912aba196b6879cf69b872946c89db937ea4ef663670cfae5a1dc87f743978fc' > "$root/private/image-acquisition.log" 2>&1
+          phase=C0_ACQUIRE_REDOCLY_INSPECT_FAILED
+          docker --context default image inspect 'redocly/cli@sha256:912aba196b6879cf69b872946c89db937ea4ef663670cfae5a1dc87f743978fc' > "$root/private/image-identity.json"
+          trap - ERR
+      - name: DB-free protocol regression
+        id: regression
+        working-directory: c0-source
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/api01c-c0-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python -B -m unittest discover -s scripts/tests -p 'test_*.py' -v > "$root/private/python-normal.log" 2>&1
+          python -B -O -m unittest discover -s scripts/tests -p test_contract_governance.py -v > "$root/private/python-optimized.log" 2>&1
+      - name: Actual Linux binary and official manual qualification offline
+        id: qualify
+        working-directory: c0-source
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/api01c-c0-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python_bin="$(command -v python)"
+          python_dir="$(dirname "$python_bin")"
+          host_netns="$(readlink /proc/self/ns/net)"
+          set +e
+          sudo -n unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
+            env -i PATH="$python_dir:/usr/bin:/bin" LD_LIBRARY_PATH="$python_dir/../lib" HOME="$root/home" PYTHONDONTWRITEBYTECODE=1 \
+            "$python_bin" -B scripts/tests/test_contract_governance.py --actual-linux \
+            --repo "$PWD" --source-revision "$APPROVED_SOURCE_SHA" --manual-revision "$APPROVED_BASE_SHA" \
+            --policy-sha256 "$APPROVED_POLICY_SHA256" --host-netns "$host_netns" \
+            --archive "$root/tools/oasdiff_1.42.0_linux_amd64.tar.gz" \
+            --invocation "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --output "$root/qualification" \
+            > "$root/private/qualification-console.log" 2>&1
+          status=$?
+          set -e
+          if [[ "$status" -ne 0 ]]; then
+            if [[ -f "$root/qualification/derived/result.json" ]]; then
+              printf "::error::C0_QUALIFICATION_REPORTED_FAILURE\n"
+            else
+              printf "::error::C0_QUALIFICATION_STARTUP_FAILED\n"
+            fi
+            exit "$status"
+          fi
+      - name: Retain safe early-stage failure codes
+        if: ${{ always() }}
+        env:
+          VERIFY_STATUS: ${{ steps.verify_source.outcome }}
+          PYTHON_STATUS: ${{ steps.python_setup.outcome }}
+          ACQUIRE_STATUS: ${{ steps.acquire.outcome }}
+          REGRESSION_STATUS: ${{ steps.regression.outcome }}
+          QUALIFICATION_STATUS: ${{ steps.qualify.outcome }}
+        run: |
+          set -euo pipefail
+          case "$VERIFY_STATUS" in failure|cancelled) printf '::error::C0_SOURCE_VERIFICATION_FAILED\n';; esac
+          case "$PYTHON_STATUS" in failure|cancelled) printf '::error::C0_PYTHON_SETUP_FAILED\n';; esac
+          case "$ACQUIRE_STATUS" in failure|cancelled) printf '::error::C0_ACQUISITION_FAILED\n';; esac
+          case "$REGRESSION_STATUS" in failure|cancelled) printf '::error::C0_PYTHON_REGRESSION_FAILED\n';; esac
+          case "$QUALIFICATION_STATUS" in
+            failure|cancelled)
+              root="$RUNNER_TEMP/api01c-c0-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+              if [[ -f "$root/qualification/derived/result.json" ]]; then
+                printf '::error::C0_QUALIFICATION_REPORTED_FAILURE\n'
+              else
+                printf '::error::C0_QUALIFICATION_STARTUP_OR_MISSING_RESULT\n'
+              fi;;
+            skipped|'') printf '::notice::C0_QUALIFICATION_NOT_REACHED\n';;
+          esac
+      - name: Recover safe diagnostics and strictly audit derived reports
+        id: audit
+        if: ${{ always() && steps.qualify.outcome != 'skipped' }}
+        working-directory: c0-source
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/api01c-c0-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python -B - --report-root "$root/qualification" --allowed-root "$root" --source-root "$PWD" \
+            --source-sha "$APPROVED_SOURCE_SHA" --policy-sha256 "$APPROVED_POLICY_SHA256" \
+            --invocation "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" <<'C0_R3_DIAGNOSTIC_BODY'
+          """Reviewed workflow inline body. Diagnostics are never a compatibility verdict."""
+          import argparse
+          import hashlib
+          import importlib.util
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import stat
+          import sys
+
+          SOURCE = "3890d615d7daf67af6b65f0c35249f9441354eb3"
+          POLICY = "89d0f231307cbac0e323f2166fe1664e73251543982bd3e624b234e05b033608"
+          MODULES = {
+              "QUALIFICATION_TESTS": ("scripts/tests/test_contract_governance.py", "593da1786bbef0d83165b716ff89424e8468924469103cc88ba197d131f10d92"),
+              "GOVERNANCE_HELPER": ("scripts/contract-governance.py", "ba6ae79c6b1ae466e34ec2218952a4e445bde66435e1ecf597c42772759693f6"),
+          }
+          LIMIT = 8388608
+          HEX = re.compile(r"[a-f0-9]{64}\Z")
+          FUNCTIONS = {"audit_actual_reports", "validate_recoverable_evidence", "expected_case_observation", "report_bytes", "require", "manual_snapshot", "git_blob", "strict_json", "unique_pairs", "read_file", "canonical", "validate_process_diagnostic", "semantic_determinism", "semantic_receipt", "native_probe_pass"}
+          KEYS = set("executionDiagnostics native101Disposition authorization nodeVersion nodeBinarySha256 inputReadable outputWritable nativeDiagnostics stageDiagnostics diagnostic category expectedExits observedExit stdoutClass stderrClass stdoutSha256 stderrSha256".split()) | set("schemaVersion scope invocation outcome identities passed failed notRun diagnostic evidence sourceRevision policySha256 pythonVersion pythonBinarySha256 archiveSha256 binarySha256 breakingHelpSha256 validateHelpSha256 diffHelpSha256 schemaSha256 manualReceiptSha256 stage reason case tool redocly manual comparisons determinism cleanup limitations version versionOutputSha256 imageSha256 imageId parserVersion sourceYamlSha256 sourceManifestSha256 files references configRevision configSha256 validatorVersion guardSha256 bundleSha256 validation id sha256 blob bytes from target yamlExit yamlReportSha256 jsonExit jsonReportSha256 receipt code baseSha256 candidateSha256 childExits changes severity diffEmpty manualInputs referencedManifestSha256 validatorImageSha256 yamlValidationReportSha256 jsonValidationReportSha256 leftSha256 rightSha256 status resources inspectExit removeExit abnormalCleanup hostileProcessContainment cleanupScope cases observed".split())
+
+
+          class Rejected(Exception):
+              def __init__(self, code):
+                  self.code = code
+
+
+          def need(condition, code):
+              if not condition:
+                  raise Rejected(code)
+
+
+          def emit(kind, args, **fields):
+              # Only hand-constructed records; no arbitrary parsed object/exception serialization.
+              record = {"label": "UNVERIFIED_REPORTED_OBSERVATIONS", "kind": kind,
+                        "invocation": args.invocation, "sourceRevision": SOURCE, "policySha256": POLICY}
+              record.update(fields)
+              print(json.dumps(record, sort_keys=True, ensure_ascii=True, allow_nan=False, separators=(",", ":")))
+
+
+          def no_links(path):
+              for component in (path, *path.parents):
+                  try:
+                      info = component.lstat()
+                  except FileNotFoundError:
+                      continue
+                  need(not stat.S_ISLNK(info.st_mode) and not (getattr(info, "st_file_attributes", 0) & 0x400), "PATH_LINK_REJECTED")
+                  need(not stat.S_ISREG(info.st_mode) or info.st_nlink == 1, "FILE_LINK_REJECTED")
+
+
+          def checked_roots(args):
+              root, allowed = Path(args.report_root), Path(args.allowed_root)
+              need(root.is_absolute() and allowed.is_absolute(), "PATH_REJECTED")
+              need(".." not in root.parts and ".." not in allowed.parts, "PATH_REJECTED")
+              no_links(allowed); no_links(root)
+              need(root == allowed / "qualification", "PATH_REJECTED")
+              for name in ("result.json", "changes.json", "summary.md"):
+                  no_links(root / "derived" / name)
+              return root
+
+
+          def bounded_file(path, missing_code):
+              no_links(path)
+              try:
+                  info = path.lstat()
+                  need(stat.S_ISREG(info.st_mode), "FILE_TYPE_REJECTED")
+                  fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+              except FileNotFoundError:
+                  raise Rejected(missing_code) from None
+              except OSError:
+                  raise Rejected("FILE_READ_REJECTED") from None
+              try:
+                  first = os.fstat(fd)
+                  need(stat.S_ISREG(first.st_mode), "FILE_TYPE_REJECTED")
+                  need(first.st_nlink == 1, "FILE_LINK_REJECTED")
+                  need(first.st_size <= LIMIT, "INPUT_OVERSIZED")
+                  with os.fdopen(fd, "rb", closefd=False) as stream:
+                      data = stream.read(LIMIT + 1)
+                  last = os.fstat(fd)
+                  need(len(data) <= LIMIT, "INPUT_OVERSIZED")
+                  need((first.st_dev, first.st_ino, first.st_size, first.st_mtime_ns) ==
+                       (last.st_dev, last.st_ino, last.st_size, last.st_mtime_ns), "FILE_CHANGED")
+                  return data
+              finally:
+                  os.close(fd)
+
+
+          def unique(pairs):
+              result = {}
+              for key, value in pairs:
+                  need(key not in result, "JSON_DUPLICATE_KEY")
+                  result[key] = value
+              return result
+
+
+          def parse(data):
+              def invalid(_):
+                  raise Rejected("JSON_INVALID")
+              try:
+                  return json.loads(data.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid)
+              except (UnicodeError, ValueError, RecursionError):
+                  raise Rejected("JSON_INVALID") from None
+
+
+          def trusted_module(args):
+              source_root = Path(args.source_root)
+              need(source_root.is_absolute() and ".." not in source_root.parts, "SOURCE_BINDING_REJECTED")
+              paths = {}
+              for module_id, (relative, expected) in MODULES.items():
+                  path = source_root / relative
+                  data = bounded_file(path, "SOURCE_BINDING_REJECTED")
+                  need(hashlib.sha256(data).hexdigest() == expected, "SOURCE_BINDING_REJECTED")
+                  paths[module_id] = path
+              policy_bytes = bounded_file(source_root / "ci/openapi-governance.json", "SOURCE_BINDING_REJECTED")
+              need(hashlib.sha256(policy_bytes).hexdigest() == POLICY, "SOURCE_BINDING_REJECTED")
+              spec = importlib.util.spec_from_file_location("_trusted_c0_r2_diagnostic", paths["QUALIFICATION_TESTS"])
+              module = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(module)
+              return module, paths
+
+
+          def generic_guard(value, allowed_values, budget, depth=0):
+              budget[0] += 1
+              need(budget[0] <= 100000 and depth <= 16, "INPUT_COMPLEXITY_REJECTED")
+              if value is None or type(value) is bool:
+                  return
+              if type(value) is int:
+                  need(-2147483648 <= value <= 4294967295, "UNSAFE_VALUE_REJECTED")
+              elif type(value) is str:
+                  need(len(value) <= 256 and (value in allowed_values or bool(re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}|\d{1,16}-\d{1,8}|\d{1,6}\.\d{1,6}\.\d{1,6}", value))), "UNSAFE_VALUE_REJECTED")
+              elif type(value) is list:
+                  need(len(value) <= 10000, "INPUT_COMPLEXITY_REJECTED")
+                  for item in value:
+                      generic_guard(item, allowed_values, budget, depth + 1)
+              elif type(value) is dict:
+                  need(set(value) <= KEYS, "UNSAFE_FIELD_REJECTED")
+                  for item in value.values():
+                      generic_guard(item, allowed_values, budget, depth + 1)
+              else:
+                  raise Rejected("UNSAFE_VALUE_REJECTED")
+
+
+          def sanitize(root, args, trusted):
+              raw_result = bounded_file(root / "derived/result.json", "RESULT_MISSING")
+              raw_changes = bounded_file(root / "derived/changes.json", "CHANGES_MISSING")
+              result, changes = parse(raw_result), parse(raw_changes)
+              need(type(result) is dict and type(changes) is dict, "TOP_LEVEL_REJECTED")
+              need(type(result.get("schemaVersion")) is int and result["schemaVersion"] == 2 and
+                   type(changes.get("schemaVersion")) is int and changes["schemaVersion"] == 2, "SCHEMA_REJECTED")
+              ids = result.get("identities")
+              need(type(ids) is dict and result.get("invocation") == args.invocation and
+                   ids.get("sourceRevision") == SOURCE and ids.get("policySha256") == POLICY, "IDENTITY_MISMATCH")
+              need(result.get("scope") == "C0_ACTUAL_LINUX_QUALIFICATION" and type(result.get("outcome")) is str and result["outcome"] in {"PASS", "FAIL"}, "OUTCOME_REJECTED")
+              for key in ("passed", "failed", "notRun"):
+                  need(type(result.get(key)) is int and 0 <= result[key] <= 32, "COUNT_REJECTED")
+              diag = result.get("diagnostic")
+              case_ids = trusted.expected_actual_cases()
+              need(result.get("evidence", {}).get("native101Disposition") == trusted.NATIVE101_DISPOSITION, "DIAGNOSTIC_REJECTED")
+              need(type(diag) is dict and set(diag) == {"stage", "reason", "case"}, "DIAGNOSTIC_REJECTED")
+              need(type(diag["stage"]) is str and diag["stage"] in trusted.STAGES and
+                   type(diag["reason"]) is str and diag["reason"] in trusted.REASONS and
+                   type(diag["case"]) is str and diag["case"] in case_ids | {"NONE"}, "DIAGNOSTIC_REJECTED")
+              cases = changes.get("cases")
+              need(type(cases) is list and len(cases) <= 32, "CASE_COUNT_REJECTED")
+              expected = {n: outcome for n, _, outcome in trusted.golden_documents()[1]}
+              expected.update({"UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED": "TOOL_FAILED", "OFFICIAL_MANUAL_YAML_JSON_OASDIFF": "NON_BREAKING_DECLARED_CONTRACT"})
+              for name in ("PROVENANCE_FAILURE", "MISSING_TOOL", "TOOL_ARCHIVE_INTEGRITY"):
+                  expected[name] = "PROVENANCE_FAILED"
+              safe_cases, seen = [], set()
+              for c in cases:
+                  need(type(c) is dict and set(c) == {"id", "passed", "observed", "childExits", "reason"}, "CASE_REJECTED")
+                  need(type(c["id"]) is str and c["id"] in case_ids and c["id"] not in seen, "CASE_ID_REJECTED")
+                  seen.add(c["id"])
+                  need(type(c["passed"]) is bool and type(c["observed"]) is str and c["observed"] in trusted.g.OUTCOMES | {"CHECK", "REJECTED", "NOT_RUN"}, "CASE_VALUE_REJECTED")
+                  need(type(c["reason"]) is str and c["reason"] in {"MATCH", "MISMATCH", "NOT_RUN"}, "CASE_REASON_REJECTED")
+                  need(type(c["childExits"]) is list and len(c["childExits"]) <= 10 and all(type(x) is int and -2147483648 <= x <= 4294967295 for x in c["childExits"]), "CASE_EXITS_REJECTED")
+                  safe_cases.append({"caseId": c["id"], "expected": expected.get(c["id"], "CHECK"), "observed": c["observed"],
+                                     "reason": c["reason"], "reportedPassed": c["passed"], "childExits": list(c["childExits"])})
+              allowed = set(trusted.NATIVE101_DISPOSITION.values()) | trusted.g.INVOCATIONS | trusted.g.PROCESS_REASONS | trusted.g.STREAM_CLASSES | set(trusted.NATIVE_PROBES) | trusted.REASONS | trusted.STAGES | trusted.CLEANUP_STATES | trusted.g.OUTCOMES | trusted.g.SAFE_CODES | case_ids | {
+                  "PASS", "FAIL", "NONE", "CHECK", "REJECTED", "NOT_RUN", "UNKNOWN", "MATCH", "MISMATCH", "ERR", "WARN", "EQUAL", "DIFFERENT",
+                  "OWNED_RESOURCES_ONLY", "C0_ACTUAL_LINUX_QUALIFICATION", "C0_QUALIFICATION_ONLY", "REPEAT_BREAKING", "MANUAL_1", "MANUAL_2"}
+              generic_guard(result, allowed, [0]); generic_guard(changes, allowed, [0])
+              summary = {"reportedOutcome": result["outcome"], "stage": diag["stage"], "reason": diag["reason"], "caseId": diag["case"],
+                         "reportedCaseCount": len(safe_cases), "resultSha256": hashlib.sha256(raw_result).hexdigest(),
+                         "changesSha256": hashlib.sha256(raw_changes).hexdigest()}
+              process_records = []
+              evidence = result.get("evidence", {})
+              for key in ("nativeDiagnostics", "stageDiagnostics"):
+                  rows = evidence.get(key, [])
+                  need(type(rows) is list and len(rows) <= 64, "DIAGNOSTIC_REJECTED")
+                  for row in rows:
+                      need(type(row) is dict and set(row) == {"id", "diagnostic"}, "DIAGNOSTIC_REJECTED")
+                      need(row["id"] in (set(trusted.NATIVE_PROBES) if key == "nativeDiagnostics" else set(trusted.REFERENCE_REASONS) | {"MANUAL_1", "MANUAL_2"}), "DIAGNOSTIC_REJECTED")
+                      trusted.g.validate_process_diagnostic(row["diagnostic"])
+                      process_records.append({"probeId": row["id"], **row["diagnostic"]})
+              for row in evidence.get("comparisons", []):
+                  need(row["id"] in case_ids | {"REPEAT_BREAKING", "MANUAL_1", "MANUAL_2"}, "DIAGNOSTIC_REJECTED")
+                  for d in row["receipt"].get("executionDiagnostics", []):
+                      trusted.g.validate_process_diagnostic(d)
+                      process_records.append({"probeId": row["id"], **d})
+              need(len(process_records) <= 128, "DIAGNOSTIC_REJECTED")
+              return summary, sorted(safe_cases, key=lambda c: c["caseId"]), process_records
+
+
+          def audit_exception(error, paths):
+              category = "OTHER_ERROR"
+              for cls, label in ((json.JSONDecodeError, "JSON_ERROR"), (ValueError, "VALUE_ERROR"), (TypeError, "TYPE_ERROR"),
+                                 (KeyError, "KEY_ERROR"), (IndexError, "INDEX_ERROR"), (AttributeError, "ATTRIBUTE_ERROR"),
+                                 (OSError, "OS_ERROR"), (RecursionError, "RECURSION_ERROR")):
+                  if isinstance(error, cls):
+                      category = label
+                      break
+              chosen = None
+              tb = error.__traceback__
+              while tb:
+                  for module_id, path in paths.items():
+                      if Path(tb.tb_frame.f_code.co_filename) == path and tb.tb_frame.f_code.co_name in FUNCTIONS and tb.tb_frame.f_code.co_name != "require":
+                          chosen = (module_id, tb.tb_frame.f_code.co_name, tb.tb_lineno)
+                  tb = tb.tb_next
+              if chosen is None:
+                  chosen = ("NONE", "NONE", 0)
+              return {"stage": "AUDIT", "reason": "STRICT_AUDIT_REJECTED", "exceptionCategory": category,
+                      "sourceModule": chosen[0], "sourceFunction": chosen[1], "sourceLine": chosen[2],
+                      "sourceFileSha256": MODULES[chosen[0]][1] if chosen[0] in MODULES else "NOT_AVAILABLE"}
+
+
+          def run(args):
+              # Never echo malformed arguments. Expected context is bound before any record.
+              if args.source_sha != SOURCE or args.policy_sha256 != POLICY or not re.fullmatch(r"\d{1,16}-\d{1,8}", args.invocation):
+                  print('{"label":"UNVERIFIED_REPORTED_OBSERVATIONS","kind":"DIAGNOSTIC_REJECTED","stage":"BINDING","reason":"CONTEXT_REJECTED"}')
+                  return 2
+              try:
+                  root = checked_roots(args)
+                  trusted, paths = trusted_module(args)
+              except Rejected as error:
+                  emit("DIAGNOSTIC_REJECTED", args, stage="BINDING", reason=error.code)
+                  return 2
+              except Exception:
+                  emit("DIAGNOSTIC_REJECTED", args, stage="BINDING", reason="SOURCE_BINDING_FAILURE")
+                  return 2
+              sanitizer_ok = False
+              snapshot = None
+              try:
+                  summary, cases, processes = sanitize(root, args, trusted)
+                  emit("SUMMARY", args, **summary)
+                  for case in cases:
+                      emit("CASE", args, **case)
+                  for process in processes:
+                      emit("PROCESS", args, **process)
+                  emit("DISPOSITION", args, **trusted.NATIVE101_DISPOSITION)
+                  sanitizer_ok = True
+                  snapshot = {name: hashlib.sha256(bounded_file(root / "derived" / name, "REPORT_FILE_MISSING")).hexdigest()
+                              for name in ("result.json", "changes.json", "summary.md")}
+                  need(snapshot["result.json"] == summary["resultSha256"] and snapshot["changes.json"] == summary["changesSha256"], "REPORT_BYTES_CHANGED")
+              except Rejected as error:
+                  sanitizer_ok = False
+                  emit("DIAGNOSTIC_REJECTED", args, stage="SANITIZER", reason=error.code)
+              except Exception:
+                  sanitizer_ok = False
+                  emit("DIAGNOSTIC_REJECTED", args, stage="SANITIZER", reason="SANITIZER_INTERNAL_FAILURE")
+              try:
+                  checked_roots(args)
+              except Rejected as error:
+                  emit("EXPORT_BLOCKED", args, stage="PATH_BOUNDARY", reason=error.code)
+                  return 2
+              except Exception:
+                  emit("EXPORT_BLOCKED", args, stage="PATH_BOUNDARY", reason="PATH_VALIDATION_FAILURE")
+                  return 2
+              try:
+                  trusted.audit_actual_reports(root, args.invocation, SOURCE, POLICY)
+              except Exception as error:
+                  emit("AUDIT_REJECTED", args, **audit_exception(error, paths))
+                  return 1
+              if not sanitizer_ok:
+                  emit("EXPORT_BLOCKED", args, stage="SANITIZER", reason="DIAGNOSTIC_SAFETY_GATE_FAILED")
+                  return 2
+              try:
+                  checked_roots(args)
+                  after = {name: hashlib.sha256(bounded_file(root / "derived" / name, "REPORT_FILE_MISSING")).hexdigest()
+                           for name in ("result.json", "changes.json", "summary.md")}
+                  need(after == snapshot, "REPORT_BYTES_CHANGED")
+              except Rejected as error:
+                  emit("EXPORT_BLOCKED", args, stage="STABILITY", reason=error.code)
+                  return 2
+              except Exception:
+                  emit("EXPORT_BLOCKED", args, stage="STABILITY", reason="REPORT_STABILITY_FAILURE")
+                  return 2
+              emit("AUDIT_ACCEPTED", args, stage="AUDIT", reason="STRICT_SCHEMA_ACCEPTED")
+              return 0
+
+
+          def main():
+              parser = argparse.ArgumentParser()
+              for name in ("report-root", "allowed-root", "source-root", "source-sha", "policy-sha256", "invocation"):
+                  parser.add_argument("--" + name, required=True)
+              return run(parser.parse_args())
+
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          C0_R3_DIAGNOSTIC_BODY
+          printf 'C0_STRICT_AUDIT_AND_DIAGNOSTIC_GATE_PASSED\n'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.audit.outcome == 'success' }}
+        with:
+          name: api01c-c0-derived-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/api01c-c0-${{ github.run_id }}-${{ github.run_attempt }}/qualification/derived/result.json
+            ${{ runner.temp }}/api01c-c0-${{ github.run_id }}-${{ github.run_attempt }}/qualification/derived/changes.json
+            ${{ runner.temp }}/api01c-c0-${{ github.run_id }}-${{ github.run_attempt }}/qualification/derived/summary.md
+          if-no-files-found: error
+          retention-days: 3
