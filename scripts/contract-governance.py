@@ -49,13 +49,51 @@ HEX = re.compile(r"[a-f0-9]{64}\Z")
 
 
 class Rejected(Exception):
-    def __init__(self, outcome, code):
-        self.outcome, self.code = outcome, code
+    def __init__(self, outcome, code, diagnostic=None):
+        self.outcome, self.code, self.diagnostic = outcome, code, diagnostic
         super().__init__(code)
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+INVOCATIONS = {"VERSION", "VERSION_CONFIG", "BREAKING", "VALIDATE", "DIFF", "PARSER_OPTION", "PARSER_ENUM", "MISSING_OPERAND", "REFERENCE_GUARD", "NODE_STARTUP", "HELP", "SCHEMA"}
+PROCESS_REASONS = {"OBSERVED", "UNEXPECTED_TOOL_DIAGNOSTIC", "GUARD_OK", "GUARD_NODE", "GUARD_PARSER_MODULE", "GUARD_INPUT_IDENTITY", "GUARD_YAML_PARSE", "GUARD_REF_EXTERNAL", "GUARD_REF_OUTSIDE_ROOT", "GUARD_OUTPUT", "GUARD_UNCLASSIFIED", "DOCKER_INVOCATION"}
+STREAM_CLASSES = {"EMPTY", "JSON", "VERSION", "INVALID_OPTION", "INVALID_ENUM", "NODE_VERSION", "OTHER"}
+
+
+def process_diagnostic(category, expected, rc, stdout, stderr, reason="OBSERVED"):
+    require(category in INVOCATIONS and reason in PROCESS_REASONS)
+    def classify(data):
+        if not data.strip(): return "EMPTY"
+        if re.fullmatch(rb"oasdiff version 1\.42\.0\s*", data): return "VERSION"
+        if re.fullmatch(rb"24\.\d+\.\d+\s*", data): return "NODE_VERSION"
+        try:
+            value = strict_json(data)
+            if (isinstance(value, dict) and set(value) == {"nodeVersion", "nodeBinarySha256", "inputReadable", "outputWritable"}
+                    and isinstance(value["nodeVersion"], str) and re.fullmatch(r"24\.\d+\.\d+", value["nodeVersion"])
+                    and isinstance(value["nodeBinarySha256"], str) and HEX.fullmatch(value["nodeBinarySha256"])
+                    and value["inputReadable"] is True and value["outputWritable"] is True): return "NODE_VERSION"
+            return "JSON"
+        except (ValueError, UnicodeError):
+            if b"unknown flag" in data.lower(): return "INVALID_OPTION"
+            if b"not one of the allowed values" in data.lower(): return "INVALID_ENUM"
+            return "OTHER"
+    result = {"category": category, "expectedExits": list(expected), "observedExit": rc, "reason": reason,
+              "stdoutClass": classify(stdout), "stderrClass": classify(stderr),
+              "stdoutSha256": digest(stdout), "stderrSha256": digest(stderr)}
+    validate_process_diagnostic(result)
+    return result
+
+
+def validate_process_diagnostic(row):
+    require(isinstance(row, dict) and set(row) == {"category", "expectedExits", "observedExit", "reason", "stdoutClass", "stderrClass", "stdoutSha256", "stderrSha256"})
+    require(row["category"] in INVOCATIONS and row["reason"] in PROCESS_REASONS)
+    require(isinstance(row["expectedExits"], list) and 0 < len(row["expectedExits"]) <= 4)
+    require(all(type(x) is int and -2147483648 <= x <= 4294967295 for x in [*row["expectedExits"], row["observedExit"]]))
+    require(all(row[k] in STREAM_CLASSES for k in ("stdoutClass", "stderrClass")))
+    require(all(isinstance(row[k], str) and HEX.fullmatch(row[k]) for k in ("stdoutSha256", "stderrSha256")))
 
 
 def require(condition):
@@ -143,20 +181,26 @@ def load_baseline_policy(repo, base_revision, candidate_revision, expected_sha25
 # dependency is reused; no host parser/package install or regex YAML parsing.
 MANUAL_REFERENCE_GUARD = r"""'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
+let stage = 'GUARD_PARSER_MODULE';
+try {
 const {createRequire} = require('module');
 const cliRequire = createRequire('/usr/local/lib/node_modules/@redocly/cli/package.json');
 const YAML = cliRequire('yaml');
+stage = 'GUARD_INPUT_IDENTITY';
 const manifest = JSON.parse(fs.readFileSync('/guard/inputs.json', 'utf8'));
 const entries = new Map(manifest.files.map(x => [x.path, x]));
 const references = [], hashes = [];
 const hash = b => crypto.createHash('sha256').update(b).digest('hex');
 for (const [name, entry] of entries) {
+  stage = 'GUARD_INPUT_IDENTITY';
   if (!/^docker\/swagger\/[A-Za-z0-9_./-]+\.(yaml|yml|json)$/.test(name)) throw Error('path');
   const bytes = fs.readFileSync('/input/' + name);
   if (hash(bytes) !== entry.sha256) throw Error('hash');
+  stage = 'GUARD_YAML_PARSE';
   const parsed = YAML.parseDocument(bytes.toString('utf8'), {uniqueKeys: true, strict: true});
   if (parsed.errors.length || parsed.warnings.length) throw Error('parse');
   const value = parsed.toJS({maxAliasCount: 0});
+  stage = 'GUARD_REF_EXTERNAL';
   function visit(node) {
     if (!node || typeof node !== 'object') return;
     if (Object.hasOwn(node, '$dynamicRef')) throw Error('unsupported-ref');
@@ -167,7 +211,7 @@ for (const [name, entry] of entries) {
       if (file) {
         if (!/^[A-Za-z0-9_./-]+$/.test(file) || file.startsWith('/')) throw Error('external-ref');
         const target = path.posix.normalize(path.posix.join(path.posix.dirname(name), file));
-        if (!target.startsWith('docker/swagger/') || !entries.has(target)) throw Error('outside-root');
+        if (!target.startsWith('docker/swagger/') || !entries.has(target)) { stage = 'GUARD_REF_OUTSIDE_ROOT'; throw Error('outside-root'); };
         references.push({from: name, target, sha256: entries.get(target).sha256});
       }
     }
@@ -178,7 +222,13 @@ for (const [name, entry] of entries) {
 references.sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b), 'en'));
 const result = {schemaVersion: 1, files: hashes, references,
   parserVersion: cliRequire('yaml/package.json').version};
+stage = 'GUARD_OUTPUT';
 fs.writeFileSync('/out/reference-guard.json', JSON.stringify(result));
+process.stdout.write(JSON.stringify({stage:'GUARD_OK'}));
+} catch (_) {
+  process.stdout.write(JSON.stringify({stage}));
+  process.exitCode = 1;
+}
 """
 
 
@@ -311,7 +361,7 @@ def bundle_manual(repo, source_revision):
         (work / "config/redocly.yaml").write_bytes(config)
         preflight = redocly_container(work, ["/guard/guard.cjs"], node=True)
         if preflight.returncode != 0:
-            raise Rejected("VALIDATION_FAILED", "MANUAL_REFERENCE_GUARD_FAILED")
+            raise Rejected("VALIDATION_FAILED", "MANUAL_REFERENCE_GUARD_FAILED", guard_observation(preflight))
         try:
             guard = strict_json(read_file(work / "out/reference-guard.json"))
             require(guard["schemaVersion"] == 1 and guard["files"] == [{"path": f["path"], "sha256": f["sha256"]} for f in snapshot["files"]])
@@ -413,6 +463,27 @@ def extract_tool(archive, platform, work):
     return target, {"archiveSha256": pinned, "binarySha256": digest(binary)}
 
 
+def tool_command(tool, args, config):
+    # Pinned upstream Test_Version exercises standalone -v. Semantic commands
+    # retain the explicit trusted config; no ambient config/env fallback.
+    if args in (["--version"], ["-v"]):
+        return [str(tool), "-v"]
+    return [str(tool), *args, "--config", str(config)]
+
+
+def guard_observation(result):
+    reason = "DOCKER_INVOCATION" if result.returncode in {125, 126, 127} else "GUARD_UNCLASSIFIED"
+    try:
+        value = strict_json(result.stdout)
+        require(set(value) == {"stage"} and value["stage"] in PROCESS_REASONS and value["stage"].startswith("GUARD_"))
+        reason = value["stage"]
+        require((result.returncode == 0) == (reason == "GUARD_OK"))
+        require(not result.stderr.strip())
+    except (ValueError, TypeError, UnicodeError):
+        if result.returncode not in {125, 126, 127}: reason = "GUARD_UNCLASSIFIED"
+    return process_diagnostic("REFERENCE_GUARD", [0], result.returncode, result.stdout, result.stderr, reason)
+
+
 def execute(tool, args, work, policy):
     # No caller environment, proxies, Go/oasdiff configuration, HOME or Git credentials.
     # Explicit empty config also prevents cwd default lookup and ambient ignores.
@@ -424,7 +495,7 @@ def execute(tool, args, work, policy):
         raise Rejected("PROVENANCE_FAILED", "TOOL_BYTES_CHANGED")
     try:
         with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-            r = subprocess.run([str(tool), *args, "--config", str(config)], cwd=work, env=env,
+            r = subprocess.run(tool_command(tool, args, config), cwd=work, env=env,
                                stdout=out, stderr=err, timeout=policy["timeoutSeconds"], check=False)
             if out.tell() > policy["maxOutputBytes"] or err.tell() > policy["maxOutputBytes"]:
                 raise Rejected("TOOL_FAILED", "TOOL_OUTPUT_LIMIT")
@@ -434,8 +505,12 @@ def execute(tool, args, work, policy):
         raise Rejected("TOOL_FAILED", "TOOL_TIMEOUT") from None
     except OSError:
         raise Rejected("TOOL_FAILED", "TOOL_EXECUTION_BLOCKED_OR_MISSING") from None
+    category = "VERSION" if args in (["--version"], ["-v"]) else {"breaking": "BREAKING", "diff": "DIFF", "validate": "VALIDATE"}.get(args[0], "HELP")
+    diagnostic = process_diagnostic(category, [0] if category in {"VERSION", "DIFF"} else [0, 1], r.returncode, stdout, stderr,
+                                    "UNEXPECTED_TOOL_DIAGNOSTIC" if stderr.strip() else "OBSERVED")
+    policy.setdefault("_diagnostics", []).append(diagnostic)
     if stderr.strip():
-        raise Rejected("UNKNOWN", "UNEXPECTED_TOOL_DIAGNOSTIC")
+        raise Rejected("UNKNOWN", "UNEXPECTED_TOOL_DIAGNOSTIC", diagnostic)
     return r.returncode, stdout
 
 
@@ -472,6 +547,7 @@ def compare(policy_bytes, policy_sha, base, candidate, base_sha, candidate_sha, 
     receipt = {"schemaVersion": 1, "scope": "C0_QUALIFICATION_ONLY", "outcome": "UNKNOWN", "code": "UNCOMPLETED",
                "policySha256": digest(policy_bytes), "baseSha256": digest(base), "candidateSha256": digest(candidate),
                "tool": {}, "childExits": [], "changes": []}
+    policy = None
     try:
         policy = policy_from_bytes(policy_bytes, policy_sha)
         if not HEX.fullmatch(base_sha) or not HEX.fullmatch(candidate_sha) or digest(base) != base_sha or digest(candidate) != candidate_sha:
@@ -521,17 +597,21 @@ def compare(policy_bytes, policy_sha, base, candidate, base_sha, candidate_sha, 
                     raise Rejected("PROVENANCE_FAILED", "INPUT_BYTES_CHANGED")
             receipt["code"] = "DECLARED_DOCUMENTS_ONLY"
     except Rejected as error:
+        if error.diagnostic is not None:
+            receipt["childExits"].append(error.diagnostic["observedExit"])
         receipt.update(outcome=error.outcome, code=error.code, changes=[])
         receipt.pop("diffEmpty", None)
+    if policy and policy.get("_diagnostics"):
+        receipt["executionDiagnostics"] = policy["_diagnostics"]
     return receipt
 
 
 def report_bytes(receipt):
     """No tool text, raw paths, schemas, examples or source snippets leave this API."""
-    allowed = {"schemaVersion", "scope", "outcome", "code", "policySha256", "baseSha256", "candidateSha256", "tool", "childExits", "changes", "diffEmpty", "manualInputs"}
+    allowed = {"schemaVersion", "scope", "outcome", "code", "policySha256", "baseSha256", "candidateSha256", "tool", "childExits", "changes", "diffEmpty", "manualInputs", "executionDiagnostics"}
     if not isinstance(receipt, dict) or set(receipt) - allowed or receipt.get("outcome") not in OUTCOMES:
         raise Rejected("AUDIT_FAILED", "REPORT_SCHEMA_REJECTED")
-    required = allowed - {"diffEmpty", "manualInputs"}
+    required = allowed - {"diffEmpty", "manualInputs", "executionDiagnostics"}
     if (not required <= set(receipt) or receipt["schemaVersion"] != 1
             or receipt["scope"] != "C0_QUALIFICATION_ONLY"
             or not isinstance(receipt["changes"], list) or len(receipt["changes"]) > 10000
@@ -540,6 +620,12 @@ def report_bytes(receipt):
             or any(type(x) is not int or not -2147483648 <= x <= 4294967295 for x in receipt["childExits"])
             or ("diffEmpty" in receipt and type(receipt["diffEmpty"]) is not bool)):
         raise Rejected("AUDIT_FAILED", "REPORT_SCHEMA_REJECTED")
+    if "executionDiagnostics" in receipt:
+        try:
+            require(isinstance(receipt["executionDiagnostics"], list) and len(receipt["executionDiagnostics"]) <= 5)
+            for row in receipt["executionDiagnostics"]: validate_process_diagnostic(row)
+        except (ValueError, TypeError, KeyError):
+            raise Rejected("AUDIT_FAILED", "REPORT_SCHEMA_REJECTED") from None
     for change in receipt["changes"]:
         if set(change) != {"id", "severity"} or not HEX.fullmatch(change["id"]) or change["severity"] not in {"WARN", "ERR"}:
             raise Rejected("AUDIT_FAILED", "REPORT_CHANGE_REJECTED")

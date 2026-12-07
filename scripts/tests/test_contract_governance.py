@@ -166,11 +166,14 @@ class ProtocolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp); tool = work / "model.exe"; tool.write_bytes(b"not executable")
             policy = g.policy_from_bytes(POLICY, g.digest(POLICY)); policy["_binarySha256"] = g.digest(tool.read_bytes())
-            with patch.dict(os.environ, {"OASDIFF_CONFIG": "evil", "HTTP_PROXY": "evil", "GITHUB_TOKEN": "secret"}), patch.object(g.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            # Do not clear/repopulate the real Windows environment: restoring an
+            # inherited empty GIT_CONFIG_VALUE can remove it while COUNT survives.
+            # A modeled mapping still tests the exact helper environment boundary.
+            with patch.object(os, "environ", {**os.environ, "OASDIFF_CONFIG": "evil", "HTTP_PROXY": "evil", "GITHUB_TOKEN": "secret"}), patch.object(g.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
                 self.assertEqual((0, b""), g.execute(tool, ["--version"], work, policy))
                 args, kwargs = run.call_args
                 self.assertNotIn("OASDIFF_CONFIG", kwargs["env"]); self.assertNotIn("GITHUB_TOKEN", kwargs["env"]); self.assertNotIn("HTTP_PROXY", kwargs["env"])
-                self.assertEqual(work, kwargs["cwd"]); self.assertEqual(b"{}\n", Path(args[0][-1]).read_bytes())
+                self.assertEqual(work, kwargs["cwd"]); self.assertEqual([str(tool), "-v"], args[0]); self.assertEqual(b"{}\n", (work / "fixed-config.json").read_bytes())
 
     def test_execution_timeout_os_policy_and_diagnostics_remain_failures(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -374,13 +377,17 @@ def golden_documents():
 STAGES = {"NONE", "ENVIRONMENT", "SOURCE", "TOOL", "SEMANTIC", "REFERENCE", "MANUAL", "FINALIZE"}
 REASONS = {"NONE", "CASE_EXPECTATION_MISMATCH", "INVALID_RESULT_OR_ENVIRONMENT", "OS_OPERATION_FAILED", "COMMAND_TIMEOUT", "COMMAND_FAILED", "UNEXPECTED_FAILURE"} | g.SAFE_CODES
 CLEANUP_STATES = {"UNKNOWN", "PRESENT_OBSERVED", "ABSENT_OBSERVED", "REMOVAL_ACKNOWLEDGED_ABSENCE_UNKNOWN"}
+NATIVE101_DISPOSITION = {"case": "INVALID_FLAG_EXIT_101", "status": "NOT_QUALIFIED",
+                         "reason": "NO_REPRODUCIBLE_CLI_PATH_ESTABLISHED", "authorization": "OWNER_APPROVED_R3"}
+
+
 LIMITS = {"abnormalCleanup": "NOT_RUN", "hostileProcessContainment": "NOT_RUN", "cleanupScope": "OWNED_RESOURCES_ONLY"}
 
 
 def empty_evidence():
     return {"tool": {"version": "NOT_RUN", "versionOutputSha256": "NOT_RUN"},
-            "redocly": {"imageSha256": g.MANUAL_ADAPTER["image"].split("sha256:")[1], "imageId": "NOT_RUN", "version": "NOT_RUN", "parserVersion": "NOT_RUN"},
-            "manual": [], "comparisons": [], "determinism": [], "cleanup": {"status": "NOT_RUN", "resources": []}, "limitations": dict(LIMITS)}
+            "redocly": {"imageSha256": g.MANUAL_ADAPTER["image"].split("sha256:")[1], "imageId": "NOT_RUN", "version": "NOT_RUN", "parserVersion": "NOT_RUN", "nodeVersion": "NOT_RUN", "nodeBinarySha256": "NOT_RUN", "inputReadable": False, "outputWritable": False},
+            "manual": [], "comparisons": [], "native101Disposition": dict(NATIVE101_DISPOSITION), "nativeDiagnostics": [], "stageDiagnostics": [], "determinism": [], "cleanup": {"status": "NOT_RUN", "resources": []}, "limitations": dict(LIMITS)}
 
 
 def safe_manual_evidence(p):
@@ -406,9 +413,9 @@ def expected_case_observation(name, observed, exits):
     if name in {"VERSION", "FLAGS_BREAKING", "FLAGS_VALIDATE", "FLAGS_DIFF", "OUTPUT_SCHEMA", "REFERENCE_ROOT_ALLOWED_LOCAL"}:
         return observed == "CHECK" and exits == [0]
     if name.startswith("REFERENCE_"):
-        return observed == "CHECK" and len(exits) == 1 and exits[0] != 0
+        return observed == "CHECK" and exits == [1]
     fixed = {"INVALID_FLAG_EXIT_101": ("CHECK", [101]), "INVALID_SPEC_EXIT_102": ("CHECK", [102]),
-             "DIRECT_EXTERNAL_REF_REJECTION": ("CHECK", [123]), "UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED": ("TOOL_FAILED", [101]),
+             "DIRECT_EXTERNAL_REF_REJECTION": ("CHECK", [123]), "UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED": ("TOOL_FAILED", [100]),
              "PROVENANCE_FAILURE": ("PROVENANCE_FAILED", []), "MISSING_TOOL": ("PROVENANCE_FAILED", []), "TOOL_ARCHIVE_INTEGRITY": ("PROVENANCE_FAILED", [])}
     if name in fixed:
         return (observed, exits) == fixed[name]
@@ -419,19 +426,89 @@ def expected_case_observation(name, observed, exits):
     return observed == "CHECK" and exits == []
 
 
+NATIVE_PROBES = {"ROOT_VERSION_STANDALONE": ("VERSION", [0]), "ROOT_VERSION_CONFIG": ("VERSION_CONFIG", [0]),
+                 "ROOT_LONG_VERSION_CONFIG": ("VERSION_CONFIG", [0]), "VALID_COMPARISON": ("BREAKING", [0]),
+                 "PARSER_UNKNOWN_OPTION": ("PARSER_OPTION", [100]), "PARSER_INVALID_ENUM": ("PARSER_ENUM", [100]),
+                 "MISSING_COMPARISON_OPERAND": ("MISSING_OPERAND", [100]), "NODE_STARTUP": ("NODE_STARTUP", [0])}
+REFERENCE_REASONS = {"REFERENCE_ROOT_ALLOWED_LOCAL": "GUARD_OK", "REFERENCE_ROOT_ESCAPE_REJECTED": "GUARD_REF_OUTSIDE_ROOT",
+                     "REFERENCE_REMOTE_REJECTED": "GUARD_REF_EXTERNAL", "REFERENCE_ABSOLUTE_REJECTED": "GUARD_REF_EXTERNAL",
+                     "REFERENCE_ENCODED_REJECTED": "GUARD_REF_EXTERNAL"}
+
+
+def native_probe_pass(diagnostic):
+    g.validate_process_diagnostic(diagnostic)
+    if diagnostic["observedExit"] not in diagnostic["expectedExits"]: return False
+    category = diagnostic["category"]
+    if category in {"VERSION", "VERSION_CONFIG"}:
+        return diagnostic["stdoutClass"] == "VERSION" and diagnostic["stderrClass"] == "EMPTY"
+    if category == "NODE_STARTUP":
+        return diagnostic["stdoutClass"] == "NODE_VERSION" and diagnostic["stderrClass"] == "EMPTY"
+    if category == "BREAKING":
+        return diagnostic["stdoutClass"] == "JSON" and diagnostic["stderrClass"] == "EMPTY"
+    if category == "PARSER_OPTION": return diagnostic["stderrClass"] == "INVALID_OPTION"
+    if category == "PARSER_ENUM": return diagnostic["stderrClass"] == "INVALID_ENUM"
+    return category == "MISSING_OPERAND" and diagnostic["stderrClass"] == "OTHER"
+
+
+def qualification_case(name, passed, observed="CHECK", exits=()):
+    g.require(name in expected_actual_cases() and observed in g.OUTCOMES | {"CHECK", "REJECTED", "NOT_RUN"})
+    exits = list(exits)
+    # The producer cannot claim a pass that the independent exit/semantic oracle rejects.
+    positive = bool(passed) and observed != "NOT_RUN" and expected_case_observation(name, observed, exits)
+    return {"id": name, "passed": positive, "observed": observed, "childExits": exits,
+            "reason": "NOT_RUN" if observed == "NOT_RUN" else "MATCH" if positive else "MISMATCH"}
+
+
+def semantic_receipt(receipt):
+    # Raw process-output digests are per-invocation diagnostics, not semantics.
+    # Full receipts remain retained/audited; only determinism excludes that field.
+    return {k: v for k, v in receipt.items() if k != "executionDiagnostics"}
+
+
+def semantic_determinism(left, right, expected):
+    return (left["outcome"] == right["outcome"] == expected and left["code"] == right["code"] == "DECLARED_DOCUMENTS_ONLY"
+            and g.report_bytes(semantic_receipt(left)) == g.report_bytes(semantic_receipt(right)))
+
+
 def validate_recoverable_evidence(evidence, ids, cases, aggregate):
     g.require(isinstance(evidence, dict) and set(evidence) == set(empty_evidence()))
     g.require(evidence["limitations"] == LIMITS)
+    g.require(evidence["native101Disposition"] == NATIVE101_DISPOSITION)
+    for key in ("nativeDiagnostics", "stageDiagnostics"):
+        rows = evidence[key]
+        g.require(isinstance(rows, list) and len(rows) <= (8 if key == "nativeDiagnostics" else 64))
+        g.require(len({r["id"] for r in rows}) == len(rows))
+        for row in rows:
+            g.require(set(row) == {"id", "diagnostic"})
+            g.validate_process_diagnostic(row["diagnostic"])
+            if key == "nativeDiagnostics":
+                g.require(row["id"] in NATIVE_PROBES)
+                category, exits = NATIVE_PROBES[row["id"]]
+                g.require(row["diagnostic"]["category"] == category and row["diagnostic"]["expectedExits"] == exits)
+            else:
+                g.require(row["id"] in REFERENCE_REASONS.keys() | {"MANUAL_1", "MANUAL_2"})
+                g.require(row["diagnostic"]["category"] == "REFERENCE_GUARD")
+                if row["id"] in cases and cases[row["id"]]["passed"]:
+                    g.require(row["diagnostic"]["reason"] == REFERENCE_REASONS[row["id"]])
+    for name in REFERENCE_REASONS:
+        if cases[name]["passed"]:
+            matches = [r for r in evidence["stageDiagnostics"] if r["id"] == name]
+            g.require(len(matches) == 1 and matches[0]["diagnostic"]["observedExit"] == cases[name]["childExits"][0])
     t = evidence["tool"]
     g.require(set(t) == {"version", "versionOutputSha256"} and t["version"] in {"NOT_RUN", "UNKNOWN", "1.42.0"})
     g.require(t["versionOutputSha256"] == "NOT_RUN" or bool(g.HEX.fullmatch(t["versionOutputSha256"])))
     if cases["VERSION"]["passed"]: g.require(t["version"] == "1.42.0" and t["versionOutputSha256"] != "NOT_RUN")
     image = evidence["redocly"]
-    g.require(set(image) == {"imageSha256", "imageId", "version", "parserVersion"})
+    g.require(set(image) == {"imageSha256", "imageId", "version", "parserVersion", "nodeVersion", "nodeBinarySha256", "inputReadable", "outputWritable"})
     g.require(image["imageSha256"] == g.MANUAL_ADAPTER["image"].split("sha256:")[1])
     g.require(image["imageId"] in {"NOT_RUN", "UNKNOWN"} or bool(g.HEX.fullmatch(image["imageId"])))
     g.require(image["version"] in {"2.81.0", "UNKNOWN", "NOT_RUN"})
     g.require(isinstance(image["parserVersion"], str) and (image["parserVersion"] in {"UNKNOWN", "NOT_RUN"} or bool(re.fullmatch(r"\d+\.\d+\.\d+", image["parserVersion"]))))
+    g.require(image["nodeVersion"] in {"NOT_RUN", "UNKNOWN"} or bool(re.fullmatch(r"24\.\d+\.\d+", image["nodeVersion"])))
+    g.require(image["nodeBinarySha256"] in {"NOT_RUN", "UNKNOWN"} or bool(g.HEX.fullmatch(image["nodeBinarySha256"])))
+    g.require(type(image["inputReadable"]) is bool and type(image["outputWritable"]) is bool)
+    if aggregate == "PASS":
+        g.require(image["nodeVersion"] not in {"NOT_RUN", "UNKNOWN"} and bool(g.HEX.fullmatch(image["nodeBinarySha256"])) and image["inputReadable"] and image["outputWritable"])
     manual = evidence["manual"]
     g.require(isinstance(manual, list) and len(manual) <= 4)
     for item in manual:
@@ -488,8 +565,9 @@ def validate_recoverable_evidence(evidence, ids, cases, aggregate):
         g.require(all(isinstance(d[k], str) and bool(g.HEX.fullmatch(d[k])) for k in ("leftSha256", "rightSha256")))
         g.require(d["outcome"] in {"EQUAL", "DIFFERENT"} and (d["outcome"] == "EQUAL") == (d["leftSha256"] == d["rightSha256"]))
         left, right = ("REQUEST_TYPE", "REPEAT_BREAKING") if d["id"] == "DETERMINISTIC_BREAKING_REPORT" else ("MANUAL_1", "MANUAL_2")
-        g.require(left in by_id and right in by_id and d["leftSha256"] == g.digest(g.canonical(by_id[left])) and d["rightSha256"] == g.digest(g.canonical(by_id[right])))
-        if cases[d["id"]]["passed"]: g.require(d["outcome"] == "EQUAL")
+        g.require(left in by_id and right in by_id and d["leftSha256"] == g.digest(g.canonical(semantic_receipt(by_id[left]))) and d["rightSha256"] == g.digest(g.canonical(semantic_receipt(by_id[right]))))
+        if cases[d["id"]]["passed"]:
+            g.require(d["outcome"] == "EQUAL" and semantic_determinism(by_id[left], by_id[right], "BREAKING" if d["id"] == "DETERMINISTIC_BREAKING_REPORT" else "NON_BREAKING_DECLARED_CONTRACT"))
     clean = evidence["cleanup"]
     g.require(isinstance(clean, dict) and set(clean) == {"status", "resources"} and clean["status"] in {"NOT_RUN", "UNKNOWN", "ABSENT_OBSERVED"})
     g.require(isinstance(clean["resources"], list) and len(clean["resources"]) <= 256)
@@ -504,6 +582,9 @@ def validate_recoverable_evidence(evidence, ids, cases, aggregate):
     if clean["status"] == "ABSENT_OBSERVED": g.require(bool(clean["resources"]) and all(r["outcome"] == "ABSENT_OBSERVED" for r in clean["resources"]))
     if aggregate == "PASS":
         g.require(clean["status"] != "NOT_RUN" and bool(clean["resources"]))
+        native = {r["id"]: r["diagnostic"] for r in evidence["nativeDiagnostics"]}
+        g.require(set(native) == set(NATIVE_PROBES))
+        g.require(all(native_probe_pass(d) for d in native.values()))
         g.require(len(manual) == 4 and set(by_id) == comparison_ids and len(determinism) == 2)
         g.require(all(item["bundleSha256"] == manual[0]["bundleSha256"] for item in manual))
         g.require(by_id["MANUAL_1"]["outcome"] == by_id["MANUAL_2"]["outcome"] == "NON_BREAKING_DECLARED_CONTRACT")
@@ -525,10 +606,7 @@ def actual_linux_qualification(args):
         raise ValueError("fresh qualification output required")
     private = out / "private"; private.mkdir(parents=True)
     def case(name, passed, observed="CHECK", exits=()):
-        if not re.fullmatch(r"[A-Z0-9_]+", name) or observed not in g.OUTCOMES | {"CHECK", "REJECTED", "NOT_RUN"}:
-            raise ValueError("unsafe qualification result")
-        result["cases"].append({"id": name, "passed": bool(passed), "observed": observed, "childExits": list(exits),
-                                "reason": "NOT_RUN" if observed == "NOT_RUN" else "MATCH" if passed else "MISMATCH"})
+        result["cases"].append(qualification_case(name, passed, observed, exits))
     stage = "ENVIRONMENT"
     base_docker_call = g.docker_call
     cleanup = {}
@@ -587,18 +665,32 @@ def actual_linux_qualification(args):
         with tempfile.TemporaryDirectory(prefix="c0-actual-linux-") as tmp:
             work = Path(tmp); tool, identity = g.extract_tool(args.archive, "linux-amd64", work)
             result["identities"].update(identity)
-            def raw(command):
+            def raw(command, standalone=False):
                 if g.digest(tool.read_bytes()) != identity["binarySha256"]:
                     raise ValueError("tool bytes changed")
                 cfg = work / "fixed-config.json"; cfg.write_bytes(b"{}\n")
                 env = {"HOME": str(work), "TMPDIR": str(work), "LANG": "C", "TZ": "UTC"}
-                r = subprocess.run([str(tool), *command, "--config", str(cfg)], cwd=work, env=env, capture_output=True, timeout=30)
+                r = subprocess.run([str(tool), *command] + ([] if standalone else ["--config", str(cfg)]), cwd=work, env=env, capture_output=True, timeout=30)
                 if len(r.stdout) + len(r.stderr) > 8388608:
                     raise ValueError("tool output limit")
                 return r
-            version = raw(["--version"])
+            base_bytes, _ = golden_documents()
+            operands = [work / "probe-base.json", work / "probe-candidate.json"]
+            for path in operands: path.write_bytes(base_bytes)
+            semantic_command = ["breaking", "--format", "json", "--fail-on", "WARN", "--allow-external-refs=false", *map(str, operands)]
+            probe_commands = [("ROOT_VERSION_STANDALONE", ["-v"], True), ("ROOT_VERSION_CONFIG", ["-v"], False),
+                              ("ROOT_LONG_VERSION_CONFIG", ["--version"], False), ("VALID_COMPARISON", semantic_command, False),
+                              ("PARSER_UNKNOWN_OPTION", [*semantic_command, "--api01c-unsupported-flag"], False),
+                              ("PARSER_INVALID_ENUM", [*semantic_command, "--exclude-elements", "xxx"], False),
+                              ("MISSING_COMPARISON_OPERAND", semantic_command[:-1], False)]
+            native_results = {}
+            for probe_id, command, standalone in probe_commands:
+                native = raw(command, standalone); native_results[probe_id] = native
+                category, expected = NATIVE_PROBES[probe_id]
+                result["evidence"]["nativeDiagnostics"].append({"id": probe_id, "diagnostic": g.process_diagnostic(category, expected, native.returncode, native.stdout, native.stderr)})
+            version = native_results["ROOT_VERSION_STANDALONE"]
             result["evidence"]["tool"] = {"version": "1.42.0" if version.returncode == 0 and bool(g.re.fullmatch(rb"oasdiff version 1\.42\.0\s*", version.stdout)) else "UNKNOWN", "versionOutputSha256": g.digest(version.stdout)}
-            case("VERSION", version.returncode == 0 and bool(g.re.fullmatch(rb"oasdiff version 1\.42\.0\s*", version.stdout)), exits=[version.returncode])
+            case("VERSION", version.returncode == 0 and not version.stderr.strip() and bool(g.re.fullmatch(rb"oasdiff version 1\.42\.0\s*", version.stdout)), exits=[version.returncode])
             for subcommand, required_flags in [("breaking", [b"--fail-on", b"--allow-external-refs", b"--format"]), ("validate", [b"--fail-on", b"--allow-external-refs", b"--format"]), ("diff", [b"--allow-external-refs", b"--format"])]:
                 help_result = raw([subcommand, "--help"])
                 (private / (subcommand + "-help.txt")).write_bytes(help_result.stdout + help_result.stderr)
@@ -608,8 +700,9 @@ def actual_linux_qualification(args):
             case("OUTPUT_SCHEMA", schema.returncode == 0 and isinstance(g.strict_json(schema.stdout), dict), exits=[schema.returncode])
             result["identities"]["schemaSha256"] = g.digest(schema.stdout)
             (private / "tool-schema.json").write_bytes(schema.stdout)
-            bad_flag = raw(["breaking", "--api01c-unsupported-flag"])
-            case("INVALID_FLAG_EXIT_101", bad_flag.returncode == 101, exits=[bad_flag.returncode])
+            bad_flag = native_results["PARSER_UNKNOWN_OPTION"]
+            # Owner-approved R3 disposition is explicit in evidence. The historical
+            # native101 case is not a fabricated PASS or an active native requirement.
             try:
                 g.classify_breaking(bad_flag.returncode, bad_flag.stdout)
                 case("UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED", False, exits=[bad_flag.returncode])
@@ -642,9 +735,9 @@ def actual_linux_qualification(args):
             case(name, receipt["outcome"] == expected, receipt["outcome"], receipt["childExits"])
         repeat = g.compare(policy, args.policy_sha256, base, goldens[3][1], g.digest(base), g.digest(goldens[3][1]), args.archive, "linux-amd64")
         result["evidence"]["comparisons"].append({"id": "REPEAT_BREAKING", "receipt": repeat})
-        left, right = g.digest(g.canonical(receipts[goldens[3][0]])), g.digest(g.canonical(repeat))
+        left, right = g.digest(g.canonical(semantic_receipt(receipts[goldens[3][0]]))), g.digest(g.canonical(semantic_receipt(repeat)))
         result["evidence"]["determinism"].append({"id": "DETERMINISTIC_BREAKING_REPORT", "leftSha256": left, "rightSha256": right, "outcome": "EQUAL" if left == right else "DIFFERENT"})
-        case("DETERMINISTIC_BREAKING_REPORT", repeat["outcome"] == receipts[goldens[3][0]]["outcome"] == "BREAKING" and g.report_bytes(repeat) == g.report_bytes(receipts[goldens[3][0]]))
+        case("DETERMINISTIC_BREAKING_REPORT", semantic_determinism(receipts[goldens[3][0]], repeat, "BREAKING"))
         bad_hash = g.compare(policy, args.policy_sha256, base, base, "0" * 64, g.digest(base), args.archive, "linux-amd64")
         case("PROVENANCE_FAILURE", bad_hash["outcome"] == "PROVENANCE_FAILED" and bad_hash["code"] == "SPEC_HASH_MISMATCH", bad_hash["outcome"])
         missing = g.compare(policy, args.policy_sha256, base, base, g.digest(base), g.digest(base), work / "missing-tool", "linux-amd64")
@@ -669,35 +762,60 @@ def actual_linux_qualification(args):
                 for name, data in files.items(): (work / "input" / name).write_bytes(data)
                 (work / "guard/guard.cjs").write_bytes(g.MANUAL_REFERENCE_GUARD.encode())
                 (work / "guard/inputs.json").write_bytes(g.canonical({"files": [{"path": n, "sha256": g.digest(d)} for n, d in files.items()]}))
+                if label == "REFERENCE_ROOT_ALLOWED_LOCAL":
+                    node_script = "const fs=require('fs'),c=require('crypto');let inputReadable=false,outputWritable=false;try{const m=JSON.parse(fs.readFileSync('/guard/inputs.json'));for(const f of m.files)fs.accessSync('/input/'+f.path,fs.constants.R_OK);inputReadable=true}catch(_){}try{fs.writeFileSync('/out/node-permission-probe','NODE_PERMISSION_PROBE\\n',{flag:'wx'});outputWritable=true}catch(_){}process.stdout.write(JSON.stringify({nodeVersion:process.versions.node,nodeBinarySha256:c.createHash('sha256').update(fs.readFileSync(process.execPath)).digest('hex'),inputReadable,outputWritable}))"
+                    node = g.redocly_container(work, ["-e", node_script], node=True)
+                    try:
+                        identity = g.strict_json(node.stdout)
+                        g.require(set(identity) == {"nodeVersion", "nodeBinarySha256", "inputReadable", "outputWritable"})
+                        g.require(bool(re.fullmatch(r"24\.\d+\.\d+", identity["nodeVersion"])) and bool(g.HEX.fullmatch(identity["nodeBinarySha256"])))
+                        g.require(type(identity["inputReadable"]) is bool and type(identity["outputWritable"]) is bool)
+                        result["evidence"]["redocly"].update(identity)
+                    except (ValueError, KeyError, TypeError):
+                        result["evidence"]["redocly"].update(nodeVersion="UNKNOWN", nodeBinarySha256="UNKNOWN")
+                    result["evidence"]["nativeDiagnostics"].append({"id": "NODE_STARTUP", "diagnostic": g.process_diagnostic("NODE_STARTUP", [0], node.returncode, node.stdout, node.stderr)})
                 guard_result = g.redocly_container(work, ["/guard/guard.cjs"], node=True)
+                diagnostic = g.guard_observation(guard_result)
+                result["evidence"]["stageDiagnostics"].append({"id": label, "diagnostic": diagnostic})
                 if should_pass:
                     allowed = g.strict_json((work / "out/reference-guard.json").read_bytes()) if guard_result.returncode == 0 else {}
-                    passed = guard_result.returncode == 0 and allowed.get("references") == [{"from": "docker/swagger/openapi.yaml", "target": "docker/swagger/parts/item.yaml", "sha256": g.digest(files["docker/swagger/parts/item.yaml"])}]
+                    passed = diagnostic["reason"] == "GUARD_OK" and guard_result.returncode == 0 and allowed.get("references") == [{"from": "docker/swagger/openapi.yaml", "target": "docker/swagger/parts/item.yaml", "sha256": g.digest(files["docker/swagger/parts/item.yaml"])}]
                 else:
-                    reason = b"Error: outside-root" if label == "REFERENCE_ROOT_ESCAPE_REJECTED" else b"Error: external-ref"
-                    passed = guard_result.returncode != 0 and reason in guard_result.stderr
+                    passed = guard_result.returncode == 1 and diagnostic["reason"] == REFERENCE_REASONS[label]
                 case(label, passed, exits=[guard_result.returncode])
                 (private / (label + ".txt")).write_bytes(guard_result.stdout + guard_result.stderr)
         stage = "MANUAL"
         manual_provenance = []
-        try:
-            manual1 = g.compare_manual(policy, args.policy_sha256, repo, args.manual_revision, args.manual_revision, args.archive, "linux-amd64", provenance_sink=manual_provenance)
-            manual2 = g.compare_manual(policy, args.policy_sha256, repo, args.manual_revision, args.manual_revision, args.archive, "linux-amd64", provenance_sink=manual_provenance)
-        finally:
-            (private / "manual-input-provenance.json").write_bytes(g.canonical(manual_provenance))
-            for p in manual_provenance:
-                result["evidence"]["manual"].append(safe_manual_evidence(p))
-                result["evidence"]["redocly"].update(version=p["validatorBundler"]["version"], parserVersion=p["validatorBundler"]["parserVersion"])
-        case("OFFICIAL_MANUAL_YAML_JSON_OASDIFF", manual1["outcome"] == manual2["outcome"] == "NON_BREAKING_DECLARED_CONTRACT", manual1["outcome"])
-        case("DETERMINISTIC_MANUAL_REPORT", manual1["outcome"] == manual2["outcome"] == "NON_BREAKING_DECLARED_CONTRACT" and g.report_bytes(manual1) == g.report_bytes(manual2))
-        for i, receipt in enumerate((manual1, manual2)):
-            result["evidence"]["comparisons"].append({"id": "MANUAL_" + str(i + 1), "receipt": receipt})
-            (private / ("manual-" + str(i) + ".json")).write_bytes(g.canonical(receipt))
-        result["identities"]["manualReceiptSha256"] = g.digest(g.canonical(manual1))
-        left, right = g.digest(g.canonical(manual1)), g.digest(g.canonical(manual2))
-        result["evidence"]["determinism"].append({"id": "DETERMINISTIC_MANUAL_REPORT", "leftSha256": left, "rightSha256": right, "outcome": "EQUAL" if left == right else "DIFFERENT"})
+        manual_receipts = []
+        for number in (1, 2):
+            try:
+                manual = g.compare_manual(policy, args.policy_sha256, repo, args.manual_revision, args.manual_revision, args.archive, "linux-amd64", provenance_sink=manual_provenance)
+                manual_receipts.append(manual)
+                result["evidence"]["comparisons"].append({"id": "MANUAL_" + str(number), "receipt": manual})
+                (private / ("manual-" + str(number) + ".json")).write_bytes(g.canonical(manual))
+            except g.Rejected as error:
+                if error.diagnostic is not None:
+                    result["evidence"]["stageDiagnostics"].append({"id": "MANUAL_" + str(number), "diagnostic": error.diagnostic})
+                # Identity/provenance failure must stop; a diagnosed tool/bootstrap
+                # failure need not suppress the second independent invocation.
+                if error.outcome == "PROVENANCE_FAILED": raise
+            finally:
+                (private / "manual-input-provenance.json").write_bytes(g.canonical(manual_provenance))
+        for provenance in manual_provenance:
+            result["evidence"]["manual"].append(safe_manual_evidence(provenance))
+            result["evidence"]["redocly"].update(version=provenance["validatorBundler"]["version"], parserVersion=provenance["validatorBundler"]["parserVersion"])
+        if len(manual_receipts) == 2:
+            manual1, manual2 = manual_receipts
+            case("OFFICIAL_MANUAL_YAML_JSON_OASDIFF", manual1["outcome"] == manual2["outcome"] == "NON_BREAKING_DECLARED_CONTRACT", manual1["outcome"])
+            case("DETERMINISTIC_MANUAL_REPORT", semantic_determinism(manual1, manual2, "NON_BREAKING_DECLARED_CONTRACT"))
+            result["identities"]["manualReceiptSha256"] = g.digest(g.canonical(manual1))
+            left, right = g.digest(g.canonical(semantic_receipt(manual1))), g.digest(g.canonical(semantic_receipt(manual2)))
+            result["evidence"]["determinism"].append({"id": "DETERMINISTIC_MANUAL_REPORT", "leftSha256": left, "rightSha256": right, "outcome": "EQUAL" if left == right else "DIFFERENT"})
+        else:
+            case("OFFICIAL_MANUAL_YAML_JSON_OASDIFF", False, "NOT_RUN")
+            case("DETERMINISTIC_MANUAL_REPORT", False, "NOT_RUN")
         case("QUALIFICATION_COMPLETED", True)
-        result["outcome"] = "PASS" if all(c["passed"] for c in result["cases"]) else "FAIL"
+        result["outcome"] = "PASS" if all(c["passed"] for c in result["cases"]) and all(native_probe_pass(r["diagnostic"]) for r in result["evidence"]["nativeDiagnostics"]) else "FAIL"
     except Exception as error:
         # Details remain private; do not print tool/source/free-form exception text.
         (private / "qualification-exception.json").write_bytes(g.canonical({"type": type(error).__name__, "code": error.code if isinstance(error, g.Rejected) else "UNEXPECTED_EXCEPTION"}))
@@ -717,8 +835,8 @@ def actual_linux_qualification(args):
     result["failed"] = sum(not c["passed"] and c["observed"] != "NOT_RUN" for c in result["cases"])
     result["notRun"] = sum(c["observed"] == "NOT_RUN" for c in result["cases"])
     if result["outcome"] == "FAIL" and result["diagnostic"]["reason"] == "NONE":
-        first = next(c for c in result["cases"] if not c["passed"])
-        result["diagnostic"] = {"stage": "FINALIZE", "reason": "CASE_EXPECTATION_MISMATCH", "case": first["id"]}
+        first = next((c for c in result["cases"] if not c["passed"]), None)
+        result["diagnostic"] = {"stage": "FINALIZE", "reason": "CASE_EXPECTATION_MISMATCH", "case": first["id"] if first else "NONE"}
     (derived / "result.json").write_bytes(g.canonical({k: v for k, v in result.items() if k != "cases"}))
     (derived / "changes.json").write_bytes(g.canonical({"schemaVersion": 2, "cases": result["cases"]}))
     (derived / "summary.md").write_bytes(("C0 actual Linux qualification: " + result["outcome"] + "\nNo enforcement or contract promotion.\n").encode())
@@ -726,7 +844,7 @@ def actual_linux_qualification(args):
 
 
 def expected_actual_cases():
-    return {name for name, _, _ in golden_documents()[1]} | {"OFFLINE_NETNS", "REVIEWED_SOURCE_POLICY", "VERSION", "FLAGS_BREAKING", "FLAGS_VALIDATE", "FLAGS_DIFF", "OUTPUT_SCHEMA", "INVALID_FLAG_EXIT_101", "INVALID_SPEC_EXIT_102", "DIRECT_EXTERNAL_REF_REJECTION", "DIRECT_UNRESOLVED_REF", "UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED", "TOOL_ARCHIVE_INTEGRITY", "REFERENCE_ROOT_ALLOWED_LOCAL", "REFERENCE_ROOT_ESCAPE_REJECTED", "REFERENCE_REMOTE_REJECTED", "REFERENCE_ABSOLUTE_REJECTED", "REFERENCE_ENCODED_REJECTED", "DETERMINISTIC_BREAKING_REPORT", "PROVENANCE_FAILURE", "MISSING_TOOL", "OFFICIAL_MANUAL_YAML_JSON_OASDIFF", "DETERMINISTIC_MANUAL_REPORT", "QUALIFICATION_COMPLETED"}
+    return {name for name, _, _ in golden_documents()[1]} | {"OFFLINE_NETNS", "REVIEWED_SOURCE_POLICY", "VERSION", "FLAGS_BREAKING", "FLAGS_VALIDATE", "FLAGS_DIFF", "OUTPUT_SCHEMA", "INVALID_SPEC_EXIT_102", "DIRECT_EXTERNAL_REF_REJECTION", "DIRECT_UNRESOLVED_REF", "UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED", "TOOL_ARCHIVE_INTEGRITY", "REFERENCE_ROOT_ALLOWED_LOCAL", "REFERENCE_ROOT_ESCAPE_REJECTED", "REFERENCE_REMOTE_REJECTED", "REFERENCE_ABSOLUTE_REJECTED", "REFERENCE_ENCODED_REJECTED", "DETERMINISTIC_BREAKING_REPORT", "PROVENANCE_FAILURE", "MISSING_TOOL", "OFFICIAL_MANUAL_YAML_JSON_OASDIFF", "DETERMINISTIC_MANUAL_REPORT", "QUALIFICATION_COMPLETED"}
 
 
 def audit_actual_reports(root, invocation, source_revision, policy_sha256):
@@ -741,7 +859,7 @@ def audit_actual_reports(root, invocation, source_revision, policy_sha256):
     g.require(type(result["schemaVersion"]) is int and result["schemaVersion"] == 2 and result["scope"] == "C0_ACTUAL_LINUX_QUALIFICATION" and result["invocation"] == invocation)
     g.require(result["outcome"] in {"PASS", "FAIL"} and set(changes) == {"schemaVersion", "cases"} and type(changes["schemaVersion"]) is int and changes["schemaVersion"] == 2)
     cases = changes["cases"]
-    g.require(isinstance(cases, list) and len(cases) == len(expected_actual_cases()) == 33)
+    g.require(isinstance(cases, list) and len(cases) == len(expected_actual_cases()) == 32)
     g.require({c["id"] for c in cases} == expected_actual_cases())
     for c in cases:
         g.require(set(c) == {"id", "passed", "observed", "childExits", "reason"} and type(c["passed"]) is bool and c["observed"] in g.OUTCOMES | {"CHECK", "REJECTED", "NOT_RUN"})
@@ -750,11 +868,11 @@ def audit_actual_reports(root, invocation, source_revision, policy_sha256):
             g.require(not c["passed"] and c["reason"] == "NOT_RUN" and c["childExits"] == [])
         else:
             g.require(c["reason"] == ("MATCH" if c["passed"] else "MISMATCH"))
-            g.require(c["passed"] == (expected_case_observation(c["id"], c["observed"], c["childExits"]) and c["reason"] == "MATCH"))
+            g.require(not c["passed"] or expected_case_observation(c["id"], c["observed"], c["childExits"]))
     g.require(result["passed"] == sum(c["passed"] for c in cases))
     g.require(result["failed"] == sum(not c["passed"] and c["observed"] != "NOT_RUN" for c in cases))
     g.require(result["notRun"] == sum(c["observed"] == "NOT_RUN" for c in cases))
-    g.require((result["outcome"] == "PASS") == all(c["passed"] for c in cases))
+    g.require(result["outcome"] != "PASS" or all(c["passed"] for c in cases))
     ids = result["identities"]
     allowed = {"sourceRevision", "policySha256", "pythonVersion", "pythonBinarySha256", "archiveSha256", "binarySha256", "breakingHelpSha256", "validateHelpSha256", "diffHelpSha256", "schemaSha256", "manualReceiptSha256"}
     g.require(isinstance(ids, dict) and set(ids) <= allowed and ids["sourceRevision"] == source_revision and ids["policySha256"] == policy_sha256)
@@ -804,12 +922,20 @@ class EvidenceHardeningTests(unittest.TestCase):
             elif name == "INVALID_SPEC_EXIT_102": exits = [102]
             elif name == "DIRECT_EXTERNAL_REF_REJECTION": exits = [123]
             elif name == "DIRECT_UNRESOLVED_REF": exits = [102]
-            elif name == "UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED": observed, exits = "TOOL_FAILED", [101]
+            elif name == "UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED": observed, exits = "TOOL_FAILED", [100]
             elif name in {"PROVENANCE_FAILURE", "MISSING_TOOL", "TOOL_ARCHIVE_INTEGRITY"}: observed = "PROVENANCE_FAILED"
             elif name == "OFFICIAL_MANUAL_YAML_JSON_OASDIFF": observed = "NON_BREAKING_DECLARED_CONTRACT"
             cases.append({"id": name, "passed": True, "observed": observed, "childExits": exits, "reason": "MATCH"})
-        evidence = empty_evidence(); evidence["tool"] = {"version": "1.42.0", "versionOutputSha256": "d" * 64}
-        evidence["redocly"].update(imageId="e" * 64, version="2.81.0", parserVersion="2.8.0")
+        evidence = empty_evidence()
+        for name, reason in REFERENCE_REASONS.items():
+            rc = 0 if reason == "GUARD_OK" else 1
+            evidence["stageDiagnostics"].append({"id": name, "diagnostic": g.process_diagnostic("REFERENCE_GUARD", [0], rc, g.canonical({"stage": reason}), b"", reason)})
+        for name, (category, exits) in NATIVE_PROBES.items():
+            out = b"oasdiff version 1.42.0\n" if category in {"VERSION", "VERSION_CONFIG"} else b"24.0.0" if category == "NODE_STARTUP" else b"[]" if category == "BREAKING" else b""
+            err = b"unknown flag" if category == "PARSER_OPTION" else b"not one of the allowed values" if category == "PARSER_ENUM" else b"missing operand" if category == "MISSING_OPERAND" else b""
+            evidence["nativeDiagnostics"].append({"id": name, "diagnostic": g.process_diagnostic(category, exits, exits[0], out, err)})
+        evidence["tool"] = {"version": "1.42.0", "versionOutputSha256": "d" * 64}
+        evidence["redocly"].update(imageId="e" * 64, version="2.81.0", parserVersion="2.8.0", nodeVersion="24.0.0", nodeBinarySha256="9"*64, inputReadable=True, outputWritable=True)
         snapshot, contents = g.manual_snapshot(MODULE.parents[1], g.MANUAL_ADAPTER["trustedConfigRevision"])
         p = {"source": snapshot, "sourceYamlSha256": g.digest(contents["docker/swagger/openapi.yaml"]), "referencedFiles": [],
              "config": {"revision": g.MANUAL_ADAPTER["trustedConfigRevision"], "sha256": g.MANUAL_ADAPTER["configSha256"]},
@@ -826,7 +952,7 @@ class EvidenceHardeningTests(unittest.TestCase):
                                    {"id": "DETERMINISTIC_MANUAL_REPORT", "leftSha256": g.digest(g.canonical(manual)), "rightSha256": g.digest(g.canonical(manual)), "outcome": "EQUAL"}]
         evidence["cleanup"] = {"status": "UNKNOWN", "resources": [{"id": "3" * 64, "outcome": "UNKNOWN", "inspectExit": None, "removeExit": None}]}
         return {"schemaVersion": 2, "scope": "C0_ACTUAL_LINUX_QUALIFICATION", "invocation": "123-1", "outcome": "PASS", "identities": identities,
-                "passed": 33, "failed": 0, "notRun": 0, "diagnostic": {"stage": "NONE", "reason": "NONE", "case": "NONE"}, "evidence": evidence}, {"schemaVersion": 2, "cases": cases}
+                "passed": 32, "failed": 0, "notRun": 0, "diagnostic": {"stage": "NONE", "reason": "NONE", "case": "NONE"}, "evidence": evidence}, {"schemaVersion": 2, "cases": cases}
 
     def audit(self, result, changes):
         with tempfile.TemporaryDirectory() as tmp:
@@ -887,6 +1013,107 @@ class EvidenceHardeningTests(unittest.TestCase):
                 if change == "cleanup-not-run": r["evidence"]["cleanup"] = {"status": "NOT_RUN", "resources": []}
                 if change == "abnormal-pass": r["evidence"]["limitations"]["abnormalCleanup"] = "PASS"
                 with self.assertRaises(ValueError): self.audit(r, c)
+
+
+class R3CorrectionTests(unittest.TestCase):
+    """Synthetic protocol checks only; never execute native binaries or containers."""
+    def test_parser100_and_application101_are_separate_contracts(self):
+        self.assertTrue(expected_case_observation("INVALID_FLAG_EXIT_101", "CHECK", [101]))
+        self.assertFalse(expected_case_observation("INVALID_FLAG_EXIT_101", "CHECK", [100]))
+        self.assertTrue(expected_case_observation("UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED", "TOOL_FAILED", [100]))
+        self.assertFalse(expected_case_observation("UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED", "TOOL_FAILED", [101]))
+        for rc in [2, 100, 101, 102, 123, -9]:
+            with self.subTest(rc=rc), self.assertRaises(g.Rejected): g.classify_breaking(rc, b"[]")
+
+    def test_producer_never_claims_oracle_contradiction(self):
+        row = qualification_case("UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED", True, "TOOL_FAILED", [101])
+        self.assertFalse(row["passed"]); self.assertEqual("MISMATCH", row["reason"])
+        self.assertTrue(qualification_case("UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED", True, "TOOL_FAILED", [100])["passed"])
+        self.assertFalse(qualification_case("VERSION", True, exits=[100])["passed"])
+
+    def test_failed_native_exit_claim_auditable_but_positive_contradiction_rejected(self):
+        fixture = EvidenceHardeningTests(); r, c = fixture.successful_report()
+        row = next(x for x in c["cases"] if x["id"] == "UNSUPPORTED_TOOL_EXIT_FAILS_CLOSED")
+        row.update(passed=False, childExits=[101], reason="MISMATCH")
+        r.update(outcome="FAIL", passed=31, failed=1, diagnostic={"stage":"TOOL", "reason":"CASE_EXPECTATION_MISMATCH", "case":row["id"]})
+        self.assertEqual(3, len(fixture.audit(r, c)))
+        row.update(passed=True, reason="MATCH"); r.update(passed=32, failed=0)
+        with self.assertRaises(ValueError): fixture.audit(r, c)
+
+    def test_native101_owner_disposition_is_explicit_and_not_a_pass(self):
+        fixture = EvidenceHardeningTests(); r, c = fixture.successful_report()
+        self.assertNotIn("INVALID_FLAG_EXIT_101", expected_actual_cases())
+        self.assertEqual("NOT_QUALIFIED",r["evidence"]["native101Disposition"]["status"])
+        self.assertEqual(3,len(fixture.audit(r,c)))
+        for key,value in [("status","PASS"),("authorization","CANDIDATE_SELF_WAIVER")]:
+            altered=copy.deepcopy(r);altered["evidence"]["native101Disposition"][key]=value
+            with self.assertRaises(ValueError):fixture.audit(altered,c)
+        c["cases"].append({"id":"INVALID_FLAG_EXIT_101","passed":True,"observed":"CHECK","childExits":[101],"reason":"MATCH"})
+        with self.assertRaises(ValueError):fixture.audit(r,c)
+
+    def test_version_standalone_and_semantic_config_separation(self):
+        tool = Path("/owned/oasdiff"); config = Path("/owned/fixed-config.json")
+        self.assertEqual([str(tool), "-v"], g.tool_command(tool,["--version"],config))
+        for cmd in ["validate", "breaking", "diff"]:
+            self.assertEqual([str(tool),cmd,"--config",str(config)],g.tool_command(tool,[cmd],config))
+
+    def test_rejected_stderr_retains_safe_exit_and_hash_without_raw_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work=Path(tmp); tool=work/"model"; tool.write_bytes(b"not executable")
+            policy=g.policy_from_bytes(POLICY,g.digest(POLICY)); policy["_binarySha256"]=g.digest(tool.read_bytes())
+            def run(*args,**kwargs):
+                kwargs["stderr"].write(b"PRIVATE TOKEN raw path"); return subprocess.CompletedProcess([],100)
+            with patch.object(g.subprocess,"run",side_effect=run),self.assertRaises(g.Rejected) as error:
+                g.execute(tool,["--version"],work,policy)
+            d=error.exception.diagnostic
+            self.assertEqual(100,d["observedExit"]); self.assertEqual("OTHER",d["stderrClass"])
+            self.assertNotIn(b"PRIVATE",g.canonical(d)); self.assertEqual("UNKNOWN",error.exception.outcome)
+
+    def test_compare_presemantic_failure_retains_observed_exit(self):
+        d=g.process_diagnostic("VERSION",[0],100,b"",b"PRIVATE","UNEXPECTED_TOOL_DIAGNOSTIC")
+        b=g.canonical(document())
+        with patch.object(g,"extract_tool",return_value=(Path("unused"),{"archiveSha256":"a"*64,"binarySha256":"b"*64})),patch.object(g,"execute",side_effect=g.Rejected("UNKNOWN","UNEXPECTED_TOOL_DIAGNOSTIC",d)):
+            r=g.compare(POLICY,g.digest(POLICY),b,b,g.digest(b),g.digest(b),"unused","linux-amd64")
+        self.assertEqual([100],r["childExits"]); self.assertEqual("UNKNOWN",r["outcome"])
+
+    def test_guard_bootstrap_and_intended_rejection_are_distinct(self):
+        for reason in ["GUARD_PARSER_MODULE","GUARD_INPUT_IDENTITY","GUARD_YAML_PARSE","GUARD_OUTPUT","GUARD_REF_EXTERNAL","GUARD_REF_OUTSIDE_ROOT"]:
+            with self.subTest(reason=reason):
+                d=g.guard_observation(subprocess.CompletedProcess([],1,g.canonical({"stage":reason}),b""))
+                self.assertEqual(reason,d["reason"])
+        for rc,stderr,reason in [(1,b"Error: external-ref", "GUARD_UNCLASSIFIED"),(125,b"PRIVATE","DOCKER_INVOCATION")]:
+            self.assertEqual(reason,g.guard_observation(subprocess.CompletedProcess([],rc,b"",stderr))["reason"])
+        d=g.guard_observation(subprocess.CompletedProcess([],0,g.canonical({"stage":"GUARD_OK"}),b""))
+        self.assertEqual("GUARD_OK",d["reason"])
+
+    def test_reference_pass_requires_intended_reason_not_generic_exit1(self):
+        fixture=EvidenceHardeningTests();r,c=fixture.successful_report()
+        row=next(x for x in r["evidence"]["stageDiagnostics"] if x["id"]=="REFERENCE_REMOTE_REJECTED")
+        row["diagnostic"]["reason"]="GUARD_PARSER_MODULE"
+        with self.assertRaises(ValueError):fixture.audit(r,c)
+
+    def test_safe_diagnostic_schema_rejects_extra_fields_and_boolean_exits(self):
+        d=g.process_diagnostic("VERSION",[0],100,b"PRIVATE",b"SECRET")
+        self.assertNotIn(b"PRIVATE",g.canonical(d));self.assertNotIn(b"SECRET",g.canonical(d))
+        for k,v in [("raw","SECRET"),("observedExit",True),("category","SECRET"),("stdoutSha256","not-hash")]:
+            z=copy.deepcopy(d);z[k]=v
+            with self.subTest(k=k),self.assertRaises((ValueError,TypeError)):g.validate_process_diagnostic(z)
+
+    def test_equal_failed_receipts_never_establish_semantic_determinism(self):
+        fixture=EvidenceHardeningTests();r,c=fixture.successful_report()
+        byid={x["id"]:x["receipt"] for x in r["evidence"]["comparisons"]}
+        a=copy.deepcopy(byid["REQUEST_TYPE"]);a.update(outcome="UNKNOWN",code="UNEXPECTED_TOOL_DIAGNOSTIC",changes=[])
+        self.assertFalse(semantic_determinism(a,a,"BREAKING"))
+        self.assertTrue(semantic_determinism(byid["REQUEST_TYPE"],byid["REPEAT_BREAKING"],"BREAKING"))
+
+    def test_native_success_rejects_unexpected_diagnostics(self):
+        self.assertFalse(native_probe_pass(g.process_diagnostic("VERSION",[0],0,b"oasdiff version 1.42.0\n",b"PRIVATE")))
+        self.assertFalse(native_probe_pass(g.process_diagnostic("PARSER_OPTION",[100],100,b"",b"different failure")))
+        self.assertTrue(native_probe_pass(g.process_diagnostic("PARSER_OPTION",[100],100,b"",b"unknown flag")))
+
+    def test_supplementary_probes_remain_separate_and_required_inventory_unchanged(self):
+        self.assertEqual(32,len(expected_actual_cases()))
+        self.assertEqual(8,len(NATIVE_PROBES)); self.assertFalse(set(NATIVE_PROBES)&expected_actual_cases())
 
 
 if __name__ == "__main__":
