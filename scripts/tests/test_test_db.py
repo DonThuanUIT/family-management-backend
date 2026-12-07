@@ -745,5 +745,45 @@ class FormDiagnosticProtocolTests(unittest.TestCase):
             with self.subTest(key=key),self.assertRaises(launcher.SafetyError):launcher.validate_form_evidence(record)
 
 
+class NestedContextDiagnosticTests(unittest.TestCase):
+    def test_nested_chain_classifies_deepest_available_without_messages_or_paths(self):
+        text='java.lang.IllegalStateException: Failed to load ApplicationContext private-canary\nCaused by: org.springframework.beans.factory.BeanCreationException: private-url-canary\nCaused by: org.springframework.beans.factory.UnsatisfiedDependencyException: private-path-canary\nCaused by: org.postgresql.util.PSQLException: private-db-canary'
+        value=launcher.nested_exception_observations(text)
+        self.assertEqual(4,value['depth']);self.assertEqual('DATABASE_CONNECTIVITY',value['deepestCategory']);self.assertFalse(value['truncated'])
+        self.assertNotIn('canary',json.dumps(value));self.assertNotIn('PSQLException',json.dumps(value));launcher.validate_nested_evidence(value)
+        self.assertEqual(value,launcher.nested_exception_observations(text.replace('private-db-canary','different-private-body')))
+    def test_each_requested_category_and_fixed_source_guard_is_bounded(self):
+        cases=[('BeanDefinitionStoreException','TEST_CONFIGURATION'),('BeanCreationException','BEAN_CREATION'),('UnsatisfiedDependencyException','DEPENDENCY_INJECTION'),('MockitoInitializationException','MOCKITO_INITIALIZATION'),('PSQLException','DATABASE_CONNECTIVITY'),('FlywayMigrateException','MIGRATION'),('WebServerException','TOMCAT_STARTUP'),('BindException','LOOPBACK_BIND'),('AccessDeniedException','FILESYSTEM'),('UnsatisfiedLinkError','NATIVE_JVM'),('PrivateUnknownException','UNKNOWN_STARTUP')]
+        for cls,expected in cases:
+            with self.subTest(cls=cls):self.assertEqual(expected,launcher.nested_exception_observations('synthetic.'+cls+': private-canary')['deepestCategory'])
+        for phrase,guard,expected in launcher.NESTED_SOURCE_GUARDS:
+            value=launcher.nested_exception_observations('java.lang.IllegalStateException: '+phrase)
+            self.assertEqual(guard,value['chain'][0]['guard']);self.assertEqual(expected,value['deepestCategory'])
+    def test_deepest_unknown_is_not_replaced_by_outer_known_category(self):
+        value=launcher.nested_exception_observations('org.springframework.beans.factory.BeanCreationException: outer\nCaused by: private.UnclassifiedException: canary')
+        self.assertEqual('UNKNOWN_STARTUP',value['deepestCategory']);self.assertEqual('BEAN_CREATION',value['chain'][0]['category'])
+    def test_chain_depth_byte_bounds_and_hash_are_strict(self):
+        value=launcher.nested_exception_observations('\nCaused by: java.lang.IllegalStateException: x'*30)
+        self.assertEqual(16,value['depth']);self.assertTrue(value['truncated'])
+        self.assertTrue(launcher.nested_exception_observations('x'*262145)['truncated'])
+        import copy
+        for key,bad in [('depth',True),('truncated',1),('privateMessage','canary'),('chainSha256','a'*64),('deepestCategory','INVENTED')]:
+            item=copy.deepcopy(value);item[key]=bad
+            with self.subTest(key=key),self.assertRaises(launcher.SafetyError):launcher.validate_nested_evidence(item)
+    def test_audited_junit_records_nested_category_and_preserves_failure(self):
+        import xml.etree.ElementTree as ET
+        suite=ET.fromstring('<testsuite tests="1" failures="1" errors="0" skipped="0"><testcase><failure message="Failed to load ApplicationContext">java.lang.IllegalStateException: context\nCaused by: java.lang.IllegalStateException: CI-01: verified disposable database required; use scripts/test-db.py</failure></testcase></testsuite>')
+        trace=launcher.new_form_evidence()
+        with patch.object(launcher,'FORM_TRACE',trace):launcher.form_junit_observations([suite])
+        self.assertEqual('ISOLATED_DATABASE_POLICY',trace['nestedCause']['deepestCategory']);self.assertEqual(1,trace['failures']);self.assertEqual('UNKNOWN',trace['contextStarted'])
+    def test_lifecycle_requires_exact_audited_phase_receipts_and_never_guesses(self):
+        trace=launcher.new_form_evidence();run='a'*16;prefix='build/api01b/diagnostic-verification-r4/form/runtime/'+run+'/'
+        with patch.object(launcher,'FORM_TRACE',trace):
+            launcher.form_report_observations({prefix+'phase-context-started.json':b'{"phase":"WRONG"}'},run)
+            self.assertEqual('UNKNOWN',trace['contextStarted'])
+            launcher.form_report_observations({prefix+'phase-context-started.json':b'{"phase":"CONTEXT_STARTED"}',prefix+'phase-test-entered.json':b'{"phase":"TEST_METHOD_ENTERED"}',prefix+'phase-http-executed.json':b'{"phase":"HTTP_RESPONSE_OBSERVED"}'},run)
+        self.assertTrue(all(trace[k]=='OBSERVED' for k in ('contextStarted','testMethodEntered','httpFixtureExecuted')))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -574,9 +574,58 @@ FORM_GUARDS={"NOT_STARTED","CHILD_RUNNING","CHILD_COMPLETED","VERIFIED","IMAGE_P
 FORM_STATUS={"UNKNOWN","PASS","FAIL","BLOCKED"}
 FORM_TRACE=None
 
+# R4: classify only audited JUnit exception classes and exact source guard phrases.
+NESTED_CATEGORIES={"UNKNOWN_STARTUP","TEST_CONFIGURATION","BEAN_CREATION","DEPENDENCY_INJECTION","MOCKITO_INITIALIZATION","DATABASE_CONNECTIVITY","MIGRATION","ISOLATED_DATABASE_POLICY","TOMCAT_STARTUP","LOOPBACK_BIND","FILESYSTEM","NATIVE_JVM"}
+NESTED_GUARDS={"NONE","DATABASE_POLICY_REFUSED","WIRE_FACTORY_BIND_REFUSED","WIRE_CONNECTOR_BIND_REFUSED","WIRE_OUTPUT_REDIRECTED","WIRE_OUTPUT_UNAVAILABLE","WIRE_TEMP_UNAVAILABLE"}
+NESTED_CLASS_CATEGORIES={
+    "BeanCreationException":"BEAN_CREATION","BeanInstantiationException":"BEAN_CREATION",
+    "UnsatisfiedDependencyException":"DEPENDENCY_INJECTION","NoSuchBeanDefinitionException":"DEPENDENCY_INJECTION",
+    "MockitoInitializationException":"MOCKITO_INITIALIZATION","MockitoException":"MOCKITO_INITIALIZATION",
+    "SQLException":"DATABASE_CONNECTIVITY","PSQLException":"DATABASE_CONNECTIVITY","CannotGetJdbcConnectionException":"DATABASE_CONNECTIVITY","JDBCConnectionException":"DATABASE_CONNECTIVITY",
+    "FlywayException":"MIGRATION","FlywayMigrateException":"MIGRATION","FlywayValidateException":"MIGRATION",
+    "WebServerException":"TOMCAT_STARTUP","LifecycleException":"TOMCAT_STARTUP","BindException":"LOOPBACK_BIND",
+    "AccessDeniedException":"FILESYSTEM","NoSuchFileException":"FILESYSTEM","FileSystemException":"FILESYSTEM",
+    "UnsatisfiedLinkError":"NATIVE_JVM","UnsupportedClassVersionError":"NATIVE_JVM","OutOfMemoryError":"NATIVE_JVM",
+    "BeanDefinitionStoreException":"TEST_CONFIGURATION","ConfigurationPropertiesBindException":"TEST_CONFIGURATION"}
+NESTED_SOURCE_GUARDS=(("CI-01: verified disposable database required; use scripts/test-db.py","DATABASE_POLICY_REFUSED","ISOLATED_DATABASE_POLICY"),
+    ("Wire bind refused before startup","WIRE_FACTORY_BIND_REFUSED","LOOPBACK_BIND"),("Wire connector bind refused","WIRE_CONNECTOR_BIND_REFUSED","LOOPBACK_BIND"),
+    ("Redirected wire output","WIRE_OUTPUT_REDIRECTED","FILESYSTEM"),("Wire output unavailable","WIRE_OUTPUT_UNAVAILABLE","FILESYSTEM"),("Wire temp directory unavailable","WIRE_TEMP_UNAVAILABLE","FILESYSTEM"))
+
+
+def new_nested_evidence():
+    return {"depth":0,"truncated":False,"chain":[],"deepestCategory":"UNKNOWN_STARTUP","chainSha256":""}
+
+
+def validate_nested_evidence(value):
+    if not isinstance(value,dict) or set(value)!=set(new_nested_evidence()):raise SafetyError("Nested schema refused")
+    if type(value["depth"])!=int or not 0<=value["depth"]<=16 or type(value["truncated"])!=bool or not isinstance(value["chain"],list) or len(value["chain"])!=value["depth"]:raise SafetyError("Nested bounds refused")
+    for item in value["chain"]:
+        if not isinstance(item,dict) or set(item)!={"category","classSha256","guard"} or item["category"] not in NESTED_CATEGORIES or item["guard"] not in NESTED_GUARDS or not isinstance(item["classSha256"],str) or not re.fullmatch('[a-f0-9]{64}',item["classSha256"]):raise SafetyError("Nested class refused")
+    expected=value["chain"][-1]["category"] if value["chain"] else "UNKNOWN_STARTUP"
+    if value["deepestCategory"]!=expected:raise SafetyError("Nested category differs")
+    encoded=json.dumps(value["chain"],sort_keys=True,separators=(',',':')).encode()
+    if value["chainSha256"]!=(hashlib.sha256(encoded).hexdigest() if value["chain"] else ""):raise SafetyError("Nested hash differs")
+    return value
+
+
+def nested_exception_observations(text):
+    # Input was credential-audited first; no arbitrary message or path leaves this function.
+    limit=262144;bounded=text[:limit]
+    matches=list(re.finditer(r'(?:^|\n)\s*(?:Caused by:\s*)?([A-Za-z_$][A-Za-z0-9_.$]{0,199}(?:Exception|Error))(?=[:\s]|$)',bounded))
+    chain=[]
+    for index,match in enumerate(matches[:16]):
+        classname=match[1];segment=bounded[match.end():matches[index+1].start() if index+1<len(matches) else len(bounded)]
+        category=NESTED_CLASS_CATEGORIES.get(classname.rsplit('.',1)[-1],"UNKNOWN_STARTUP");guard="NONE"
+        for phrase,identifier,classified in NESTED_SOURCE_GUARDS:
+            if phrase in segment:guard=identifier;category=classified;break
+        chain.append({"category":category,"classSha256":hashlib.sha256(classname.encode()).hexdigest(),"guard":guard})
+    value={"depth":len(chain),"truncated":len(matches)>16 or len(text)>limit,"chain":chain,"deepestCategory":chain[-1]["category"] if chain else "UNKNOWN_STARTUP","chainSha256":hashlib.sha256(json.dumps(chain,sort_keys=True,separators=(',',':')).encode()).hexdigest() if chain else ""}
+    return validate_nested_evidence(value)
+
+
 
 def new_form_evidence():
-    return {"state":"UNKNOWN","function":"ci_form","guard":"NOT_STARTED","runId":"","processExit":None,"gradleExit":None,"timeout":"UNKNOWN","receiptCount":0,"tests":-1,"failures":-1,"errors":-1,"skipped":-1,"expectedCases":25,"observedCases":-1,"stateAssertionCount":-1,"assertionIds":[],"javaFixtureLines":[],"artifactAudit":"UNKNOWN","startupIsolation":"UNKNOWN","frameworkCleanup":"UNKNOWN","jvmAbsence":"UNKNOWN","containerAbsence":"UNKNOWN","networkAbsence":"UNKNOWN"}
+    return {"state":"UNKNOWN","function":"ci_form","guard":"NOT_STARTED","runId":"","processExit":None,"gradleExit":None,"timeout":"UNKNOWN","receiptCount":0,"tests":-1,"failures":-1,"errors":-1,"skipped":-1,"expectedCases":25,"observedCases":-1,"stateAssertionCount":-1,"assertionIds":[],"javaFixtureLines":[],"nestedCause":new_nested_evidence(),"contextStarted":"UNKNOWN","testMethodEntered":"UNKNOWN","httpFixtureExecuted":"UNKNOWN","artifactAudit":"UNKNOWN","startupIsolation":"UNKNOWN","frameworkCleanup":"UNKNOWN","jvmAbsence":"UNKNOWN","containerAbsence":"UNKNOWN","networkAbsence":"UNKNOWN"}
 
 
 def validate_form_evidence(value):
@@ -592,7 +641,10 @@ def validate_form_evidence(value):
     if not isinstance(value["javaFixtureLines"],list) or len(value["javaFixtureLines"])>16 or len(set(value["javaFixtureLines"]))!=len(value["javaFixtureLines"]) or any(type(n)!=int or not 1<=n<=2000 for n in value["javaFixtureLines"]):raise SafetyError("FORM fixture location refused")
     for key in ("artifactAudit","startupIsolation","frameworkCleanup","jvmAbsence","containerAbsence","networkAbsence"):
         if value[key] not in FORM_STATUS:raise SafetyError("FORM diagnostic observation refused")
-    if value["state"]=="PASS" and (value["guard"]!="VERIFIED" or value["processExit"]!=0 or value["gradleExit"]!=0 or value["timeout"]!="NONE" or value["assertionIds"] or value["receiptCount"]!=1 or value["tests"]!=1 or any(value[k]!=0 for k in ("failures","errors","skipped")) or value["observedCases"]!=25 or value["stateAssertionCount"]!=25 or any(value[k]!="PASS" for k in ("artifactAudit","startupIsolation","frameworkCleanup","jvmAbsence","containerAbsence","networkAbsence"))):raise SafetyError("FORM diagnostic success unsupported")
+    validate_nested_evidence(value["nestedCause"])
+    for key in ("contextStarted","testMethodEntered","httpFixtureExecuted"):
+        if value[key] not in {"UNKNOWN","OBSERVED"}:raise SafetyError("FORM lifecycle refused")
+    if value["state"]=="PASS" and (value["guard"]!="VERIFIED" or value["processExit"]!=0 or value["gradleExit"]!=0 or value["timeout"]!="NONE" or value["assertionIds"] or value["receiptCount"]!=1 or value["tests"]!=1 or any(value[k]!=0 for k in ("failures","errors","skipped")) or value["observedCases"]!=25 or value["stateAssertionCount"]!=25 or any(value[k]!="OBSERVED" for k in ("contextStarted","testMethodEntered","httpFixtureExecuted")) or any(value[k]!="PASS" for k in ("artifactAudit","startupIsolation","frameworkCleanup","jvmAbsence","containerAbsence","networkAbsence"))):raise SafetyError("FORM diagnostic success unsupported")
     return value
 
 
@@ -636,7 +688,9 @@ def form_junit_observations(results):
         for case in result.findall("testcase"):
             for problem in case:
                 if problem.tag not in {"failure","error","skipped"}:continue
-                text=problem.get("message","")+" "+(problem.text or "")
+                text=problem.get("message","")+"\n"+(problem.text or "")
+                nested=nested_exception_observations(text)
+                if nested["depth"]>FORM_TRACE["nestedCause"]["depth"]:form_note(nestedCause=nested)
                 code="JUNIT_CONTEXT_FAILURE" if "Failed to load ApplicationContext" in text else "JUNIT_ASSERTION_FAILURE" if problem.tag=="failure" else "JUNIT_ERROR" if problem.tag=="error" else "JUNIT_SKIPPED"
                 if code not in identifiers:identifiers.append(code)
                 for marker,category in (("MockitoInitializationException","MOCKITO_INITIALIZATION"),("org.mockito.exceptions","MOCKITO_FAILURE"),("NoClassDefFoundError","JAVA_CLASS_LOADING"),("ClassNotFoundException","JAVA_CLASS_LOADING"),("UnsatisfiedLinkError","JAVA_NATIVE_LINKAGE"),("Wire bind refused","LOOPBACK_BIND_GUARD"),("Wire connector bind refused","LOOPBACK_BIND_GUARD")):
@@ -654,6 +708,11 @@ def form_report_observations(contents,run):
     cases=[name for name in local if name.startswith("case-") and name.endswith(".json")]
     states=[data for name,data in local.items() if name.startswith("state-") and name.endswith(".json")]
     form_note(observedCases=min(len(cases),100000))
+    for filename,key,phase in (("phase-context-started.json","contextStarted","CONTEXT_STARTED"),("phase-test-entered.json","testMethodEntered","TEST_METHOD_ENTERED"),("phase-http-executed.json","httpFixtureExecuted","HTTP_RESPONSE_OBSERVED")):
+        if filename in local:
+            try:
+                if json.loads(local[filename])=={"phase":phase}:form_note(**{key:"OBSERVED"})
+            except (ValueError,TypeError):pass
     try:
         passed=sum(json.loads(data).get("assertions")=="PASS" for data in states)
         form_note(stateAssertionCount=min(passed,100000))

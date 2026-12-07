@@ -556,6 +556,7 @@ class HostedReadinessInputTests(unittest.TestCase):
         self.policy = json.loads((source / api.CI_INPUTS).read_text('utf-8'))
         files = {api.CI_INPUTS, '.github/workflows/ci.yml', 'scripts/openapi.py', 'scripts/tests/test_openapi.py'}
         files.update(self.policy['inputs']['fixedSourceFiles'])
+        files.update(self.policy['rebaselineHistory']['integratedFiles'])
         files.update(self.policy['inputs'][k]['path'] for k in ('boundary','metadata','manual'))
         for name in files:
             target=self.root/name; target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes((source/name).read_bytes())
@@ -1008,6 +1009,7 @@ class FormBoundedParentTests(unittest.TestCase):
         if kind=='missing-case':observations.pop()
         if kind=='duplicate-case':observations[-1]=dict(observations[0])
         proof('wire-matrix.json',{'observations':observations})
+        for filename,phase in [('phase-context-started.json','CONTEXT_STARTED'),('phase-test-entered.json','TEST_METHOD_ENTERED'),('phase-http-executed.json','HTTP_RESPONSE_OBSERVED')]:proof(filename,{'phase':phase})
         startup={'address':'127.0.0.1','scheduledTasks':0,'databaseGuard':'VERIFIED','storage':'SYNTHETIC_INVALID_ENDPOINT_NO_FILES','push':'LOG_ONLY','backupLifecycle':'NOT_EXECUTED'}
         if kind=='startup':startup['address']='0.0.0.0'
         proof('startup-safety.json',startup)
@@ -1080,6 +1082,23 @@ class PendingInventoryParityTests(unittest.TestCase):
                 if kind=='valid':api.verify_expected_parity_block('a'*16,policy)
                 else:
                     with self.subTest(kind=kind),self.assertRaises(ValueError):api.verify_expected_parity_block('a'*16,policy)
+
+
+class R4IntegrationHistoryTests(unittest.TestCase):
+    def test_source_candidate_keeps_integration_ancestry_and_exact_c0_blobs(self):
+        from types import SimpleNamespace
+        baseline='a'*40;historical='b'*40;integration='c'*40;candidate='d'*40;previous='e'*40;head='f'*40;tree='1'*40
+        policy={'baseline':{'commit':baseline,'tree':tree},'rebaselineHistory':{'historicalSource':historical,'integrationCommit':integration,'previousBaseline':{'commit':previous},'integratedHead':head,'integratedFiles':{'ci/source.json':'2'*64}}}
+        good=[integration+' '+historical+' '+baseline,tree,baseline+' '+previous+' '+head,'ci/source.json','3'*40,'3'*40]
+        for bad in (None,0,1,2,3,5):
+            replies=list(good)
+            if bad is not None:replies[bad]='unexpected'
+            with patch.object(api.launcher,'capture',return_value=SimpleNamespace(returncode=0)),patch.object(api.launcher,'command',side_effect=replies),patch.object(api,'ci_child_environment',return_value={}):
+                if bad is None:api.verify_integration_history(candidate,policy)
+                else:
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):api.verify_integration_history(candidate,policy)
+        with patch.object(api.launcher,'capture',return_value=SimpleNamespace(returncode=1)),patch.object(api,'ci_child_environment',return_value={}):
+            with self.assertRaises(ValueError):api.verify_integration_history(candidate,policy)
 
 
 if __name__ == "__main__": unittest.main()

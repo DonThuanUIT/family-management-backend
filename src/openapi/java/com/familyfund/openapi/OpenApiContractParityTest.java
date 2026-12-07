@@ -864,6 +864,7 @@ class OpenApiSettlementWireTest {
     }
     @Test void actualSettlementServletWireMatrix() throws Exception {
         runtime=runtimeRoot();
+        writeReceipt("phase-test-entered",Map.of("phase","TEST_METHOD_ENTERED"));
         var server=((org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext)context).getWebServer();
         port=server.getPort();assertTrue(port>0);
         var tomcat=((org.springframework.boot.tomcat.TomcatWebServer)server).getTomcat();
@@ -952,6 +953,7 @@ class OpenApiSettlementWireTest {
             @Override public void connectFailed(java.net.URI uri,java.net.SocketAddress address,java.io.IOException e){}
         }).build()) {
             var response=client.send(request.POST(java.net.http.HttpRequest.BodyPublishers.ofString(body,java.nio.charset.StandardCharsets.UTF_8)).build(),java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
+            if(observations.isEmpty())writeReceipt("phase-http-executed",Map.of("phase","HTTP_RESPONSE_OBSERVED"));
             var persisted=jdbc.queryForList("select * from expense_settlement_vouchers where advance_voucher_id in (?,?) order by advance_voucher_id",voucher,other);
             var fact=new java.util.LinkedHashMap<String,Object>();fact.put("case",id);fact.put("requestContentType",media);fact.put("query",query);fact.put("requestUtf8",body);fact.put("status",response.statusCode());fact.put("responseHeaders",response.headers().map());fact.put("responseUtf8",response.body());fact.put("binding",BINDINGS.getOrDefault(id,Map.of("handler","NOT_REACHED_FILTER_OR_PARSER")));fact.put("persisted",persisted);observations.add(fact);
             writeReceipt("case-"+id,fact);
@@ -1088,6 +1090,10 @@ class OpenApiSettlementWireTest {
         @Override public int getOrder(){return 1000;}
         @Override public void beforeTestMethod(org.springframework.test.context.TestContext tc) {
             held=(OpenApiSettlementWireTest)tc.getTestInstance();datasource=held.context.getBean(javax.sql.DataSource.class);
+            assertTrue(held.context.isActive());
+            held.runtime=runtimeRoot();
+            try {held.writeReceipt("phase-context-started",Map.of("phase","CONTEXT_STARTED"));}
+            catch(Exception error){throw new IllegalStateException("Wire output unavailable");}
         }
         @Override public void afterTestClass(org.springframework.test.context.TestContext tc) throws Exception {
             if(held==null)return;

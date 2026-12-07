@@ -870,9 +870,11 @@ def ci_manifest(*, strict_checkout=False):
     if (len(rows) != 305 or len(anchors) != 305 or len({r["rowId"] for r in rows}) != 305
             or boundary["baseline"] != inputs["boundary"]["originalBaseline"]
             or boundary["discoveryManifestSha256"] != inputs["boundary"]["originalDiscoveryManifestSha256"]
-            or boundary.get("reconciliation", {}).get("baseline") != policy["baseline"]["commit"]
-            or boundary.get("reconciliation", {}).get("tree") != policy["baseline"]["tree"]):
+            or boundary.get("reconciliation", {}).get("baseline") != policy["rebaselineHistory"]["previousBaseline"]["commit"]
+            or boundary.get("reconciliation", {}).get("tree") != policy["rebaselineHistory"]["previousBaseline"]["tree"]):
         raise ValueError("CI boundary provenance/count differs")
+    for path,expected in policy["rebaselineHistory"]["integratedFiles"].items():
+        if ci_input_digest(path,expected,policy,strict_checkout)!=expected:raise ValueError("Integrated baseline source differs")
     for row in rows:
         immutable = {k: row[k] for k in ("rowId", "route", "relation", "runtimeMappings")}
         if row["decision"] != "HOLD" or anchors.get(row["rowId"]) != digest(canonical(immutable)):
@@ -990,6 +992,7 @@ def hosted_preflight(expected_source, expected_policy, expected_workflow, candid
     source_tree=os.environ.get("API01B_SOURCE_TREE","")
     if not re.fullmatch(r"[a-f0-9]{40}",source_tree) or launcher.command(["git","--no-optional-locks","rev-parse",candidate_sha+"^{tree}"])!=source_tree:raise ValueError("Source tree differs from independently reviewed projection")
     verify_workflow_ancestry(candidate_sha,head)
+    verify_integration_history(candidate_sha,policy)
     workflow=ci_source_file(CI_WORKFLOW).read_bytes()
     return {"os":release["ID"],"version":release["VERSION_ID"],"architecture":platform.machine(),"kernel":platform.release(),
             "ImageOS":os.environ["ImageOS"],"ImageVersion":os.environ["ImageVersion"],"sourceCommit":candidate_sha,"sourceTree":source_tree,"workflowCommit":head,
@@ -1004,6 +1007,23 @@ def native_ubuntu():
     release=platform.freedesktop_os_release()
     if release.get("ID")!="ubuntu" or release.get("VERSION_ID")!="24.04":raise ValueError("Ubuntu24.04 required")
     return release
+
+
+def verify_integration_history(candidate_sha,policy):
+    history=policy["rebaselineHistory"];baseline=policy["baseline"]
+    for revision in (baseline["commit"],history["historicalSource"],history["integrationCommit"]):
+        if launcher.capture(["git","--no-optional-locks","merge-base","--is-ancestor",revision,candidate_sha],env=ci_child_environment(),timeout=30).returncode:raise ValueError("Required integrated ancestry unavailable")
+    actual=launcher.command(["git","--no-optional-locks","rev-list","--parents","-n","1",history["integrationCommit"]]).split()
+    if actual!=[history["integrationCommit"],history["historicalSource"],baseline["commit"]]:raise ValueError("Integration merge parents differ")
+    if launcher.command(["git","--no-optional-locks","rev-parse",baseline["commit"]+"^{tree}"])!=baseline["tree"]:raise ValueError("Integrated baseline tree differs")
+    expected=[baseline["commit"],history["previousBaseline"]["commit"],history["integratedHead"]]
+    if launcher.command(["git","--no-optional-locks","rev-list","--parents","-n","1",baseline["commit"]]).split()!=expected:raise ValueError("Integrated main parents differ")
+    delta=launcher.command(["git","--no-optional-locks","diff","--name-only",history["previousBaseline"]["commit"],baseline["commit"]]).splitlines()
+    if sorted(delta)!=sorted(history["integratedFiles"]):raise ValueError("Integrated main delta differs")
+    for path in history["integratedFiles"]:
+        a=launcher.command(["git","--no-optional-locks","rev-parse",baseline["commit"]+":"+path])
+        b=launcher.command(["git","--no-optional-locks","rev-parse",candidate_sha+":"+path])
+        if a!=b:raise ValueError("Integrated C0 source changed")
 
 
 def verify_workflow_ancestry(candidate_sha, head):
@@ -1413,6 +1433,9 @@ def ci_form(image, name, policy):
         form_require(name,"CASE_INVENTORY",isinstance(observations,list) and all(isinstance(x,dict) and isinstance(x.get("case"),str) and type(x.get("status"))==int for x in observations))
         form_observe(name,observedCases=min(len(observations),100000))
         form_require(name,"CASE_INVENTORY",len(observations)==25 and len({x["case"] for x in observations})==25 and {x["case"]:x["status"] for x in observations}==policy["formCases"])
+        for filename,key,phase in (("phase-context-started.json","contextStarted","CONTEXT_STARTED"),("phase-test-entered.json","testMethodEntered","TEST_METHOD_ENTERED"),("phase-http-executed.json","httpFixtureExecuted","HTTP_RESPONSE_OBSERVED")):
+            form_require(name,"STARTUP_ISOLATION",audited(filename,"STARTUP_ISOLATION")=={"phase":phase})
+            form_observe(name,**{key:"OBSERVED"})
         startup=audited("startup-safety.json","STARTUP_ISOLATION")
         valid=all(startup.get(k)==v for k,v in {"address":"127.0.0.1","scheduledTasks":0,"databaseGuard":"VERIFIED","storage":"SYNTHETIC_INVALID_ENDPOINT_NO_FILES","push":"LOG_ONLY","backupLifecycle":"NOT_EXECUTED"}.items())
         form_require(name,"STARTUP_ISOLATION",valid,startupIsolation="PASS" if valid else "FAIL")
@@ -1668,8 +1691,8 @@ def record_tool_identities(identity):
 def audit_qualification_summaries():
     """Independent strict content/path/current-run audit before the two-path upload."""
     state=diagnostic_state();validate_diagnostic_payload(state)
-    summary={"schema":3,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD","formEvidence":state["formEvidence"]}
-    identities={"schema":3,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"],"archiveEvidence":state["archiveEvidence"]}
+    summary={"schema":4,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD","formEvidence":state["formEvidence"]}
+    identities={"schema":4,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"],"archiveEvidence":state["archiveEvidence"]}
     for relative,value in zip(SAFE_SUMMARIES,(summary,identities)):write_ci_json(relative,value)
     return validate_qualification_summaries()
 
@@ -1683,8 +1706,8 @@ def validate_qualification_summaries():
         values.append(value);records[relative]=digest(data)
     summary,identities=values
     if (set(summary)!={"schema","binding","stages","counts","compatibility","publication","formEvidence"}
-            or type(summary["schema"])!=int or summary["schema"]!=3 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
-            or set(identities)!={"schema","binding","observedIdentities","observedRuntime","archiveEvidence"} or type(identities["schema"])!=int or identities["schema"]!=3
+            or type(summary["schema"])!=int or summary["schema"]!=4 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
+            or set(identities)!={"schema","binding","observedIdentities","observedRuntime","archiveEvidence"} or type(identities["schema"])!=int or identities["schema"]!=4
             or summary["binding"]!=identities["binding"]):raise ValueError("Unsafe summary schema")
     payload={"binding":summary["binding"],"stages":summary["stages"],"counts":summary["counts"],"observedIdentities":identities["observedIdentities"],"observedRuntime":identities["observedRuntime"],"archiveEvidence":identities["archiveEvidence"],"formEvidence":summary["formEvidence"]}
     validate_diagnostic_payload(payload)

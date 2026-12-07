@@ -1,10 +1,22 @@
 {
   "baseline": {
-    "commit": "96ceef2ac3ff128a5aebac10af26a2933aadcff3",
-    "tree": "a7d9c63a11c4da04688f57c2f12da93dbd87422f"
+    "commit": "01a0a19bbc853a0a4ec4ced310d889fbe31ed460",
+    "tree": "7a408024cf99cd0837c177c2b02723e89880b332"
   },
   "checkoutPolicy": {
     "approvedLocalTransforms": {
+      ".github/workflows/ci.yml": {
+        "gitBlobOid": "215642c354686a6584d31a12eb04a27ec45641f6",
+        "gitByteSha256": "7cd5758c861ba78e6db16e6719ee6ef4444c60498937ed4a8a841034045a3d5d",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "ff0f37abda6f10c137f6b06e3e41203290ccc8f8d9edd0991c6d0b5d5640a53d"
+      },
+      "ci/openapi-governance.json": {
+        "gitBlobOid": "38476c66daf5b50041fc0bc893aec2a58a6c40d8",
+        "gitByteSha256": "e9d1a23e6cc8e49dcef8a36d61410f9265890e7d540583b2e1a1824eb85a4795",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "3f43b8f9dc4aff60c96ed4406b6264c4453fba96af34b8cda2edea81cf57e2a6"
+      },
       "ci/redocly.yaml": {
         "gitBlobOid": "8615655cabc2ee74fe74da36cd3e333f6b569768",
         "gitByteSha256": "00969920855f7be3cd2ed4f68d751d9365097b625a0b7e562f98c6d829cb5e78",
@@ -23,11 +35,29 @@
         "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
         "workingSha256": "29d5a043dd6eb66ce95a5a4ec0c88d37f0ca7c23e612c1f241773ff875446312"
       },
+      "docs/testing/openapi-contract-governance.md": {
+        "gitBlobOid": "c9c4f782ae383c21ed6d4620f9ad1358d2787837",
+        "gitByteSha256": "1dc6c3fd573fa83b1e321e35b47e4f856ec6844a71c0273d25db291628fdb2ec",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "257e5e435e35df4b09e56fcf433984ab4b17cf21dd66d8b82ad756ca6daa617b"
+      },
       "gradle/wrapper/gradle-wrapper.properties": {
         "gitBlobOid": "c42672d95b9c4a11188537e817661db8534a33aa",
         "gitByteSha256": "89c4ae09f7c0973022d5e162d7e18b062463bb65a8927e1c7b619e1f07cf3b85",
         "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
         "workingSha256": "9f552ddb44367cca69fc6b834603c870471367e143b507fa855ae1cfd0d46051"
+      },
+      "scripts/contract-governance.py": {
+        "gitBlobOid": "b034400798dd848fbb70e36343672466380b82af",
+        "gitByteSha256": "71b8065c45ab15b4e02f84e40e4a2a779e6a48827df5172b49a8b1ac7af582d3",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "7578356d2e72b51f52f5b2f74704a920bd37f30733cdab9e5815563ecaa877cd"
+      },
+      "scripts/tests/test_contract_governance.py": {
+        "gitBlobOid": "ea4fe4ce8c5cddf1c51cd8e7bce377b423077354",
+        "gitByteSha256": "67ff83af1d82d24bedffef485911b0914ce20540d90aa414a2e3eab384362c8d",
+        "transform": "GIT_CLEAN_VERIFIED_CRLF_TO_LF",
+        "workingSha256": "550ba5a9345e3aaa185a32fe52c925cfbafabd9de95a7babe2eeacbbe0a29ec9"
       },
       "settings.gradle.kts": {
         "gitBlobOid": "a011514ad6446825095a8ddde17940613791448b",
@@ -82,9 +112,11 @@
   },
   "formDiagnosticPolicy": {
     "guards": "SOURCE_FIXED_ALLOWLIST",
+    "lifecycle": "AUDITED_SOURCE_BOUND_PHASE_RECEIPTS_ONLY_UNKNOWN_IF_ABSENT",
+    "nestedCauses": "BOUNDED16_CLASS_HASH_CATEGORY_FIXED_SOURCE_GUARD_ONLY_NO_RAW_MESSAGE",
     "pendingIdInventory": "24_UNIQUE_APPROVED_IDS_ORDER_INDEPENDENT_WITH_ALL_OTHER_PARITY_RESTRICTIONS_EXACT",
     "rawResponsesLogsPaths": "NOT_EXPORTED",
-    "schemaVersion": 3,
+    "schemaVersion": 4,
     "verifiedCaseCounts": "INCREMENTAL_COMPLETED_PROOFS_ONLY"
   },
   "historyPolicy": "Discovery/manual identities anchor reviewed source intent only; historical receipts,fixture snapshots,private specs and caches are never current CI inputs. Runtime evidence must be regenerated.",
@@ -413,7 +445,7 @@
       "compose.test.yml": "6b4e3334925b984b8b6de12b56500f0412fb740771df2d95a913167d53f09b83",
       "gradle/wrapper/gradle-wrapper.jar": "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d",
       "gradle/wrapper/gradle-wrapper.properties": "89c4ae09f7c0973022d5e162d7e18b062463bb65a8927e1c7b619e1f07cf3b85",
-      "scripts/test-db.py": "fd7c145e82b7d33581744ce4cad54dbcece15a9aa96785c34ecdcff115030e34",
+      "scripts/test-db.py": "3afe08f598187bcc1591cb99a7f8430feef49ac6a411ff0468fcbf14c3088264",
       "settings.gradle.kts": "05a3f93ec62d4538564dc28de657344b2b0c9fdf0920ed6b650ddc1d909b5b68"
     },
     "manual": {
@@ -2614,19 +2646,37 @@
       "sha256": "dc1b62bfc9966afc59e1f0573e77945e9dce8239f775325826e31df6f5bb670b"
     }
   },
-  "inputsSha256": "85fe6417786b6cb0ee94af63e34c5050a304a40e43c68c1b2c48dc08501134ef",
+  "inputsSha256": "bbea7ee8f2f0904e99a5ecad4bcd6c2cb221ef8c0e5057536c8d063afc425ad4",
   "qualification": {
     "architecture": "x86_64",
     "event": "push",
+    "history": "FULL_CHECKOUT_REQUIRED_C0_IMMUTABLE_BLOBS_AND_INTEGRATION_ANCESTRY",
     "identityStrategy": "REVIEWED_SOURCE_PARENT_PLUS_WORKFLOW_ONLY_CHILD",
     "pendingDecisions": 24,
     "publication": "ALL305_HOLD",
-    "ref": "refs/heads/qualification/api01b-ci-foundation-r3",
+    "ref": "refs/heads/qualification/api01b-ci-foundation-r4",
     "repository": "DonThuanUIT/family-management-backend",
     "runner": "ubuntu-24.04",
     "sourceCommitEmbedding": "LITERAL_REVIEWED_SOURCE_COMMIT_AFTER_SEPARATE_COMMIT_AUTHORIZATION",
     "workflow": ".github/workflows/api01b-foundation-qualification.yml",
     "workflowOnlyDelta": "ADD_EXACT_ONE_PATH"
+  },
+  "rebaselineHistory": {
+    "historicalBoundaryReconciliation": "PRESERVED_AT_ORIGINAL_IDENTITY_NOT_REFRESHED",
+    "historicalSource": "80b41928069de717fdec14fe7e834045e267925d",
+    "integratedFiles": {
+      ".github/workflows/ci.yml": "7cd5758c861ba78e6db16e6719ee6ef4444c60498937ed4a8a841034045a3d5d",
+      "ci/openapi-governance.json": "e9d1a23e6cc8e49dcef8a36d61410f9265890e7d540583b2e1a1824eb85a4795",
+      "docs/testing/openapi-contract-governance.md": "1dc6c3fd573fa83b1e321e35b47e4f856ec6844a71c0273d25db291628fdb2ec",
+      "scripts/contract-governance.py": "71b8065c45ab15b4e02f84e40e4a2a779e6a48827df5172b49a8b1ac7af582d3",
+      "scripts/tests/test_contract_governance.py": "67ff83af1d82d24bedffef485911b0914ce20540d90aa414a2e3eab384362c8d"
+    },
+    "integratedHead": "e802fdc2ce4dcd53518f5cbff71515e2f55446d0",
+    "integrationCommit": "9fff2d414a25ce59879a441e0831fc7052d1be3e",
+    "previousBaseline": {
+      "commit": "96ceef2ac3ff128a5aebac10af26a2933aadcff3",
+      "tree": "a7d9c63a11c4da04688f57c2f12da93dbd87422f"
+    }
   },
   "sdkMaterializationPolicy": {
     "binaryRewriting": false,
