@@ -67,6 +67,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 // Task #9: Automatically synchronize active clan tenancy from JWT claims
                 String clanId = jwtTokenProvider.getClanId(jwt);
+                // Keep baseline authentication/exception ordering. Only a successfully read clan
+                // claim upgrades the immutable principal with trusted tenant information.
+                UsernamePasswordAuthenticationToken scopedAuthentication =
+                        new UsernamePasswordAuthenticationToken(
+                                new JwtPrincipal(accountId, memberId, clanId), null, authorities);
+                scopedAuthentication.setDetails(authentication.getDetails());
+                SecurityContextHolder.getContext().setAuthentication(scopedAuthentication);
+
                 if (StringUtils.hasText(clanId)) {
                     String currentTenant = TenantContext.getClanId();
                     if (currentTenant == null || "CLAN_DEFAULT".equals(currentTenant)) {

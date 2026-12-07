@@ -57,6 +57,9 @@ class InvitationServiceTest {
     @Mock
     private InviteCodeGenerator inviteCodeGenerator;
 
+    @Mock
+    private com.familyfund.core.tenant.AuthenticatedTenantGuard tenantGuard;
+
     @InjectMocks
     private InvitationServiceImpl invitationService;
 
@@ -197,6 +200,7 @@ class InvitationServiceTest {
     @Test
     @DisplayName("Get active general invites should query repository strictly for current clan")
     void getActiveGeneralInvites_ShouldReturnListScopedToClan() {
+        when(tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_ADMIN")).thenReturn(TEST_CLAN_ID);
         InvitationCode code1 = InvitationCode.builder()
                 .inviteCode("C1")
                 .clanId(TEST_CLAN_ID)
@@ -505,4 +509,17 @@ class InvitationServiceTest {
 
         assertThrows(ResourceNotFoundException.class, () -> invitationService.getInviteByCode(code));
     }
+
+    @Test void listingDenialPrecedesRepositoryAccess() {
+        org.mockito.Mockito.doThrow(new org.springframework.security.access.AccessDeniedException("denied"))
+                .when(tenantGuard).requireClan("ROLE_CLAN_HEAD", "ROLE_ADMIN");
+        assertThrows(org.springframework.security.access.AccessDeniedException.class, invitationService::getActiveGeneralInvites);
+        org.mockito.Mockito.verifyNoInteractions(invitationCodeRepository);
+    }
+    @Test void authorizedEmptyListingRemainsEmpty() {
+        when(tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_ADMIN")).thenReturn(TEST_CLAN_ID);
+        when(invitationCodeRepository.findAllByClanIdAndInviteTypeAndIsActiveTrueOrderByCreatedAtDesc(TEST_CLAN_ID, InviteType.GeneralClanInvite)).thenReturn(List.of());
+        assertTrue(invitationService.getActiveGeneralInvites().isEmpty());
+    }
+
 }

@@ -153,11 +153,19 @@ class EventTransparencyReportIntegrationTest {
                 VALUES ('CNT_US14_C3', 5000000.00, 'Cash', 'PT-US14-003')
                 """).executeUpdate();
 
+        entityManager.createNativeQuery("INSERT INTO account_roles(account_id,role_id) VALUES ('ACC_US14_01','ROLE_MEMBER') ON CONFLICT DO NOTHING").executeUpdate();
+        entityManager.createNativeQuery("INSERT INTO family_branches(branch_id,clan_id,branch_name,generation_level) VALUES ('BR_US14_OTHER','CLAN_US14_OTHER','Synthetic other',1)").executeUpdate();
+        entityManager.createNativeQuery("INSERT INTO members(member_id,full_name,gender,generation,branch_id) VALUES ('MEM_US14_OTHER','Synthetic other','Other',1,'BR_US14_OTHER')").executeUpdate();
+        entityManager.createNativeQuery("INSERT INTO user_accounts(account_id,member_id,phone_number,password_hash,account_status) VALUES ('ACC_US14_OTHER','MEM_US14_OTHER','07000000149','synthetic','Active')").executeUpdate();
+        entityManager.createNativeQuery("INSERT INTO account_roles(account_id,role_id) VALUES ('ACC_US14_OTHER','ROLE_MEMBER')").executeUpdate();
         entityManager.flush();
+        entityManager.clear();
+        trustedReportCaller(false);
     }
 
     @AfterEach
     void tearDown() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
         TenantContext.clear();
     }
 
@@ -221,6 +229,7 @@ class EventTransparencyReportIntegrationTest {
     @WithMockUser(username = "member@familyfund.vn", roles = {"MEMBER"})
     @DisplayName("Cross-clan tenant isolation returns 404 Not Found")
     void getTransparencyReport_crossClanIsolated() throws Exception {
+        trustedReportCaller(true);
         mockMvc.perform(get("/api/events/{eventId}/transparency-report", EVENT_SURPLUS)
                         .header(TenantFilter.HEADER_CLAN_ID, OTHER_CLAN_ID))
                 .andExpect(status().isNotFound())
@@ -264,8 +273,19 @@ class EventTransparencyReportIntegrationTest {
     @WithMockUser(username = "member@familyfund.vn", roles = {"MEMBER"})
     @DisplayName("export: cross-clan vẫn 404, không rò rỉ báo cáo của dòng họ khác")
     void exportTransparencyReport_crossClanIsolated() throws Exception {
+        trustedReportCaller(true);
         mockMvc.perform(get("/api/v1/events/{eventId}/transparency-report/export", EVENT_SURPLUS)
                         .header(TenantFilter.HEADER_CLAN_ID, OTHER_CLAN_ID))
                 .andExpect(status().isNotFound());
     }
+
+    private void trustedReportCaller(boolean other) {
+        String account = other ? "ACC_US14_OTHER" : "ACC_US14_01";
+        String member = other ? "MEM_US14_OTHER" : "MEM_US14_01";
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+            new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                new com.familyfund.core.security.JwtPrincipal(account, member, other ? OTHER_CLAN_ID : CLAN_ID), null,
+                java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_MEMBER"))));
+    }
+
 }

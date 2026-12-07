@@ -76,6 +76,13 @@ public class CurrentUserProvider {
         return Optional.empty();
     }
 
+    /** Tenant claims are accepted only from the authenticated JWT principal, never request context. */
+    public Optional<JwtPrincipal> currentJwtPrincipal() {
+        Authentication auth = currentAuthentication();
+        return auth != null && auth.getPrincipal() instanceof JwtPrincipal jwt
+                ? Optional.of(jwt) : Optional.empty();
+    }
+
     private Authentication currentAuthentication() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         return (authentication != null && authentication.isAuthenticated()) ? authentication : null;
