@@ -116,7 +116,7 @@
     "nestedCauses": "BOUNDED16_CLASS_HASH_CATEGORY_FIXED_SOURCE_GUARD_ONLY_NO_RAW_MESSAGE",
     "pendingIdInventory": "24_UNIQUE_APPROVED_IDS_ORDER_INDEPENDENT_WITH_ALL_OTHER_PARITY_RESTRICTIONS_EXACT",
     "rawResponsesLogsPaths": "NOT_EXPORTED",
-    "schemaVersion": 4,
+    "schemaVersion": 5,
     "verifiedCaseCounts": "INCREMENTAL_COMPLETED_PROOFS_ONLY"
   },
   "historyPolicy": "Discovery/manual identities anchor reviewed source intent only; historical receipts,fixture snapshots,private specs and caches are never current CI inputs. Runtime evidence must be regenerated.",
@@ -439,13 +439,13 @@
       "sha256": "8cbde68cfaeabefd1cb94f230e27b348ca37ed4900ffd02f56128359822f39ff"
     },
     "fixedSourceFiles": {
-      "build.gradle.kts": "9b27f4015614d423941149c9f2f2b73ebc380ae7deffe0a39bff265ba06d99e4",
+      "build.gradle.kts": "0f11e316955d8eb42a27b772826beb2096dcfc774c53e430856ff569d995eefa",
       "ci/redocly.yaml": "00969920855f7be3cd2ed4f68d751d9365097b625a0b7e562f98c6d829cb5e78",
       "ci/validate-openapi.sh": "98d2f06c4f6ed5c525596a2a2f6d603abe0990e648f4f7c2e9cb5c7e205d401a",
       "compose.test.yml": "6b4e3334925b984b8b6de12b56500f0412fb740771df2d95a913167d53f09b83",
       "gradle/wrapper/gradle-wrapper.jar": "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d",
       "gradle/wrapper/gradle-wrapper.properties": "89c4ae09f7c0973022d5e162d7e18b062463bb65a8927e1c7b619e1f07cf3b85",
-      "scripts/test-db.py": "3afe08f598187bcc1591cb99a7f8430feef49ac6a411ff0468fcbf14c3088264",
+      "scripts/test-db.py": "b1b8f9ceb4facade2dfe1f5538478c4eeaf63ee59e20ead9dbd01ed81bdb1ea9",
       "settings.gradle.kts": "05a3f93ec62d4538564dc28de657344b2b0c9fdf0920ed6b650ddc1d909b5b68"
     },
     "manual": {
@@ -2646,7 +2646,25 @@
       "sha256": "dc1b62bfc9966afc59e1f0573e77945e9dce8239f775325826e31df6f5bb670b"
     }
   },
-  "inputsSha256": "bbea7ee8f2f0904e99a5ecad4bcd6c2cb221ef8c0e5057536c8d063afc425ad4",
+  "inputsSha256": "c622731b2e4ca555b6392be3fbddaae00b24984e0aa8dbc62f8873e52459ca35",
+  "privateHelperPolicy": {
+    "JavaWorkerLoaderInheritance": false,
+    "executableSha256": "a5230d8adbd26c2185d77fb003597c4ee9c44c2369fc179122ff7c3a3a58ae59",
+    "helperSpecificLoaderOnly": true,
+    "librarySha256": "ce19367f84f6a9f096c0ccd2047aba8197101e5637e065471235aed8df7cbb3c",
+    "mode": "PINNED_PRIVATE_V1",
+    "requiredRealGradleWorkerComparison": [
+      "A_APPROVED",
+      "B_FILTERED",
+      "C_CORRECTED"
+    ],
+    "testSupportFiles": {
+      "src/test/java/com/familyfund/testsupport/IsolatedDatabaseContextCustomizerFactory.java": "3011e18ef34be57778e382d4a250a3450efe01e972519ff930fac7460f2378a0",
+      "src/test/java/com/familyfund/testsupport/IsolatedDatabasePolicy.java": "c27b286ba9571ae3fceb924d569246fe45b32c4bf05e6c7a84ee5961161d383c",
+      "src/test/java/com/familyfund/testsupport/IsolatedDatabasePolicyTest.java": "fd70371e8bfe43e24f70c9eefe07c9fe99c6b67249a59c546f0d3f2d3330f5e4"
+    },
+    "version": "3.14.8"
+  },
   "qualification": {
     "architecture": "x86_64",
     "event": "push",
@@ -2654,7 +2672,7 @@
     "identityStrategy": "REVIEWED_SOURCE_PARENT_PLUS_WORKFLOW_ONLY_CHILD",
     "pendingDecisions": 24,
     "publication": "ALL305_HOLD",
-    "ref": "refs/heads/qualification/api01b-ci-foundation-r4",
+    "ref": "refs/heads/qualification/api01b-ci-foundation-r5",
     "repository": "DonThuanUIT/family-management-backend",
     "runner": "ubuntu-24.04",
     "sourceCommitEmbedding": "LITERAL_REVIEWED_SOURCE_COMMIT_AFTER_SEPARATE_COMMIT_AUTHORIZATION",

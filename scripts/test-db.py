@@ -99,6 +99,56 @@ def select_image(requested=None):
     return requested
 
 
+HELPER_KEYS={"FM_TEST_HELPER_MODE","FM_TEST_HELPER_ROOT","FM_TEST_HELPER_EXECUTABLE","FM_TEST_HELPER_LIBRARY","FM_TEST_HELPER_INVOCATION"}
+HELPER_EXE_SHA="a5230d8adbd26c2185d77fb003597c4ee9c44c2369fc179122ff7c3a3a58ae59"
+HELPER_LIB_SHA="ce19367f84f6a9f096c0ccd2047aba8197101e5637e065471235aed8df7cbb3c"
+POLICY_REASONS={"UNKNOWN_INTERNAL","MANIFEST_ENVIRONMENT","MANIFEST_SIZE","MANIFEST_PARSE","MANIFEST_SCHEMA","MANIFEST_IDENTITY","ACTIVE_PROFILE","DATASOURCE_EFFECTIVE","ALTERNATE_DATASOURCE","HIKARI_FLYWAY_OVERRIDE","DATASOURCE_COUNT","DATASOURCE_FACTORY","FLYWAY_FACTORY","CONNECTION_DETAILS_FACTORY","FLYWAY_CUSTOMIZER","HELPER_CONFIGURATION","HELPER_REDIRECTED","HELPER_EXECUTABLE_IDENTITY","HELPER_LIBRARY_IDENTITY","PYTHON_EXECUTABLE_RESOLUTION","PYTHON_STARTUP","PYTHON_NATIVE_LOADER","PYTHON_RUNTIME_IDENTITY","HELPER_LOADER_CONFIG","HELPER_TIMEOUT","HELPER_INTERRUPTED","HELPER_NONZERO","HELPER_OUTPUT","DOCKER_INSPECTION_REFUSED","WIRE_FACTORY_BIND","WIRE_CONNECTOR_BIND"}
+
+
+class HelperRefusal(SafetyError):
+    def __init__(self,reason):self.reason=reason;super().__init__(reason)
+
+
+def helper_configuration(values=None,workspace=None,exe_sha=HELPER_EXE_SHA,lib_sha=HELPER_LIB_SHA):
+    values=os.environ if values is None else values
+    if not HELPER_KEYS&set(values):return {}
+    if not HELPER_KEYS<=set(values) or values["FM_TEST_HELPER_MODE"]!="PINNED_PRIVATE_V1" or not re.fullmatch(r"[1-9][0-9]{0,19}-[1-9][0-9]{0,5}",values["FM_TEST_HELPER_INVOCATION"]):raise HelperRefusal("HELPER_CONFIGURATION")
+    workspace=Path(__file__).resolve().parents[1] if workspace is None else workspace
+    root=workspace/"build/api01b/ci-toolchains/python"
+    if values["FM_TEST_HELPER_ROOT"]!=str(root) or values["FM_TEST_HELPER_EXECUTABLE"]!=str(root/"bin/python3.14") or values["FM_TEST_HELPER_LIBRARY"]!=str(root/"lib/libpython3.14.so.1.0"):raise HelperRefusal("HELPER_CONFIGURATION")
+    for file,want,reason in ((root/"bin/python3.14",exe_sha,"HELPER_EXECUTABLE_IDENTITY"),(root/"lib/libpython3.14.so.1.0",lib_sha,"HELPER_LIBRARY_IDENTITY")):
+        try:
+            for part in (file,*file.parents):
+                if part==workspace.parent:break
+                if not part.exists() or part.is_symlink() or getattr(part.lstat(),"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT:raise HelperRefusal("HELPER_REDIRECTED")
+            if not file.is_file() or file.stat().st_nlink!=1 or file.resolve()!=file:raise HelperRefusal("HELPER_REDIRECTED")
+            h=hashlib.sha256()
+            with file.open('rb') as f:
+                while data:=f.read(1024*1024):h.update(data)
+            if h.hexdigest()!=want:raise HelperRefusal(reason)
+        except HelperRefusal:raise
+        except OSError:raise HelperRefusal("HELPER_REDIRECTED") from None
+    return {key:values[key] for key in HELPER_KEYS}
+
+
+def helper_runtime_probe():
+    import platform
+    config=helper_configuration()
+    if not config:raise HelperRefusal("HELPER_CONFIGURATION")
+    root=Path(config["FM_TEST_HELPER_ROOT"]);library=Path(config["FM_TEST_HELPER_LIBRARY"])
+    if os.environ.get("LD_LIBRARY_PATH")!=str(library.parent):raise HelperRefusal("HELPER_LOADER_CONFIG")
+    if Path(sys.executable).resolve()!=Path(config["FM_TEST_HELPER_EXECUTABLE"]) or platform.python_version()!="3.14.8" or platform.python_implementation()!="CPython" or platform.machine()!="x86_64" or Path(sys.prefix).resolve()!=root:raise HelperRefusal("PYTHON_RUNTIME_IDENTITY")
+    try:maps={line.split()[-1] for line in Path('/proc/self/maps').read_text().splitlines() if 'libpython3.14' in line}
+    except OSError:raise HelperRefusal("PYTHON_RUNTIME_IDENTITY") from None
+    if maps!={str(library)}:raise HelperRefusal("PYTHON_RUNTIME_IDENTITY")
+    docker=shutil.which('docker')
+    if not docker:raise HelperRefusal("DOCKER_INSPECTION_REFUSED")
+    try:validate_local_context(docker)
+    except Exception:raise HelperRefusal("DOCKER_INSPECTION_REFUSED") from None
+    safe_print(json.dumps({"status":"PASS","version":"3.14.8","executableSha256":HELPER_EXE_SHA,"librarySha256":HELPER_LIB_SHA,"invocation":config['FM_TEST_HELPER_INVOCATION'],"dockerPolicy":"PASS"},sort_keys=True,separators=(',',':')))
+    return 0
+
+
 def child_environment():
     env = {k: v for k, v in os.environ.items() if k.upper() in OS_KEYS}
     loader = os.environ.get("LD_LIBRARY_PATH")
@@ -124,6 +174,7 @@ def child_environment():
         if identity.hexdigest() != "ce19367f84f6a9f096c0ccd2047aba8197101e5637e065471235aed8df7cbb3c":
             raise SafetyError("Private SDK library identity differs")
         env["LD_LIBRARY_PATH"] = loader
+    env.update(helper_configuration())
     return env
 
 
@@ -611,11 +662,12 @@ def validate_nested_evidence(value):
 def nested_exception_observations(text):
     # Input was credential-audited first; no arbitrary message or path leaves this function.
     limit=262144;bounded=text[:limit]
-    matches=list(re.finditer(r'(?:^|\n)\s*(?:Caused by:\s*)?([A-Za-z_$][A-Za-z0-9_.$]{0,199}(?:Exception|Error))(?=[:\s]|$)',bounded))
+    matches=list(re.finditer(r'(?:^|\n)\s*(?:Caused by:\s*)?([A-Za-z_$][A-Za-z0-9_.$]{0,199}(?:Exception|Error|\$Refusal))(?=[:\s]|$)',bounded))
     chain=[]
     for index,match in enumerate(matches[:16]):
         classname=match[1];segment=bounded[match.end():matches[index+1].start() if index+1<len(matches) else len(bounded)]
         category=NESTED_CLASS_CATEGORIES.get(classname.rsplit('.',1)[-1],"UNKNOWN_STARTUP");guard="NONE"
+        if re.search(r"CI05_POLICY (?:"+"|".join(sorted(POLICY_REASONS))+r") EXIT -?[0-9]{1,10}",segment):category="ISOLATED_DATABASE_POLICY";guard="DATABASE_POLICY_REFUSED"
         for phrase,identifier,classified in NESTED_SOURCE_GUARDS:
             if phrase in segment:guard=identifier;category=classified;break
         chain.append({"category":category,"classSha256":hashlib.sha256(classname.encode()).hexdigest(),"guard":guard})
@@ -625,7 +677,7 @@ def nested_exception_observations(text):
 
 
 def new_form_evidence():
-    return {"state":"UNKNOWN","function":"ci_form","guard":"NOT_STARTED","runId":"","processExit":None,"gradleExit":None,"timeout":"UNKNOWN","receiptCount":0,"tests":-1,"failures":-1,"errors":-1,"skipped":-1,"expectedCases":25,"observedCases":-1,"stateAssertionCount":-1,"assertionIds":[],"javaFixtureLines":[],"nestedCause":new_nested_evidence(),"contextStarted":"UNKNOWN","testMethodEntered":"UNKNOWN","httpFixtureExecuted":"UNKNOWN","artifactAudit":"UNKNOWN","startupIsolation":"UNKNOWN","frameworkCleanup":"UNKNOWN","jvmAbsence":"UNKNOWN","containerAbsence":"UNKNOWN","networkAbsence":"UNKNOWN"}
+    return {"state":"UNKNOWN","function":"ci_form","guard":"NOT_STARTED","runId":"","processExit":None,"gradleExit":None,"timeout":"UNKNOWN","receiptCount":0,"tests":-1,"failures":-1,"errors":-1,"skipped":-1,"expectedCases":25,"observedCases":-1,"stateAssertionCount":-1,"assertionIds":[],"javaFixtureLines":[],"nestedCause":new_nested_evidence(),"contextStarted":"UNKNOWN","testMethodEntered":"UNKNOWN","httpFixtureExecuted":"UNKNOWN","policyReasons":[],"policyExit":None,"artifactAudit":"UNKNOWN","startupIsolation":"UNKNOWN","frameworkCleanup":"UNKNOWN","jvmAbsence":"UNKNOWN","containerAbsence":"UNKNOWN","networkAbsence":"UNKNOWN"}
 
 
 def validate_form_evidence(value):
@@ -641,6 +693,8 @@ def validate_form_evidence(value):
     if not isinstance(value["javaFixtureLines"],list) or len(value["javaFixtureLines"])>16 or len(set(value["javaFixtureLines"]))!=len(value["javaFixtureLines"]) or any(type(n)!=int or not 1<=n<=2000 for n in value["javaFixtureLines"]):raise SafetyError("FORM fixture location refused")
     for key in ("artifactAudit","startupIsolation","frameworkCleanup","jvmAbsence","containerAbsence","networkAbsence"):
         if value[key] not in FORM_STATUS:raise SafetyError("FORM diagnostic observation refused")
+    if not isinstance(value["policyReasons"],list) or len(value["policyReasons"])>16 or len(set(value["policyReasons"]))!=len(value["policyReasons"]) or not set(value["policyReasons"])<=POLICY_REASONS:raise SafetyError("Policy reasons refused")
+    if value["policyExit"] is not None and (type(value["policyExit"])!=int or not -(2**31)<=value["policyExit"]<=2**32-1):raise SafetyError("Policy exit refused")
     validate_nested_evidence(value["nestedCause"])
     for key in ("contextStarted","testMethodEntered","httpFixtureExecuted"):
         if value[key] not in {"UNKNOWN","OBSERVED"}:raise SafetyError("FORM lifecycle refused")
@@ -689,6 +743,12 @@ def form_junit_observations(results):
             for problem in case:
                 if problem.tag not in {"failure","error","skipped"}:continue
                 text=problem.get("message","")+"\n"+(problem.text or "")
+                reasons=list(FORM_TRACE["policyReasons"])
+                for reason,exitcode in re.findall(r"CI05_POLICY ([A-Z_]+) EXIT (-?[0-9]{1,10})",text):
+                    if reason in POLICY_REASONS and -(2**31)<=int(exitcode)<=2**32-1:
+                        if reason not in reasons:reasons.append(reason)
+                        form_note(policyExit=int(exitcode))
+                form_note(policyReasons=reasons[:16])
                 nested=nested_exception_observations(text)
                 if nested["depth"]>FORM_TRACE["nestedCause"]["depth"]:form_note(nestedCause=nested)
                 code="JUNIT_CONTEXT_FAILURE" if "Failed to load ApplicationContext" in text else "JUNIT_ASSERTION_FAILURE" if problem.tag=="failure" else "JUNIT_ERROR" if problem.tag=="error" else "JUNIT_SKIPPED"
@@ -747,6 +807,7 @@ def run_local(suite,image=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
+    subs.add_parser("helper-probe",help="Fixed non-mutating pinned JVM/Python identity and local Docker policy probe")
     artifacts = subs.add_parser("prepare-artifacts", help="Export credential-audited reports without raw test output")
     artifacts.add_argument("--group", choices=["quality", "schema", "regression", "contract"], required=True)
     run = subs.add_parser("run")
@@ -769,6 +830,7 @@ def main():
     check.add_argument("--manifest", type=Path, required=True)
     args = parser.parse_args()
     try:
+        if args.action == "helper-probe":return helper_runtime_probe()
         if args.action == "prepare-artifacts":
             prepare_artifacts(args.group)
             return 0
@@ -792,11 +854,15 @@ def main():
             emit_manifest(docker, args.container_id, args.run_id, password, args.manifest)
         print("Disposable service verified; manifest contains no password")
         return 0
+    except HelperRefusal as error:
+        safe_print("CI05_POLICY "+error.reason)
+        return 2
     except (RunInterrupted, KeyboardInterrupt) as error:
         print("CI-01 interrupted; owned-resource cleanup attempted; verify lifecycle evidence", file=sys.stderr)
         return 128 + (error.number if isinstance(error, RunInterrupted) else signal.SIGINT)
     except Exception:
         # Exception text/tracebacks may contain subprocess output, Config.Env or a credential.
+        if args.action=="check":print("CI05_POLICY DOCKER_INSPECTION_REFUSED",file=sys.stderr)
         print("CI-01 failed closed: unsafe/unavailable test run; exception details withheld", file=sys.stderr)
         return 2
 

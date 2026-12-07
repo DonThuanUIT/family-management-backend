@@ -842,12 +842,12 @@ class OpenApiSettlementWireTest {
         static void requireSafe(org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory factory,org.springframework.core.env.Environment env) {
             if (!"127.0.0.1".equals(env.getProperty("server.address")) || !"0".equals(env.getProperty("server.port"))
                     || factory.getAddress()==null || !"127.0.0.1".equals(factory.getAddress().getHostAddress()) || factory.getPort()!=0)
-                throw new IllegalStateException("Wire bind refused before startup");
+                throw com.familyfund.testsupport.IsolatedDatabasePolicy.denied(com.familyfund.testsupport.IsolatedDatabasePolicy.Reason.WIRE_FACTORY_BIND);
         }
         static void requireSafeConnector(org.apache.catalina.connector.Connector connector) {
             Object address=connector.getProperty("address");
             String text=address instanceof java.net.InetAddress a?a.getHostAddress():String.valueOf(address);
-            if (!"127.0.0.1".equals(text) || connector.getPort()!=0) throw new IllegalStateException("Wire connector bind refused");
+            if (!"127.0.0.1".equals(text) || connector.getPort()!=0) throw com.familyfund.testsupport.IsolatedDatabasePolicy.denied(com.familyfund.testsupport.IsolatedDatabasePolicy.Reason.WIRE_CONNECTOR_BIND);
         }
         @Override public void customize(org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory factory) {
             requireSafe(factory,env);

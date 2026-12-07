@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import importlib.util
 import json
 import io
@@ -783,6 +784,50 @@ class NestedContextDiagnosticTests(unittest.TestCase):
             self.assertEqual('UNKNOWN',trace['contextStarted'])
             launcher.form_report_observations({prefix+'phase-context-started.json':b'{"phase":"CONTEXT_STARTED"}',prefix+'phase-test-entered.json':b'{"phase":"TEST_METHOD_ENTERED"}',prefix+'phase-http-executed.json':b'{"phase":"HTTP_RESPONSE_OBSERVED"}'},run)
         self.assertTrue(all(trace[k]=='OBSERVED' for k in ('contextStarted','testMethodEntered','httpFixtureExecuted')))
+
+
+class PrivateHelperConfigurationTests(unittest.TestCase):
+    def fixture(self,root):
+        sdk=root/'build/api01b/ci-toolchains/python';(sdk/'bin').mkdir(parents=True);(sdk/'lib').mkdir()
+        exe=sdk/'bin/python3.14';lib=sdk/'lib/libpython3.14.so.1.0';exe.write_bytes(b'synthetic-executable');lib.write_bytes(b'synthetic-library')
+        values={'FM_TEST_HELPER_MODE':'PINNED_PRIVATE_V1','FM_TEST_HELPER_ROOT':str(sdk),'FM_TEST_HELPER_EXECUTABLE':str(exe),'FM_TEST_HELPER_LIBRARY':str(lib),'FM_TEST_HELPER_INVOCATION':'123-1'}
+        return values,exe,lib
+    def test_helper_metadata_requires_exact_containment_and_both_pins(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);values,exe,lib=self.fixture(root);eh=hashlib.sha256(exe.read_bytes()).hexdigest();lh=hashlib.sha256(lib.read_bytes()).hexdigest()
+            self.assertEqual(values,launcher.helper_configuration(values,root,eh,lh));self.assertEqual({},launcher.helper_configuration({},root))
+            for key in values:
+                bad=dict(values);bad.pop(key)
+                with self.subTest(key=key),self.assertRaises(launcher.HelperRefusal):launcher.helper_configuration(bad,root,eh,lh)
+            for first,second,reason in [('0'*64,lh,'HELPER_EXECUTABLE_IDENTITY'),(eh,'0'*64,'HELPER_LIBRARY_IDENTITY')]:
+                with self.assertRaises(launcher.HelperRefusal) as error:launcher.helper_configuration(values,root,first,second)
+                self.assertEqual(reason,error.exception.reason)
+            for key in ('FM_TEST_HELPER_ROOT','FM_TEST_HELPER_EXECUTABLE','FM_TEST_HELPER_LIBRARY','FM_TEST_HELPER_INVOCATION'):
+                bad=dict(values);bad[key]='private-canary:arbitrary'
+                with self.subTest(key=key),self.assertRaises(launcher.HelperRefusal):launcher.helper_configuration(bad,root,eh,lh)
+    @unittest.skipUnless(os.name=='posix','POSIX symlink metadata refusal')
+    def test_redirected_executable_and_ancestor_are_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);values,exe,lib=self.fixture(root);saved=exe.with_name('saved');exe.rename(saved);exe.symlink_to(saved)
+            with self.assertRaises(launcher.HelperRefusal) as error:launcher.helper_configuration(values,root,'a'*64,'b'*64)
+            self.assertEqual('HELPER_REDIRECTED',error.exception.reason)
+            exe.unlink();saved.rename(exe);directory=exe.parent;real=directory.with_name('real');directory.rename(real);directory.symlink_to(real,target_is_directory=True)
+            with self.assertRaises(launcher.HelperRefusal) as error:launcher.helper_configuration(values,root,'a'*64,'b'*64)
+            self.assertEqual('HELPER_REDIRECTED',error.exception.reason)
+    def test_all_java_policy_identifiers_survive_without_unrestricted_text(self):
+        import xml.etree.ElementTree as ET
+        for reason in launcher.POLICY_REASONS:
+            trace=launcher.new_form_evidence();suite=ET.fromstring('<testsuite tests="1" failures="1" errors="0" skipped="0"><testcase><failure>java.lang.IllegalStateException: CI05_POLICY '+reason+' EXIT 127 private-canary</failure></testcase></testsuite>')
+            with patch.object(launcher,'FORM_TRACE',trace):launcher.form_junit_observations([suite])
+            self.assertEqual([reason],trace['policyReasons']);self.assertEqual(127,trace['policyExit']);self.assertNotIn('canary',json.dumps(trace));launcher.validate_form_evidence(trace)
+        bad=launcher.new_form_evidence();bad['policyReasons']=['private-canary']
+        with self.assertRaises(launcher.SafetyError):launcher.validate_form_evidence(bad)
+    def test_child_forwarding_is_metadata_only_and_keeps_loader_guard(self):
+        values={'FM_TEST_HELPER_MODE':'invalid-private-canary'}
+        with patch.dict(os.environ,values,clear=True),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+        with patch.dict(os.environ,{'LD_PRELOAD':'private-canary','DB_PASSWORD':'private-canary'},clear=True):
+            self.assertEqual({},launcher.child_environment())
+
 
 
 if __name__ == "__main__":

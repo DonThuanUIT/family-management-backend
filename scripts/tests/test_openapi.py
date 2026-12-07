@@ -557,6 +557,7 @@ class HostedReadinessInputTests(unittest.TestCase):
         files = {api.CI_INPUTS, '.github/workflows/ci.yml', 'scripts/openapi.py', 'scripts/tests/test_openapi.py'}
         files.update(self.policy['inputs']['fixedSourceFiles'])
         files.update(self.policy['rebaselineHistory']['integratedFiles'])
+        files.update(self.policy['privateHelperPolicy']['testSupportFiles'])
         files.update(self.policy['inputs'][k]['path'] for k in ('boundary','metadata','manual'))
         for name in files:
             target=self.root/name; target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes((source/name).read_bytes())
@@ -723,7 +724,7 @@ class HostedOrchestrationTests(unittest.TestCase):
             stack.enter_context(patch.object(api,'ROOT',root));stack.enter_context(patch.object(api.sys,'executable',str(executable)))
             stack.enter_context(patch.object(api.launcher,'ROOT',root))
             stack.enter_context(patch.object(api,'checked_local_file',side_effect=lambda name,**kwargs:root/name))
-            for target,value in [('hosted_preflight',runner),('ci_manifest',policy),('load',None),('prepare_ci_inputs',{}),('contract_fixture',{}),('generate',None),('review_run',None),('source_fingerprint','reviewed')]:
+            for target,value in [('hosted_preflight',runner),('ci_manifest',policy),('load',None),('prepare_ci_inputs',{}),('jvm_helper_preflight',{}),('contract_fixture',{}),('generate',None),('review_run',None),('source_fingerprint','reviewed')]:
                 if target=='load':stack.enter_context(patch.object(api,target,side_effect=read))
                 else:stack.enter_context(patch.object(api,target,return_value=value))
             stack.enter_context(patch.object(api,'verify_sdk_installed',side_effect=ValueError('integrity') if failure=='identity' else None))
@@ -1099,6 +1100,50 @@ class R4IntegrationHistoryTests(unittest.TestCase):
                     with self.subTest(bad=bad),self.assertRaises(ValueError):api.verify_integration_history(candidate,policy)
         with patch.object(api.launcher,'capture',return_value=SimpleNamespace(returncode=1)),patch.object(api,'ci_child_environment',return_value={}):
             with self.assertRaises(ValueError):api.verify_integration_history(candidate,policy)
+
+
+class HelperEvidenceSafetyTests(unittest.TestCase):
+    setUp=HostedCorrectionDiagnosticsTests.setUp
+    def valid(self):
+        return {'schema':1,'invocation':self.binding['runId']+'-'+self.binding['attempt'],'executableSha256':api.launcher.HELPER_EXE_SHA,'librarySha256':api.launcher.HELPER_LIB_SHA,'version':'3.14.8','comparisons':{key:{'state':'PASS','reason':'VERIFIED','exit':0} for key in ('A_APPROVED','B_FILTERED','C_CORRECTED')},'failureReasons':[],'gradleExit':0,'timeout':'NONE'}
+    def test_helper_receipt_is_exact_current_invocation_and_identity_bound(self):
+        value=self.valid();api.validate_helper_evidence(value)
+        import copy
+        for key,bad in [('schema',True),('invocation','999-1'),('executableSha256','0'*64),('librarySha256','0'*64),('version','system-python'),('rawEnvironment','private-canary'),('failureReasons',['private-canary']),('gradleExit',True),('timeout','private-canary')]:
+            item=copy.deepcopy(value);item[key]=bad
+            with self.subTest(key=key),self.assertRaises(ValueError):api.validate_helper_evidence(item)
+        for change in [{'state':'PASS','reason':'VERIFIED','exit':1},{'state':'UNKNOWN','reason':'VERIFIED','exit':None},{'state':'FAIL','reason':'private-canary','exit':1},{'state':'FAIL','reason':'HELPER_TIMEOUT','exit':True}]:
+            item=copy.deepcopy(value);item['comparisons']['C_CORRECTED']=change
+            with self.subTest(change=change),self.assertRaises(ValueError):api.validate_helper_evidence(item)
+    def test_early_helper_receipt_failure_and_timeout_are_preserved_without_native_claim(self):
+        from types import SimpleNamespace
+        for kind in ('valid','wrong-invocation','child-failure','timeout'):
+            root=self.root/kind;root.mkdir();sdk=root/'build/api01b/ci-toolchains/python';sdk.mkdir(parents=True)
+            proof=root/'build/api01b/ci-hosted';proof.mkdir(parents=True)
+            receipt=self.valid();receipt['comparisons']['B_FILTERED']={'state':'FAIL','reason':'PYTHON_NATIVE_LOADER','exit':127}
+            if kind=='wrong-invocation':receipt['invocation']='999-1'
+            if kind in ('valid','wrong-invocation'):
+                (proof/'jvm-helper-preflight.json').write_bytes(api.canonical({k:v for k,v in receipt.items() if k not in {'failureReasons','gradleExit','timeout'}}))
+            if kind=='child-failure':
+                junit=root/'build/test-results/testSafetyTest';junit.mkdir(parents=True);(junit/'TEST-helper.xml').write_text('<testsuite tests="1" failures="1" errors="0" skipped="0"><testcase><failure>java.lang.IllegalStateException: CI05_POLICY DATASOURCE_FACTORY EXIT -1</failure></testcase></testsuite>')
+            effect=subprocess.TimeoutExpired(['private-canary'],1) if kind=='timeout' else None
+            result=SimpleNamespace(returncode=1 if kind=='child-failure' else 0,stdout='',stderr='')
+            with patch.object(api,'ROOT',root),patch.object(api.launcher,'ROOT',root),patch.dict(os.environ,{},clear=False),patch.object(api.launcher,'helper_configuration',return_value={}),patch.object(api,'ci_child_environment',return_value={}),patch.object(api.launcher,'capture',return_value=result,side_effect=effect):
+                if kind=='valid':self.assertEqual(0,api.jvm_helper_preflight({'installed':{'python':{'home':str(sdk)}}})['gradleExit'])
+                else:
+                    with self.assertRaises((ValueError,subprocess.TimeoutExpired)):api.jvm_helper_preflight({'installed':{'python':{'home':str(sdk)}}})
+                if kind!='wrong-invocation':
+                    saved=api.diagnostic_state()['helperEvidence'];self.assertNotIn('private-canary',json.dumps(saved))
+                    if kind=='child-failure':self.assertEqual(['DATASOURCE_FACTORY'],saved['failureReasons']);self.assertEqual(1,saved['gradleExit'])
+                    if kind=='timeout':self.assertEqual(['HELPER_TIMEOUT'],saved['failureReasons']);self.assertEqual('TIMEOUT',saved['timeout'])
+
+    def test_failure_artifact_preserves_safe_helper_comparison_and_policy_refusal(self):
+        value=self.valid();value['comparisons']['B_FILTERED']={'state':'FAIL','reason':'PYTHON_NATIVE_LOADER','exit':127}
+        state=api.diagnostic_state();state['helperEvidence']=value;api.store_diagnostic(state)
+        with self.assertRaises(ValueError):api.qualification_stage('form-one',lambda:(_ for _ in ()).throw(ValueError('private-canary')))
+        api.audit_qualification_summaries();summary=json.loads((self.root/api.SAFE_SUMMARIES[0]).read_text())
+        self.assertEqual(5,summary['schema']);self.assertEqual(value,summary['helperEvidence']);self.assertNotIn('private-canary',json.dumps(summary))
+
 
 
 if __name__ == "__main__": unittest.main()

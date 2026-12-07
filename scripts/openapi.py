@@ -865,6 +865,8 @@ def ci_manifest(*, strict_checkout=False):
         if path not in {"build.gradle.kts", "settings.gradle.kts", "scripts/test-db.py", "compose.test.yml", "ci/validate-openapi.sh", "ci/redocly.yaml", "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties"}:
             raise ValueError("Unknown fixed CI source")
         if ci_input_digest(path, expected, policy, strict_checkout) != expected: raise ValueError("Fixed source identity changed")
+    for path,expected in policy["privateHelperPolicy"]["testSupportFiles"].items():
+        if ci_input_digest(path,expected,policy,strict_checkout)!=expected:raise ValueError("Unreviewed test-support identity")
     boundary = load(checked_local_file(inputs["boundary"]["path"]))
     rows = boundary["rows"]; anchors = inputs["boundary"]["anchors"]
     if (len(rows) != 305 or len(anchors) != 305 or len({r["rowId"] for r in rows}) != 305
@@ -1346,6 +1348,67 @@ def verify_installed_tools(identity, policy):
     if identity["environment"] != expected_environment: raise ValueError("Unreviewed tool/cache/temp locations")
 
 
+def validate_helper_evidence(value):
+    expected={"schema","invocation","executableSha256","librarySha256","version","comparisons","failureReasons","gradleExit","timeout"}
+    if not isinstance(value,dict) or set(value)!=expected or type(value["schema"])!=int or value["schema"]!=1:raise ValueError("Helper diagnostic schema differs")
+    binding=qualification_binding()
+    if value["invocation"]!=binding["runId"]+'-'+binding["attempt"] or value["executableSha256"]!=launcher.HELPER_EXE_SHA or value["librarySha256"]!=launcher.HELPER_LIB_SHA or value["version"]!="3.14.8":raise ValueError("Helper diagnostic identity differs")
+    if value["gradleExit"] is not None and (type(value["gradleExit"])!=int or not -(2**31)<=value["gradleExit"]<=2**32-1):raise ValueError("Helper Gradle exit differs")
+    if value["timeout"] not in {"UNKNOWN","NONE","TIMEOUT","INTERRUPTED"}:raise ValueError("Helper timeout differs")
+    if not isinstance(value["failureReasons"],list) or len(value["failureReasons"])>16 or len(set(value["failureReasons"]))!=len(value["failureReasons"]) or not set(value["failureReasons"])<=launcher.POLICY_REASONS:raise ValueError("Helper reason inventory differs")
+    if not isinstance(value["comparisons"],dict) or set(value["comparisons"])!={"A_APPROVED","B_FILTERED","C_CORRECTED"}:raise ValueError("Helper comparison slots differ")
+    for record in value["comparisons"].values():
+        if not isinstance(record,dict) or set(record)!={"state","reason","exit"} or record["state"] not in {"PASS","FAIL","UNKNOWN"} or record["reason"] not in launcher.POLICY_REASONS|{"VERIFIED","NOT_OBSERVED"}:raise ValueError("Helper observation differs")
+        if record["exit"] is not None and (type(record["exit"])!=int or not -(2**31)<=record["exit"]<=2**32-1):raise ValueError("Helper process exit differs")
+        if record["state"]=="PASS" and (record["reason"]!="VERIFIED" or record["exit"]!=0):raise ValueError("Helper success unsupported")
+        if record["state"]=="FAIL" and (record["reason"] not in launcher.POLICY_REASONS or record["exit"] is None):raise ValueError("Helper failure unsupported")
+        if record["state"]=="UNKNOWN" and (record["reason"]!="NOT_OBSERVED" or record["exit"] is not None):raise ValueError("Helper unknown observation differs")
+    return value
+
+
+def jvm_helper_preflight(identity):
+    root=Path(identity["installed"]["python"]["home"])
+    binding=qualification_binding()
+    config={"FM_TEST_HELPER_MODE":"PINNED_PRIVATE_V1","FM_TEST_HELPER_ROOT":str(root),"FM_TEST_HELPER_EXECUTABLE":str(root/"bin/python3.14"),"FM_TEST_HELPER_LIBRARY":str(root/"lib/libpython3.14.so.1.0"),"FM_TEST_HELPER_INVOCATION":binding['runId']+'-'+binding['attempt']}
+    receipt={"schema":1,"invocation":config['FM_TEST_HELPER_INVOCATION'],"executableSha256":launcher.HELPER_EXE_SHA,"librarySha256":launcher.HELPER_LIB_SHA,"version":"3.14.8","comparisons":{key:{"state":"UNKNOWN","reason":"NOT_OBSERVED","exit":None} for key in ('A_APPROVED','B_FILTERED','C_CORRECTED')},"failureReasons":[],"gradleExit":None,"timeout":"UNKNOWN"}
+    result=None
+    try:
+        launcher.helper_configuration(config)
+        os.environ.update(config) # Metadata only; Gradle still excludes all loader keys from Java.
+        env=ci_child_environment();env["FM_TEST_HELPER_PREFLIGHT"]="true"
+        result=launcher.capture([str(ROOT/'gradlew'),'--no-daemon','--console=plain','testSafetyTest','--tests','com.familyfund.testsupport.IsolatedDatabasePolicyTest.privateHelperJvmBoundaryQualification'],env=env,timeout=900)
+        receipt['gradleExit']=result.returncode;receipt['timeout']='NONE'
+        data=(result.stdout+result.stderr).encode()
+        if launcher.SENSITIVE.search(data):raise ValueError("Private helper output audit refused")
+        log=ci_output('build/api01b/ci-hosted/jvm-helper-preflight.log')
+        with log.open('xb') as f:f.write(data)
+        path=ci_output('build/api01b/ci-hosted/jvm-helper-preflight.json')
+        if path.exists():
+            observed=json.loads(stable_regular_bytes(path),object_pairs_hook=pairs_unique)
+            if set(observed)!=(set(receipt)-{'failureReasons','gradleExit','timeout'}):raise ValueError("Helper receipt schema differs")
+            receipt=dict(observed,failureReasons=[],gradleExit=result.returncode,timeout="NONE")
+        else:
+            trace=launcher.new_form_evidence()
+            for path in (ROOT/'build/test-results/testSafetyTest').glob('*.xml'):
+                data,_=launcher.stable_report_bytes(path)
+                if launcher.SENSITIVE.search(data):raise ValueError("Helper JUnit audit refused")
+                previous=launcher.FORM_TRACE
+                try:
+                    launcher.FORM_TRACE=trace;launcher.form_junit_observations([ET.fromstring(data)])
+                finally:launcher.FORM_TRACE=previous
+            receipt['failureReasons']=trace['policyReasons']
+        validate_helper_evidence(receipt)
+        if result.returncode or any(receipt['comparisons'][key]['state']!='PASS' for key in ('A_APPROVED','C_CORRECTED')) or receipt['comparisons']['B_FILTERED']['state']!='FAIL' or receipt['comparisons']['B_FILTERED']['reason'] not in {'PYTHON_NATIVE_LOADER','HELPER_LOADER_CONFIG'}:raise ValueError("JVM helper qualification refused")
+    except launcher.HelperRefusal as error:
+        receipt["failureReasons"]=[error.reason];raise ValueError("Private helper identity refused") from None
+    except (subprocess.TimeoutExpired,KeyboardInterrupt,launcher.RunInterrupted) as error:
+        receipt["timeout"]="TIMEOUT" if isinstance(error,subprocess.TimeoutExpired) else "INTERRUPTED"
+        receipt["failureReasons"]=["HELPER_TIMEOUT" if isinstance(error,subprocess.TimeoutExpired) else "HELPER_INTERRUPTED"];raise
+    finally:
+        state=diagnostic_state();state['helperEvidence']=validate_helper_evidence(receipt);store_diagnostic(state)
+    return receipt
+
+
 def ci_fixed_run(args, name, timeout=1800):
     try:result = launcher.capture(args, env=ci_child_environment(), timeout=timeout)
     except BaseException as error:
@@ -1523,6 +1586,7 @@ def verify_ci(inputs, image, expected_source=None, expected_policy=None, expecte
     for name,item in docker_identity["images"].items():state["observedIdentities"][name+"Image"]=item["imageId"][7:]
     state["observedRuntime"].update({"dockerClient":docker_identity["client"],"dockerServer":docker_identity["server"],"compose":docker_identity["compose"]})
     store_diagnostic(state)
+    qualification_stage("jvm-helper-preflight",lambda:jvm_helper_preflight(identity))
     prepare_ci_inputs(inputs)
     qualification_stage("python-safety", lambda: ci_fixed_run([sys.executable,"-X","utf8","-B","-m","unittest","discover","-s","scripts/tests","-v"],"python-safety"))
     qualification_stage("java-safety", lambda: ci_fixed_run([str(ROOT/"gradlew"),"--no-daemon","--console=plain","testSafetyTest","openApiGenerationSafetyTest","openApiAnnotationCompatibilityTest","verifyTestInventory"],"java-safety"))
@@ -1560,7 +1624,7 @@ def verify_ci(inputs, image, expected_source=None, expected_policy=None, expecte
 
 # B-Q01/B-Q03: fixed hosted qualification envelope, safe diagnostics and activation.
 QUALIFICATION_STAGES = ("source-policy", "source-binding", "tool-acquisition", "archive-verification", "installed-identity",
-    "environment-activation", "docker-identity", "python-safety", "java-safety", "form-one", "form-two", "contract-fixtures",
+    "environment-activation", "docker-identity", "jvm-helper-preflight", "python-safety", "java-safety", "form-one", "form-two", "contract-fixtures",
     "raw-generation", "witness-refresh", "private-form-validation", "parity-disposition", "cleanup-artifact-safety", "verification")
 DIAGNOSTIC_STATES = {"PASS", "FAIL", "NOT_RUN", "UNKNOWN"}
 DIAGNOSTIC_CODES = {"OBSERVED", "REFUSED", "NOT_STARTED", "NOT_OBSERVED", "INTERRUPTED"}
@@ -1604,7 +1668,7 @@ def stable_regular_bytes(path, limit=65536):
 def diagnostic_state():
     path=ci_output("build/api01b/ci-hosted/diagnostic-state.json");binding=qualification_binding()
     if not path.exists():
-        value={"binding":binding,"stages":{stage:{"state":"NOT_RUN","reason":"NOT_STARTED"} for stage in QUALIFICATION_STAGES},"counts":{"formCases":0,"freshWitnesses":0,"pendingDecisions":24,"publicationHolds":305},"observedIdentities":{},"observedRuntime":{},"archiveEvidence":{},"formEvidence":{}}
+        value={"binding":binding,"stages":{stage:{"state":"NOT_RUN","reason":"NOT_STARTED"} for stage in QUALIFICATION_STAGES},"counts":{"formCases":0,"freshWitnesses":0,"pendingDecisions":24,"publicationHolds":305},"observedIdentities":{},"observedRuntime":{},"archiveEvidence":{},"formEvidence":{},"helperEvidence":{}}
         value["stages"]["cleanup-artifact-safety"]={"state":"UNKNOWN","reason":"NOT_OBSERVED"}
         return value
     value=json.loads(stable_regular_bytes(path),object_pairs_hook=pairs_unique)
@@ -1614,7 +1678,7 @@ def diagnostic_state():
 
 
 def validate_diagnostic_payload(value):
-    if set(value)!={"binding","stages","counts","observedIdentities","observedRuntime","archiveEvidence","formEvidence"} or value["binding"]!=qualification_binding(): raise ValueError("Diagnostic schema/binding differs")
+    if set(value)!={"binding","stages","counts","observedIdentities","observedRuntime","archiveEvidence","formEvidence","helperEvidence"} or value["binding"]!=qualification_binding(): raise ValueError("Diagnostic schema/binding differs")
     if set(value["stages"])!=set(QUALIFICATION_STAGES): raise ValueError("Unexpected diagnostic stage")
     for item in value["stages"].values():
         if set(item)!={"state","reason"} or item["state"] not in DIAGNOSTIC_STATES or item["reason"] not in DIAGNOSTIC_CODES: raise ValueError("Diagnostic enum differs")
@@ -1646,6 +1710,11 @@ def validate_diagnostic_payload(value):
             if type(record[key])!=int or not 0<=record[key]<=maximum:raise ValueError("Unbounded archive diagnostic")
     if not isinstance(value["formEvidence"],dict) or not set(value["formEvidence"])<={"form-one","form-two"}:raise ValueError("Unknown FORM diagnostic slot")
     for evidence in value["formEvidence"].values():launcher.validate_form_evidence(evidence)
+    if not isinstance(value["helperEvidence"],dict):raise ValueError("Helper evidence type differs")
+    if value["helperEvidence"]:validate_helper_evidence(value["helperEvidence"])
+    if value["stages"]["jvm-helper-preflight"]["state"]=="PASS":
+        helper=value["helperEvidence"]
+        if not helper or helper["gradleExit"]!=0 or helper["timeout"]!="NONE" or any(helper["comparisons"][k]["state"]!="PASS" for k in ("A_APPROVED","C_CORRECTED")) or helper["comparisons"]["B_FILTERED"]["state"]!="FAIL" or helper["comparisons"]["B_FILTERED"]["reason"] not in {"PYTHON_NATIVE_LOADER","HELPER_LOADER_CONFIG"}:raise ValueError("JVM helper stage success unsupported")
     return value
 
 
@@ -1691,8 +1760,8 @@ def record_tool_identities(identity):
 def audit_qualification_summaries():
     """Independent strict content/path/current-run audit before the two-path upload."""
     state=diagnostic_state();validate_diagnostic_payload(state)
-    summary={"schema":4,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD","formEvidence":state["formEvidence"]}
-    identities={"schema":4,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"],"archiveEvidence":state["archiveEvidence"]}
+    summary={"schema":5,"binding":state["binding"],"stages":state["stages"],"counts":state["counts"],"compatibility":"HOLD","publication":"ALL305_HOLD","formEvidence":state["formEvidence"],"helperEvidence":state["helperEvidence"]}
+    identities={"schema":5,"binding":state["binding"],"observedIdentities":state["observedIdentities"],"observedRuntime":state["observedRuntime"],"archiveEvidence":state["archiveEvidence"]}
     for relative,value in zip(SAFE_SUMMARIES,(summary,identities)):write_ci_json(relative,value)
     return validate_qualification_summaries()
 
@@ -1705,11 +1774,11 @@ def validate_qualification_summaries():
         if canonical(value)!=data: raise ValueError("Noncanonical summary bytes")
         values.append(value);records[relative]=digest(data)
     summary,identities=values
-    if (set(summary)!={"schema","binding","stages","counts","compatibility","publication","formEvidence"}
-            or type(summary["schema"])!=int or summary["schema"]!=4 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
-            or set(identities)!={"schema","binding","observedIdentities","observedRuntime","archiveEvidence"} or type(identities["schema"])!=int or identities["schema"]!=4
+    if (set(summary)!={"schema","binding","stages","counts","compatibility","publication","formEvidence","helperEvidence"}
+            or type(summary["schema"])!=int or summary["schema"]!=5 or summary["compatibility"]!="HOLD" or summary["publication"]!="ALL305_HOLD"
+            or set(identities)!={"schema","binding","observedIdentities","observedRuntime","archiveEvidence"} or type(identities["schema"])!=int or identities["schema"]!=5
             or summary["binding"]!=identities["binding"]):raise ValueError("Unsafe summary schema")
-    payload={"binding":summary["binding"],"stages":summary["stages"],"counts":summary["counts"],"observedIdentities":identities["observedIdentities"],"observedRuntime":identities["observedRuntime"],"archiveEvidence":identities["archiveEvidence"],"formEvidence":summary["formEvidence"]}
+    payload={"binding":summary["binding"],"stages":summary["stages"],"counts":summary["counts"],"observedIdentities":identities["observedIdentities"],"observedRuntime":identities["observedRuntime"],"archiveEvidence":identities["archiveEvidence"],"formEvidence":summary["formEvidence"],"helperEvidence":summary["helperEvidence"]}
     validate_diagnostic_payload(payload)
     if payload!=diagnostic_state(): raise ValueError("Summary not exact current invocation")
     for relative in SAFE_SUMMARIES:
