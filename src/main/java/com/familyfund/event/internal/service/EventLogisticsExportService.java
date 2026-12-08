@@ -8,6 +8,7 @@ import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
+import com.familyfund.core.export.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -23,14 +24,56 @@ import java.util.List;
 @Service
 public class EventLogisticsExportService {
 
+    private final TabularReportExporter reportExporter;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public EventLogisticsExportService(TabularReportExporter reportExporter) {
+        this.reportExporter = reportExporter;
+    }
+
+    public EventLogisticsExportService() {
+        this(new TabularReportExporter());
+    }
+
     private static final DateTimeFormatter DATE_TIME_FMT =
             DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     public byte[] exportLogisticsReport(EventLogisticsSummaryResponse summary, String format) {
+        if ("pdf".equalsIgnoreCase(format)) {
+            return exportPdf(summary);
+        }
         if ("csv".equalsIgnoreCase(format)) {
             return exportCsv(summary);
         }
         return exportExcel(summary);
+    }
+
+    /** US-20 PDF entry uses the same authoritative US-42/66 summary as XLSX/CSV. */
+    private byte[] exportPdf(EventLogisticsSummaryResponse summary) {
+        List<ReportColumn> columns = List.of(
+            new ReportColumn("Đại diện (mã)",20f,CellKind.TEXT),
+            new ReportColumn("Nhánh",16f,CellKind.TEXT),
+            new ReportColumn("Số người",7f,CellKind.NUMBER),
+            new ReportColumn("Mặn",6f,CellKind.NUMBER),
+            new ReportColumn("Chay",6f,CellKind.NUMBER),
+            new ReportColumn("Ghế xe",6f,CellKind.NUMBER),
+            new ReportColumn("Người đã khai tên (mã)",30f,CellKind.TEXT),
+            new ReportColumn("Chưa khai tên",8f,CellKind.NUMBER),
+            new ReportColumn("Ghi chú ăn uống",16f,CellKind.TEXT),
+            new ReportColumn("Ghi chú phương tiện",16f,CellKind.TEXT));
+        var rows=summary.registrations().stream().map(item -> List.of(
+            ReportCell.text(safe(item.representativeName())+" ("+safe(item.representativeMemberId())+")"),
+            ReportCell.text(item.branchName()),ReportCell.number(item.totalAttendees()),
+            ReportCell.number(item.savoryMeals()),ReportCell.number(item.vegetarianMeals()),ReportCell.number(item.shuttleSeats()),
+            ReportCell.text(memberNames(item)),ReportCell.number(item.unnamedAttendees()),
+            ReportCell.text(item.dietaryRequirements()),ReportCell.text(item.transportationNotes()))).toList();
+        List<ReportCell> totals=List.of(ReportCell.text("TỔNG CỘNG"),ReportCell.empty(),ReportCell.number(summary.totalAttendees()),
+            ReportCell.number(summary.totalSavoryMeals()),ReportCell.number(summary.totalVegetarianMeals()),ReportCell.number(summary.totalShuttleSeats()),
+            ReportCell.empty(),ReportCell.number(summary.registrations().stream().mapToInt(HouseholdLogisticsItem::unnamedAttendees).sum()),ReportCell.empty(),ReportCell.empty());
+        return reportExporter.toPdf(new ReportDocument("nguoi-ho-dang-ky","Người / hộ đăng ký tham dự — "+summary.eventName(),
+            List.of("Phạm vi: "+(summary.branchName()==null?"Tất cả chi nhánh":summary.branchName()),
+                "Tổng hộ: "+summary.totalRegistrations()+"; tổng người: "+summary.totalAttendees()+"; mặn: "+summary.totalSavoryMeals()+"; chay: "+summary.totalVegetarianMeals()+"; ghế xe: "+summary.totalShuttleSeats()),
+            List.of(new ReportSection("Danh sách đăng ký",columns,rows,totals))));
     }
 
     private byte[] exportExcel(EventLogisticsSummaryResponse summary) {

@@ -54,18 +54,19 @@ public class EventLogisticsController {
             @RequestParam(required = false) String branchId,
             @RequestParam(defaultValue = "xlsx") String format) {
         EventLogisticsSummaryResponse summary = registrationService.getEventLogisticsSummary(eventId, branchId);
-        if (!"csv".equalsIgnoreCase(format) && !"xlsx".equalsIgnoreCase(format)) {
-            throw new com.familyfund.core.exception.BadRequestException("Định dạng báo cáo phải là xlsx hoặc csv");
+        if (!"csv".equalsIgnoreCase(format) && !"xlsx".equalsIgnoreCase(format) && !"pdf".equalsIgnoreCase(format)) {
+            throw new com.familyfund.core.exception.BadRequestException("Định dạng báo cáo phải là xlsx, csv hoặc pdf");
         }
         byte[] content = exportService.exportLogisticsReport(summary, format);
 
         boolean isCsv = "csv".equalsIgnoreCase(format);
-        String ext = isCsv ? "csv" : "xlsx";
+        boolean isPdf = "pdf".equalsIgnoreCase(format);
+        String ext = isPdf ? "pdf" : isCsv ? "csv" : "xlsx";
         String suffix = (branchId != null && !branchId.isBlank()) ? "-" + branchId.trim() : "";
         String filename = "danh-sach-diem-danh-chia-co-" + eventId + suffix + "." + ext;
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(isCsv ? CSV_MEDIA_TYPE : XLSX_MEDIA_TYPE);
+        headers.setContentType(isPdf ? MediaType.APPLICATION_PDF : isCsv ? CSV_MEDIA_TYPE : XLSX_MEDIA_TYPE);
         headers.setContentDisposition(
                 ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build()
         );
