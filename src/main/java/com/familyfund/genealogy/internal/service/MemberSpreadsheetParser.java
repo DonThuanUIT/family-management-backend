@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -97,7 +98,9 @@ public class MemberSpreadsheetParser {
                 Cell cell = headerRow.getCell(c);
                 String headerName = normalizeHeader(formatter.formatCellValue(cell));
                 if (!headerName.isEmpty()) {
-                    headerIndexMap.putIfAbsent(headerName, c);
+                    if (headerIndexMap.putIfAbsent(headerName, c) != null) {
+                        throw new BadRequestException("File có cột tiêu đề trùng: " + headerName);
+                    }
                 }
             }
             validateRequiredHeaders(headerIndexMap.keySet());
@@ -158,6 +161,9 @@ public class MemberSpreadsheetParser {
                     .get();
 
             try (CSVParser csvParser = format.parse(reader)) {
+                if (csvParser.getHeaderNames().size() != new HashSet<>(csvParser.getHeaderNames()).size()) {
+                    throw new BadRequestException("File CSV có cột tiêu đề trùng");
+                }
                 Map<String, Integer> rawHeaders = csvParser.getHeaderMap();
                 if (rawHeaders == null || rawHeaders.isEmpty()) {
                     throw new BadRequestException("File CSV thiếu hàng tiêu đề (header)");
@@ -166,13 +172,18 @@ public class MemberSpreadsheetParser {
                 for (String key : rawHeaders.keySet()) {
                     String normalized = normalizeHeader(key);
                     if (!normalized.isEmpty()) {
-                        normalizedToOriginalHeader.putIfAbsent(normalized, key);
+                        if (normalizedToOriginalHeader.putIfAbsent(normalized, key) != null) {
+                            throw new BadRequestException("File có cột tiêu đề trùng: " + normalized);
+                        }
                     }
                 }
                 validateRequiredHeaders(normalizedToOriginalHeader.keySet());
 
                 List<ParsedMemberRow> rows = new ArrayList<>();
                 for (CSVRecord record : csvParser) {
+                    if (!record.isConsistent()) {
+                        throw new BadRequestException("Dòng " + (record.getRecordNumber() + 1) + " có số cột không khớp tiêu đề");
+                    }
                     if (isCsvRecordBlank(record)) {
                         continue;
                     }

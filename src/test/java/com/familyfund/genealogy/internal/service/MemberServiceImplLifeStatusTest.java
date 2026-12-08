@@ -93,6 +93,8 @@ class MemberServiceImplLifeStatusTest {
     @BeforeEach
     void setUp() {
         TenantContext.setClanId(CLAN_ID);
+        lenient().when(clanRepository.findByIdForUpdate(CLAN_ID)).thenReturn(Optional.of(
+                com.familyfund.genealogy.internal.entity.Clan.builder().clanId(CLAN_ID).clanName("Synthetic clan").build()));
 
         testBranch = FamilyBranch.builder()
                 .branchId(BRANCH_ID)
