@@ -18,7 +18,7 @@ import java.time.LocalDate;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@ToString(exclude = "branch")
+@ToString(exclude = {"branch", "phoneNumber", "email"})
 public class Member {
 
     public static final String STATUS_LIVING = "Living";
@@ -71,6 +71,12 @@ public class Member {
     @Column(name = "is_placeholder")
     @Builder.Default
     private Boolean isPlaceholder = false;
+
+    @Column(name = "phone_number", length = 20)
+    private String phoneNumber;
+
+    @Column(name = "email", length = 100)
+    private String email;
 
     // created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
     @CreationTimestamp

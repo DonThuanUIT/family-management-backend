@@ -3,15 +3,49 @@ package com.familyfund.genealogy.internal.repository;
 import com.familyfund.genealogy.internal.entity.Member;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 
 @Repository
 public interface MemberRepository extends JpaRepository<Member, String> {
+    // Per-target organizer read scope: an active registration in an event the caller organizes.
+    @Query(value = """
+        SELECT DISTINCT target.member_id FROM members target
+        JOIN family_branches b ON b.branch_id=target.branch_id
+        JOIN family_registrations r ON r.representative_member_id=target.member_id
+          OR EXISTS (SELECT 1 FROM registration_member_details d WHERE d.registration_id=r.registration_id AND d.member_id=target.member_id)
+        JOIN events e ON e.event_id=r.event_id AND e.clan_id=b.clan_id
+        JOIN event_personnel p ON p.event_id=e.event_id AND p.member_id=:caller
+        WHERE b.clan_id=:clanId AND e.status<>'Closed' AND r.status<>'Cancelled'
+          AND p.event_role IN ('HeadOfOrganizer','OrganizerMember')
+        """, nativeQuery = true)
+    Set<String> organizerContactMemberIds(@Param("clanId") String clanId, @Param("caller") String caller);
+
+
+    @Query("""
+            SELECT COUNT(m) > 0 FROM Member m WHERE m.branch.clanId = :clanId
+              AND m.memberId <> :memberId AND LOWER(m.fullName) = LOWER(:fullName)
+              AND m.gender = :gender AND m.generation = :generation
+              AND (m.dateOfBirth = :dateOfBirth OR (m.dateOfBirth IS NULL AND CAST(:dateOfBirth AS date) IS NULL))
+            """)
+    boolean existsDuplicateDemographics(String clanId, String memberId, String fullName,
+                                       String gender, Integer generation, LocalDate dateOfBirth);
+
+    // Explicit column allowlist avoids flushing stale values of unrelated entity attributes.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Member m SET m.fullName = :fullName, m.dateOfBirth = :dateOfBirth,
+              m.gender = :gender, m.generation = :generation
+            WHERE m.memberId = :memberId AND m.branch.clanId = :clanId AND m.branch.branchId = :branchId
+            """)
+    int updateDemographics(String clanId, String memberId, String branchId, String fullName,
+                           LocalDate dateOfBirth, String gender, Integer generation);
 
     /**
      * Every member whose life status is {@code Deceased} and who carries a lunar anniversary string — the input of

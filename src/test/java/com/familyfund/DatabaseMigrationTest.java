@@ -43,7 +43,7 @@ class DatabaseMigrationTest {
 
         MigrateResult result = flyway.migrate();
         flyway.validate();
-        assertEquals(39, flyway.info().applied().length, "All V1-V39 migrations must be applied");
+        assertEquals(40, flyway.info().applied().length, "All V1-V40 migrations must be applied");
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement();
              var extensions = statement.executeQuery("SELECT count(*) FROM pg_extension WHERE extname IN ('uuid-ossp','pgcrypto','unaccent')")) {
             assertTrue(extensions.next());
@@ -131,6 +131,19 @@ class DatabaseMigrationTest {
                     "WHERE table_schema = 'public' AND table_name = 'members' AND column_name = 'death_date'"
             );
             assertTrue(deathDateColRs.next(), "members must have death_date column from V18 migration");
+
+            // V40 extends existing member rows with optional contacts; no new table or backfill.
+            var contactColumns = stmt.executeQuery(
+                    "SELECT column_name, is_nullable, character_maximum_length FROM information_schema.columns " +
+                    "WHERE table_schema='public' AND table_name='members' AND column_name IN ('phone_number','email')");
+            Set<String> contactNames = new HashSet<>();
+            while (contactColumns.next()) {
+                String column = contactColumns.getString("column_name");
+                contactNames.add(column);
+                assertEquals("YES", contactColumns.getString("is_nullable"), "Existing member rows must remain valid");
+                assertEquals(column.equals("email") ? 100 : 20, contactColumns.getInt("character_maximum_length"));
+            }
+            assertEquals(Set.of("phone_number", "email"), contactNames);
 
             // Verify US-08 progress warning table exists (created by V1)
             assertTrue(tables.contains("task_progress_alerts"),

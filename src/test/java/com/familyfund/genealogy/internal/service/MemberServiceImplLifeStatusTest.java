@@ -111,7 +111,7 @@ class MemberServiceImplLifeStatusTest {
                 .branch(testBranch)
                 .build();
 
-        memberService = new MemberServiceImpl(
+        memberService = new MemberServiceImpl(org.mockito.Mockito.mock(com.familyfund.core.security.AccountAccess.class),
                 memberRepository,
                 branchRepository,
                 clanRepository,
@@ -122,7 +122,8 @@ class MemberServiceImplLifeStatusTest {
                 memberPrivacyPolicy,
                 genealogyQueryService,
                 lunarCalendarConverter,
-                eventPublisher
+                eventPublisher,
+                org.mockito.Mockito.mock(com.familyfund.genealogy.internal.security.MemberDemographicsAuthorization.class)
         );
     }
 

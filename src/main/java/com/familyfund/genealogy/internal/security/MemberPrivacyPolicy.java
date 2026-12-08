@@ -37,8 +37,9 @@ public class MemberPrivacyPolicy {
         boolean shareEmail = setting != null && setting.isShareEmail();
 
         boolean canViewDob = isSelf || canManage || shareDob;
-        boolean canViewPhone = isSelf || canManage || sharePhone;
-        boolean canViewEmail = isSelf || canManage || shareEmail;
+        boolean eventContact = context.organizerContactMemberIds().contains(targetMemberId);
+        boolean canViewPhone = isSelf || canManage || eventContact || sharePhone;
+        boolean canViewEmail = isSelf || canManage || eventContact || shareEmail;
 
         return MemberFieldVisibility.builder()
                 .dateOfBirth(canViewDob ? FieldVisibility.VISIBLE : FieldVisibility.RESTRICTED)
