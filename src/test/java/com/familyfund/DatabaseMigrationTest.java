@@ -43,7 +43,7 @@ class DatabaseMigrationTest {
 
         MigrateResult result = flyway.migrate();
         flyway.validate();
-        assertEquals(40, flyway.info().applied().length, "All V1-V40 migrations must be applied");
+        assertEquals(41, flyway.info().applied().length, "All V1-V41 migrations must be applied");
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement();
              var extensions = statement.executeQuery("SELECT count(*) FROM pg_extension WHERE extname IN ('uuid-ossp','pgcrypto','unaccent')")) {
             assertTrue(extensions.next());
@@ -144,6 +144,13 @@ class DatabaseMigrationTest {
                 assertEquals(column.equals("email") ? 100 : 20, contactColumns.getInt("character_maximum_length"));
             }
             assertEquals(Set.of("phone_number", "email"), contactNames);
+
+            var workflowColumns=stmt.executeQuery("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='event_tasks'");
+            Set<String> workflowNames=new HashSet<>();
+            while(workflowColumns.next())workflowNames.add(workflowColumns.getString(1));
+            assertTrue(workflowNames.containsAll(Set.of("assignment_response","accepted_at","responded_at","response_member_id","rejection_reason","progress_percent","progress_note","progress_updated_at","completed_at")));
+            var percentages=stmt.executeQuery("SELECT count(*) FROM event_tasks WHERE progress_percent<0 OR progress_percent>100 OR (status='Completed' AND progress_percent<>100)");
+            assertTrue(percentages.next());assertEquals(0,percentages.getInt(1));
 
             // Verify US-08 progress warning table exists (created by V1)
             assertTrue(tables.contains("task_progress_alerts"),

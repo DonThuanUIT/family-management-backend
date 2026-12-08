@@ -38,6 +38,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class TaskServiceImpl implements TaskService {
 
+    private final com.familyfund.event.internal.security.TaskAccess taskAccess;
+    private final com.familyfund.event.internal.repository.EventPersonnelRepository personnel;
     private final EventRepository eventRepository;
     private final EventTaskRepository eventTaskRepository;
     private final TaskIdGenerator taskIdGenerator;
@@ -49,7 +51,7 @@ public class TaskServiceImpl implements TaskService {
     @Override
     @Transactional
     public TaskResponse createTask(String eventId, CreateTaskRequest request) {
-        String clanId = TenantContext.getClanId();
+        String clanId = taskAccess.clan();
         String createdByAccountId = currentUserProvider.currentAccountId()
                 .orElseThrow(() -> new BadRequestException("Không tìm thấy thông tin tài khoản người tạo"));
 
@@ -107,6 +109,7 @@ public class TaskServiceImpl implements TaskService {
                 .advanceBudget(advanceBudget)
                 .deadline(request.deadline())
                 .status(status)
+                .assignmentResponse(isAssigned ? "Pending" : null)
                 .assignedBranchId(assignedBranchId)
                 .assignedMemberId(assignedMemberId)
                 .createdBy(createdByAccountId)
@@ -131,13 +134,13 @@ public class TaskServiceImpl implements TaskService {
             log.info("Published TaskAssignedDomainEvent for task {}", taskId);
         }
 
-        return taskMapper.toResponse(saved, branchName, memberName);
+        return response(saved, branchName, memberName);
     }
 
     @Override
     @Transactional
     public TaskResponse assignTask(String eventId, String taskId, AssignTaskRequest request) {
-        String clanId = TenantContext.getClanId();
+        String clanId = taskAccess.clan();
         String currentAccountId = currentUserProvider.currentAccountId()
                 .orElseThrow(() -> new BadRequestException("Không tìm thấy thông tin tài khoản người thực hiện"));
 
@@ -182,6 +185,9 @@ public class TaskServiceImpl implements TaskService {
         task.setAssignedMemberId(assignedMemberId);
         task.setAssignedBranchId(assignedBranchId);
         task.setStatus(TaskStatus.InProgress);
+        task.setAssignmentResponse("Pending");task.setAcceptedAt(null);task.setRespondedAt(null);
+        task.setResponseMemberId(null);task.setRejectionReason(null);task.setProgressPercent(0);
+        task.setProgressNote(null);task.setProgressUpdatedAt(null);task.setCompletedAt(null);
 
         EventTask updated = eventTaskRepository.saveAndFlush(task);
         log.info("Task {} assigned to member {} / branch {} with status {}",
@@ -201,13 +207,13 @@ public class TaskServiceImpl implements TaskService {
         ));
         log.info("Published TaskAssignedDomainEvent for task {}", taskId);
 
-        return taskMapper.toResponse(updated, branchName, memberName);
+        return response(updated, branchName, memberName);
     }
 
     @Override
     @Transactional
     public TaskResponse completeTask(String eventId, String taskId) {
-        String clanId = TenantContext.getClanId();
+        String clanId = taskAccess.clan();
         Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
         if (event.getStatus() == EventStatus.Closed) {
@@ -215,21 +221,23 @@ public class TaskServiceImpl implements TaskService {
         }
 
         EventTask task = findTaskForUpdate(eventId, taskId, clanId);
+        if (!taskAccess.canManage(eventId) && !taskAccess.canWork(task,clanId)) throw com.familyfund.event.internal.security.TaskAccess.denied();
         if (!task.getStatus().canTransitionTo(TaskStatus.Completed)) {
             throw new BusinessRuleException("Công việc phải được phân công trước khi đánh dấu hoàn thành");
         }
         if (task.getStatus() != TaskStatus.Completed) {
             task.setStatus(TaskStatus.Completed);
+            task.setCompletedAt(timestamp());task.setProgressPercent(100);
             task = eventTaskRepository.saveAndFlush(task);
         }
-        return taskMapper.toResponse(task, resolveBranchName(clanId, task.getAssignedBranchId()),
+        return response(task, resolveBranchName(clanId, task.getAssignedBranchId()),
                 resolveMemberName(task.getAssignedMemberId()));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<TaskResponse> getTasksByEvent(String eventId, TaskStatus status, String assignedMemberId, String assignedBranchId) {
-        String clanId = TenantContext.getClanId();
+        String clanId = taskAccess.clan();
 
         if (!eventRepository.existsByEventIdAndClanId(eventId, clanId)) {
             throw new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId);
@@ -273,7 +281,7 @@ public class TaskServiceImpl implements TaskService {
         }
 
         return filteredTasks.stream()
-                .map(t -> taskMapper.toResponse(
+                .map(t -> response(
                         t,
                         branchNameMap.get(t.getAssignedBranchId()),
                         memberNameMap.get(t.getAssignedMemberId())
@@ -284,7 +292,7 @@ public class TaskServiceImpl implements TaskService {
     @Override
     @Transactional(readOnly = true)
     public TaskResponse getTaskDetail(String eventId, String taskId) {
-        String clanId = TenantContext.getClanId();
+        String clanId = taskAccess.clan();
 
         if (!eventRepository.existsByEventIdAndClanId(eventId, clanId)) {
             throw new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId);
@@ -300,7 +308,66 @@ public class TaskServiceImpl implements TaskService {
         String memberName = resolveMemberName(task.getAssignedMemberId());
         String branchName = resolveBranchName(clanId, task.getAssignedBranchId());
 
-        return taskMapper.toResponse(task, branchName, memberName);
+        return response(task, branchName, memberName);
+    }
+
+    @Override
+    @Transactional
+    public TaskResponse acceptTask(String eventId,String taskId) {
+        String clan=taskAccess.clan();EventTask task=activeWork(eventId,taskId,clan);
+        if(!"Accepted".equals(task.getAssignmentResponse())) {
+            task.setAssignmentResponse("Accepted");task.setAcceptedAt(timestamp());
+            task.setRespondedAt(task.getAcceptedAt());task.setResponseMemberId(currentUserProvider.currentMemberId().orElseThrow());
+            eventTaskRepository.saveAndFlush(task);
+        }
+        return response(task,resolveBranchName(clan,task.getAssignedBranchId()),resolveMemberName(task.getAssignedMemberId()));
+    }
+    @Override
+    @Transactional
+    public TaskResponse rejectTask(String eventId,String taskId,com.familyfund.event.internal.dto.request.RejectTaskRequest request) {
+        String clan=taskAccess.clan();EventTask task=activeWork(eventId,taskId,clan);
+        task.setAssignmentResponse("Rejected");task.setRespondedAt(timestamp());
+        task.setResponseMemberId(currentUserProvider.currentMemberId().orElseThrow());
+        task.setRejectionReason(request.reason().trim());task.setStatus(TaskStatus.Unassigned);
+        task.setAssignedMemberId(null);task.setAssignedBranchId(null);task.setAcceptedAt(null);
+        task.setProgressPercent(0);task.setProgressNote(null);task.setProgressUpdatedAt(null);
+        eventTaskRepository.saveAndFlush(task);
+        var organizers=personnel.findAllByEventId(eventId).stream().filter(p -> !Boolean.TRUE.equals(p.getIsReadOnly()))
+            .filter(p -> p.getEventRole()==com.familyfund.event.api.dto.EventRole.HeadOfOrganizer || p.getEventRole()==com.familyfund.event.api.dto.EventRole.OrganizerMember)
+            .map(com.familyfund.event.internal.entity.EventPersonnel::getMemberId).distinct().toList();
+        eventPublisher.publishEvent(new com.familyfund.event.api.event.TaskRejectedDomainEvent(clan,eventId,taskId,
+            task.getTaskName(),task.getRejectionReason(),task.getCreatedBy(),organizers));
+        return response(task,null,null);
+    }
+    @Override
+    @Transactional
+    public TaskResponse updateProgress(String eventId,String taskId,com.familyfund.event.internal.dto.request.UpdateTaskProgressRequest request) {
+        String clan=taskAccess.clan();EventTask task=activeWork(eventId,taskId,clan);
+        task.setProgressPercent(request.progressPercent());task.setProgressNote(request.note()==null?null:request.note().trim());
+        task.setProgressUpdatedAt(timestamp());eventTaskRepository.saveAndFlush(task);
+        return response(task,resolveBranchName(clan,task.getAssignedBranchId()),resolveMemberName(task.getAssignedMemberId()));
+    }
+    private static Instant timestamp() {
+        return Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    }
+    private EventTask activeWork(String eventId,String taskId,String clan) {
+        Event event=eventRepository.findByEventIdAndClanId(eventId,clan).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện"));
+        if(event.getStatus()==EventStatus.Closed)throw new BusinessRuleException("Sự kiện đã khóa sổ, không thể cập nhật công việc");
+        EventTask task=findTaskForUpdate(eventId,taskId,clan);taskAccess.requireWorker(task,clan);
+        if(task.getStatus()!=TaskStatus.InProgress && task.getStatus()!=TaskStatus.Overdue)
+            throw new BusinessRuleException("Công việc chưa được phân công hoặc đã hoàn thành");
+        return task;
+    }
+    private TaskResponse response(EventTask task,String branch,String member) {
+        TaskResponse raw=taskMapper.toResponse(task,branch,member);
+        boolean closed=eventRepository.findByEventIdAndClanId(task.getEventId(),TenantContext.getClanId())
+            .map(e -> e.getStatus()==EventStatus.Closed).orElse(true);
+        boolean canWork=!closed && task.getStatus()!=TaskStatus.Completed && task.getStatus()!=TaskStatus.Unassigned
+            && taskAccess.canWork(task,TenantContext.getClanId());
+        return new TaskResponse(raw.taskId(),raw.eventId(),raw.taskName(),raw.details(),raw.advanceBudget(),raw.deadline(),raw.status(),
+            raw.assignedBranchId(),raw.assignedBranchName(),raw.assignedMemberId(),raw.assignedMemberName(),raw.createdBy(),
+            task.getAssignmentResponse(),task.getAcceptedAt(),task.getRespondedAt(),task.getResponseMemberId(),task.getRejectionReason(),
+            task.getProgressPercent(),task.getProgressNote(),task.getProgressUpdatedAt(),task.getCompletedAt(),canWork,canWork,taskAccess.canWork(task,TenantContext.getClanId()));
     }
 
     private EventTask findTaskForUpdate(String eventId, String taskId, String clanId) {
