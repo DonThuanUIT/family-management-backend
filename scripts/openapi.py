@@ -993,6 +993,54 @@ def refresh_metadata(run_id, snapshot):
 CI_INPUTS = "ci/api01b-inputs.json"
 CI_WORKFLOW = ".github/workflows/api01b-foundation-qualification.yml"
 
+DURABLE_MODE = "DURABLE_MAIN_V1"
+DURABLE_WORKFLOW = ".github/workflows/api01b-qualification.yml"
+DURABLE_POLICY = {"version": 1, "repository": "DonThuanUIT/family-management-backend",
+                  "event": "workflow_dispatch", "ref": "refs/heads/main", "workflow": DURABLE_WORKFLOW,
+                  "baseline": {"commit": "f6e0d6429090a833cc3651d00e91c9eca764dbc5",
+                               "tree": "fe72b70fc337e7e74b063c4bcc33a1fe8a89ff5f"}}
+
+
+def qualification_workflow_path():
+    mode = os.environ.get("API01B_EXECUTION_MODE")
+    if mode is None:
+        return CI_WORKFLOW  # Historical temporary source/sole-parent workflow mode.
+    if mode != DURABLE_MODE:
+        raise ValueError("Unapproved qualification execution mode")
+    return DURABLE_WORKFLOW
+
+
+def verify_durable_workflow(candidate_sha, head, policy):
+    """Dispatch inputs are independently reviewed anchors, never checkout-derived defaults."""
+    if policy.get("durableQualification") != DURABLE_POLICY:
+        raise ValueError("Unapproved durable execution policy")
+    required = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
+                "GITHUB_REPOSITORY": DURABLE_POLICY["repository"], "GITHUB_EVENT_NAME": "workflow_dispatch",
+                "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": candidate_sha,
+                "GITHUB_WORKFLOW_SHA": candidate_sha,
+                "GITHUB_WORKFLOW_REF": DURABLE_POLICY["repository"] + "/" + DURABLE_WORKFLOW + "@refs/heads/main"}
+    if head != candidate_sha or any(os.environ.get(k) != v for k, v in required.items()):
+        raise ValueError("Unapproved durable workflow/source envelope")
+    expected = os.environ.get("API01B_WORKFLOW_SHA", "")
+    if not re.fullmatch(r"[a-f0-9]{64}", expected) or expected == "0" * 64:
+        raise ValueError("Independently reviewed workflow digest required")
+    workflow = ci_source_file(DURABLE_WORKFLOW).read_bytes()
+    if digest(workflow) != expected:
+        raise ValueError("Workflow differs from reviewed identity")
+    blob = launcher.capture(["git", "--no-optional-locks", "show", head + ":" + DURABLE_WORKFLOW],
+                            env=ci_child_environment(), timeout=30)
+    if blob.returncode or blob.stdout.encode() != workflow:
+        raise ValueError("Durable workflow checkout differs from immutable source")
+    if launcher.command(["git", "--no-optional-locks", "rev-parse", "--is-shallow-repository"]) != "false":
+        raise ValueError("Full durable history required")
+    baseline = DURABLE_POLICY["baseline"]
+    if launcher.command(["git", "--no-optional-locks", "rev-parse", baseline["commit"] + "^{tree}"]) != baseline["tree"]:
+        raise ValueError("Accepted integrated C1 baseline tree differs")
+    if launcher.capture(["git", "--no-optional-locks", "merge-base", "--is-ancestor", baseline["commit"], candidate_sha],
+                        env=ci_child_environment(), timeout=30).returncode:
+        raise ValueError("Accepted integrated C1 baseline ancestry unavailable")
+
+
 
 def static_intent(entry):
     return {k: entry[k] for k in ("id", "rowId", "pointer", "action", "value", "approval", "axis", "scope", "manualIntent", "witnessIntent") if k in entry}
@@ -1197,7 +1245,12 @@ def hosted_preflight(expected_source, expected_policy, expected_workflow, candid
     import platform
     release=native_ubuntu()
     policy=ci_manifest(strict_checkout=True);q=policy["qualification"]
-    required={"GITHUB_ACTIONS":"true","RUNNER_ENVIRONMENT":"github-hosted","GITHUB_EVENT_NAME":"push", "GITHUB_REPOSITORY":q["repository"],"GITHUB_REF":q["ref"]}
+    workflow_path = qualification_workflow_path()
+    durable = workflow_path == DURABLE_WORKFLOW
+    required = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
+                "GITHUB_EVENT_NAME": "workflow_dispatch" if durable else "push",
+                "GITHUB_REPOSITORY": DURABLE_POLICY["repository"] if durable else q["repository"],
+                "GITHUB_REF": "refs/heads/main" if durable else q["ref"]}
     if any(os.environ.get(k)!=v for k,v in required.items()):raise ValueError("Unapproved hosted push context")
     verify_source_correspondence_checkout(policy,strict=True)
     if any(not re.fullmatch(r"[A-Za-z0-9._-]{1,80}",os.environ.get(k,"")) for k in ("ImageOS","ImageVersion")):raise ValueError("Actual runner identity missing")
@@ -1209,9 +1262,12 @@ def hosted_preflight(expected_source, expected_policy, expected_workflow, candid
     if head!=os.environ.get("GITHUB_SHA") or candidate_sha!=os.environ.get("API01B_SOURCE_COMMIT"):raise ValueError("Source/orchestration identity mismatch")
     source_tree=os.environ.get("API01B_SOURCE_TREE","")
     if not re.fullmatch(r"[a-f0-9]{40}",source_tree) or launcher.command(["git","--no-optional-locks","rev-parse",candidate_sha+"^{tree}"])!=source_tree:raise ValueError("Source tree differs from independently reviewed projection")
-    verify_workflow_ancestry(candidate_sha,head)
+    if durable:
+        verify_durable_workflow(candidate_sha, head, policy)
+    else:
+        verify_workflow_ancestry(candidate_sha,head)
     verify_integration_history(candidate_sha,policy)
-    workflow=ci_source_file(CI_WORKFLOW).read_bytes()
+    workflow=ci_source_file(workflow_path).read_bytes()
     return {"os":release["ID"],"version":release["VERSION_ID"],"architecture":platform.machine(),"kernel":platform.release(),
             "ImageOS":os.environ["ImageOS"],"ImageVersion":os.environ["ImageVersion"],"sourceCommit":candidate_sha,"sourceTree":source_tree,"workflowCommit":head,
             "workflowSha256":digest(workflow),"sourceFingerprint":expected_source,"ciPolicyFingerprint":expected_policy}
@@ -1874,7 +1930,7 @@ def qualification_binding():
               "workflowCommit": os.environ.get("GITHUB_SHA", ""), "sourceCommit": os.environ.get("API01B_SOURCE_COMMIT", ""),
               "sourceTree":os.environ.get("API01B_SOURCE_TREE",""),
               "sourceFingerprint": os.environ.get("API01B_SOURCE", ""), "policyFingerprint": os.environ.get("API01B_POLICY", ""),
-              "workflowSha256": digest(ci_source_file(CI_WORKFLOW).read_bytes())}
+              "workflowSha256": digest(ci_source_file(qualification_workflow_path()).read_bytes())}
     for key,value in values.items():
         if key=="runId":pattern=r"[1-9][0-9]{0,19}"
         elif key=="attempt":pattern=r"[1-9][0-9]{0,5}"

@@ -1,5 +1,28 @@
 # API-01A — OpenAPI generation riêng
 
+## Vận hành hiện hành — CI thường và qualification riêng
+
+CI PR/main trong `.github/workflows/ci.yml` tiếp tục chạy năm job hiện hữu. CI thường
+kiểm tra hành vi tooling với fixture Git bất biến đã được nghiệm thu; thay đổi source
+ứng dụng hợp lệ không đòi tự động refresh witness lịch sử. CI xanh không có nghĩa
+private contract đã được qualified. Các kiểm tra current-source vẫn giữ đầy đủ ở
+qualification riêng; source/policy/witness stale phải bị từ chối.
+
+Workflow on-demand `.github/workflows/api01b-qualification.yml` chỉ nhận
+`workflow_dispatch` trên main, Ubuntu 24.04 native. Nó tái sử dụng pipeline SDK/helper,
+hai FORM invocation, fixture/witness mới, determinism và safe-artifact hiện hữu;
+không chạy 19 checkpoint trên mỗi PR. Xem [cách duyệt và dispatch](openapi-generation.md#qualification-on-demand-trên-main).
+Việc thêm workflow không tự chứng minh execution thành công; cần receipt của lần
+dispatch thật trên đúng immutable revision. Historical temporary mode vẫn giữ
+source/sole-parent workflow semantics và receipt gốc.
+
+Hiện có 176 reviewed intents, 24 quyết định pending và 305 publication HOLD.
+FORM metadata chưa kích hoạt; official manual Swagger không đổi. Actual Dart/broader
+consumer verification chưa chạy; C1 chỉ report-only, native101 NOT_QUALIFIED.
+Tenant, financial, storage, Admin Backup, VietQR và các giới hạn abnormal cleanup/
+hostile containment giữ nguyên. Không promotion YAML, C2 hoặc đổi required checks.
+
+
 Manual `docker/swagger/openapi.yaml` tiếp tục là contract chính thức. Candidate chỉ nằm trong ignored `build/openapi/`, không được upload, commit, mount vào Swagger UI hoặc dùng làm merge gate. API-01B/C cần approval riêng; valid specification không chứng minh parity hoặc tenant/RBAC correctness.
 
 ## Chạy local
@@ -80,7 +103,7 @@ records the private review and exits nonzero while projection decisions remain
 open. Default official-manual validation and `--generated` retain their original
 behavior. Neither a candidate nor a successful structural check promotes YAML.
 
-The reconciled active worktree is `backend-api01b-corrected-r1`, branch
+The historical R1 reconciled worktree was `backend-api01b-corrected-r1`, branch
 `integration/api01b-corrected-main-r1`, based on corrected main
 `9676da6de41e87684660388a5a1b6cefc1800f9f`. The original API-01B checkout is a
 preserved recovery/reference, and its historical results retain their old identities.
@@ -107,10 +130,10 @@ integration and official contract publication require their separate gates.
 Windows results cannot establish these outcomes. Keep failed-run logs and JUnit
 receipts before rerunning; never rewrite an earlier failure as a pass.
 
-### API-01B R2 private verification boundary
+### Lịch sử API-01B R2 private verification boundary
 
 `API01B_CONTRACT_PARITY_R2` uses the existing fixed contract launcher and per-run credential audit.
-The private candidate ledger now has 172 applied target-specific records and 28 deferred candidates.
+At historical R2, the private candidate ledger had 172 applied target-specific records and 28 deferred candidates.
 Raw generation remains independent. All 200 original candidate IDs, 305 publication HOLD rows,
 and 557 historical warning dispositions must remain traceable; these counts do not grant acceptance.
 Bearer records prove authentication requirements only. Role, tenant and publication policy are separate.
@@ -120,7 +143,7 @@ representation decision still open. Linux, actual Dart and external-consumer acc
 Evidence and immutable receipts are isolated under `build/api01b/contract-parity-r2/`.
 Final BootJar verification must preserve the historical accepted pair and review any new pair separately.
 
-## API-01B CI foundation candidate
+## API-01B CI foundation — giới hạn giữ nguyên
 
 The foundation milestone is separate from final consumer compatibility, security acceptance and official YAML promotion. All 305 publication dispositions remain HOLD. Actual Dart diagnostics and broader platform/consumer claims remain NOT_RUN/OPEN follow-ups.
 
@@ -128,4 +151,60 @@ The foundation milestone is separate from final consumer compatibility, security
 
 Historical metadata retains all 176 records plus declarative `witnessIntent` selectors. `contract_fixture` freezes current launcher-audited runtime/JUnit/fixture bytes. `refresh_metadata` derives per-generation witnesses under ignored build outputs; unsupported targets move to HOLD. Review validates original intent, source/dependency binding and exact audit/JUnit chain. Historical receipts never become current PASS evidence.
 
-`python -B scripts/openapi.py verify-ci --inputs ci/api01b-inputs.json --image pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f` is a prerequisite boundary, not an operational hosted pipeline yet. It intentionally refuses runtime until exact durable input delivery and installed Linux binary identities are approved. The transport adapter and end-to-end hosted orchestration remain BLOCKED, not implemented or verified. No private raw evidence transport is authorized.
+Ở checkpoint chuẩn bị lịch sử, `verify-ci` bị BLOCKED bởi input transport và Linux binary identity. Các prerequisite này đã được qualified trên native runner; invocation hiện hành phải qua durable dispatch bên dưới với expected identities được duyệt độc lập. Không tự gọi CLI thiếu envelope hoặc chuyển receipt lịch sử thành current proof.
+
+## Qualification on-demand trên main
+
+1. Xác định exact eligible main commit/tree từ GitHub và đối chiếu PR/checks đã duyệt.
+   Đọc full Git history. Từ một checkout sạch, độc lập và tin cậy của revision này,
+   đối chiếu raw Git blobs/attributes; kiểm tra current policy, 693 source correspondence
+   records, immutable C0/C1 provenance và pinned tools/images. Không tái sinh expected
+   inventory từ working bytes bất kỳ. Nếu source thay đổi, phải review chính xác delta
+   và explicit policy/correspondence update trước khi qualification, hoặc ghi NOT_QUALIFIED.
+2. Reviewer chạy các hàm read-only `source_fingerprint()` và `ci_policy_fingerprint()`
+   trong `scripts/openapi.py` trên exact native Git-byte checkout (LF/approved attributes),
+   ghi riêng expected source/policy SHA256. Review SHA256 của raw Git blob
+   `.github/workflows/api01b-qualification.yml`, cùng source commit/tree. Các giá trị
+   này phải được duyệt ngoài qualification job; không lấy digest do cùng untrusted job
+   tự tính rồi coi là trust anchor. Python regression fixtures không cập nhật các anchors này.
+3. Sau workflow đã có trên default branch và normal CI xanh, operator được duyệt gọi:
+
+   ```sh
+   gh workflow run api01b-qualification.yml --ref main \
+     -f source_commit="$REVIEWED_MAIN_SHA" -f source_tree="$REVIEWED_TREE" \
+     -f source_fingerprint="$REVIEWED_SOURCE_SHA256" \
+     -f policy_fingerprint="$REVIEWED_POLICY_SHA256" \
+     -f workflow_sha256="$REVIEWED_WORKFLOW_SHA256"
+   ```
+
+   Workflow/source là cùng actual immutable `GITHUB_SHA`; `GITHUB_WORKFLOW_SHA`,
+   workflow ref, checkout blob, reviewed workflow digest và actual tree phải khớp.
+   Không fictitious workflow-only child và không self-referential commit hash trong YAML.
+   Không dùng untrusted candidate qua pull_request_target, arbitrary ref hay fallback.
+4. Trước activation, dùng standard system Python không private loader hoặc BOOTSTRAP_V1
+   marker; durable admission kiểm tra exact event/ref/source trước acquisition.
+   Activation hiện hữu chỉ bật ACTIVE_PRIVATE_V1 sau verified pinned SDK/runtime.
+   Guard bootstrap của historical push mode và guard helper/loader không thay đổi.
+5. Mỗi invocation dùng fresh runner workspace, job-private caches/builds/temp và DB/run IDs.
+   Cần Docker rootful local Unix socket, native Ubuntu24.04 x86_64, pinned JDK25.0.4.1,
+   CPython3.14.8, Gradle9.7.1 và approved image digests trong policy. Không thay bằng
+   Windows Docker Desktop/WSL2, shared database hay cached runtime evidence.
+6. Yêu cầu đủ 19 checkpoint; hai FORM invocation độc lập (50 HTTP và50 state assertions),
+   352 fresh verified witness chains, private/FORM validation, determinism và own-resource
+   cleanup. Expected parity BLOCKED với đúng24pending/305HOLD là checkpoint technical
+   đã kiểm chứng refusal, không là full API compatibility acceptance.
+
+Safe output chỉ gồm `build/api01b/ci-hosted/safe/summary.json` và `identities.json`,
+artifact `api01b-qualification-summary-<run_id>-<attempt>`, giữ7ngày. Audit schema,
+source/workflow/run identities, exact hashes và credential patterns trước upload;
+raw specs/logs/runtime receipts/fixture payload không upload. Private diagnostic
+failure không được biến thành PASS. Hard kill, runner termination, abnormal cleanup
+và hostile-process containment vẫn ngoài guarantee đã qualified.
+
+Source/policy stale: dừng qualification, giữ evidence; review delta và authorized
+eligible-revision policy riêng. Witness stale: không reuse hoặc đổi nhãn witness cũ;
+chỉ pipeline fresh fixture/refresh mới được tạo witness cho source hiện tại. Ordinary
+feature PR không cần qualification/witness refresh tự động. Native dependency và
+BootJar comparisons đã được nghiệm thu giữ nguyên exact historical source identities;
+không chạy lại chỉ vì một merge SHA khác nhưng cùng tree. Mọi thay đổi có ảnh hưởng
+cần quyết định freshness riêng. Consumer/security/financial acceptance vẫn độc lập.

@@ -1,5 +1,12 @@
 """Behavioral checks for private candidate handling; no Docker or business services."""
 import importlib.util
+import functools
+import hashlib
+import re
+import stat
+from types import MappingProxyType
+import io
+import tarfile
 import copy
 import json
 from pathlib import Path
@@ -12,6 +19,106 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("api01", Path(__file__).resolve().parents[1] / "openapi.py")
 api = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(api)
+
+
+# Tool-behavior fixtures are immutable accepted inputs, not mutable developer source.
+REGRESSION_FIXTURE_REVISION = "ab34f6c81c4493e46c4dfd363301708d3fbffc50"
+REGRESSION_FIXTURE_TREE = "fe72b70fc337e7e74b063c4bcc33a1fe8a89ff5f"
+
+
+@functools.lru_cache(maxsize=1)
+def historical_fixture_files():
+    """Read raw immutable objects; Git checkout/archive newline settings are irrelevant."""
+    repo = Path(__file__).resolve().parents[2]
+    env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "WINDIR") if k in os.environ}
+    command = ["git", "--no-optional-locks", "-C", str(repo)]
+    tree = subprocess.check_output(command + ["rev-parse", REGRESSION_FIXTURE_REVISION + "^{tree}"], env=env).decode().strip()
+    if tree != REGRESSION_FIXTURE_TREE:
+        raise ValueError("Immutable regression fixture tree differs")
+    inventory = {}
+    for item in subprocess.check_output(command + ["ls-tree", "-rz", REGRESSION_FIXTURE_REVISION], env=env).split(b"\0"):
+        if not item:
+            continue
+        header, name = item.split(b"\t", 1)
+        mode, kind, oid = header.decode("ascii").split()
+        path = name.decode("utf-8")
+        if (not re.fullmatch(r"[A-Za-z0-9_./@-]+", path) or Path(path).is_absolute()
+                or ".." in Path(path).parts or path in inventory or kind != "blob"
+                or mode not in {"100644", "100755"} or not re.fullmatch(r"[a-f0-9]{40}", oid)):
+            raise ValueError("Unsafe immutable fixture inventory")
+        inventory[path] = oid
+    if not 0 < len(inventory) <= 2048:
+        raise ValueError("Immutable fixture inventory size differs")
+
+    def blobs(paths):
+        paths = sorted(paths)
+        if not paths or any(path not in inventory for path in paths):
+            raise ValueError("Unapproved immutable fixture path")
+        data = subprocess.check_output(command + ["cat-file", "--batch"],
+                                       input="".join(inventory[path] + "\n" for path in paths).encode("ascii"), env=env)
+        result = {}; offset = 0
+        for path in paths:
+            end = data.index(b"\n", offset)
+            oid, kind, size = data[offset:end].decode("ascii").split()
+            size = int(size); start = end + 1; end = start + size
+            if oid != inventory[path] or kind != "blob" or not 0 <= size <= 16 * 1024**2:
+                raise ValueError("Immutable fixture object header differs")
+            raw = data[start:end]
+            identity = hashlib.sha1(b"blob " + str(size).encode() + b"\0" + raw).hexdigest()
+            if len(raw) != size or data[end:end+1] != b"\n" or identity != oid:
+                raise ValueError("Immutable fixture raw blob differs")
+            result[path] = raw; offset = end + 1
+        if offset != len(data):
+            raise ValueError("Unexpected immutable fixture object output")
+        return result
+
+    policy_bytes = blobs({api.CI_INPUTS})[api.CI_INPUTS]
+    if hashlib.sha256(policy_bytes).hexdigest() != "ea896185e4f72464fa171cfa2bd77f1454fe90113b1ee01a2c65810b3f01978c":
+        raise ValueError("Pinned historical fixture policy differs")
+    policy = json.loads(policy_bytes)
+    expected = {}
+    def expect(path, digest):
+        if path in expected and expected[path] != digest:
+            raise ValueError("Conflicting immutable fixture identities")
+        expected[path] = digest
+    for path, digest in policy['inputs']['fixedSourceFiles'].items(): expect(path, digest)
+    for path, digest in policy['privateHelperPolicy']['testSupportFiles'].items(): expect(path, digest)
+    records = policy['sourceCorrespondence']['files']
+    if len(records) != 693:
+        raise ValueError("Historical fixture source inventory differs")
+    for path, record in records.items():
+        if inventory.get(path) != record['gitBlobOid']:
+            raise ValueError("Historical fixture source blob identity differs")
+        expect(path, record['gitByteSha256'])
+    for key in ('boundary', 'metadata', 'manual'):
+        record = policy['inputs'][key]; expect(record['path'], record['sha256'])
+    for path, identity in api.current_governance_identities(policy).items(): expect(path, identity['sha256'])
+    allowed = set(expected) | {api.CI_INPUTS, '.github/workflows/ci.yml', 'scripts/openapi.py', 'scripts/tests/test_openapi.py'}
+    result = blobs(allowed)
+    for path, digest in expected.items():
+        if hashlib.sha256(result[path]).hexdigest() != digest:
+            raise ValueError("Historical fixture SHA256 differs")
+    if result[api.CI_INPUTS] != policy_bytes:
+        raise ValueError("Historical fixture policy changed")
+    return MappingProxyType(result)
+
+
+def write_historical_fixture(root, paths=None):
+    """Binary materialization of allowlisted paths, never through a redirected parent."""
+    root = Path(root); fixture = historical_fixture_files()
+    paths = list(fixture) if paths is None else list(paths)
+    if any(path not in fixture or Path(path).is_absolute() or ".." in Path(path).parts for path in paths):
+        raise ValueError("Unapproved fixture destination")
+    for path in paths:
+        target = root/path
+        for part in (target, *target.parents):
+            if part == root.parent: break
+            if part.is_symlink() or (part.exists() and getattr(part.lstat(), 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                raise ValueError("Redirected fixture destination")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open('xb') as output: output.write(fixture[path])
+        if hashlib.sha256(target.read_bytes()).digest() != hashlib.sha256(fixture[path]).digest():
+            raise ValueError("Materialized immutable fixture differs")
 
 
 def document():
@@ -552,16 +659,15 @@ class FoundationPreparationTests(unittest.TestCase):
 class HostedReadinessInputTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name); source = Path(__file__).resolve().parents[2]
-        self.policy = json.loads((source / api.CI_INPUTS).read_text('utf-8'))
+        self.root = Path(self.temp.name)
+        self.policy = json.loads(historical_fixture_files()[api.CI_INPUTS])
         files = {api.CI_INPUTS, '.github/workflows/ci.yml', 'scripts/openapi.py', 'scripts/tests/test_openapi.py'}
         files.update(self.policy['inputs']['fixedSourceFiles'])
         files.update(self.policy['rebaselineHistory']['integratedFiles'])
         files.update(self.policy['privateHelperPolicy']['testSupportFiles'])
         files.update(self.policy['sourceCorrespondence']['files'])
         files.update(self.policy['inputs'][k]['path'] for k in ('boundary','metadata','manual'))
-        for name in files:
-            target=self.root/name; target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes((source/name).read_bytes())
+        write_historical_fixture(self.root, files)
         patcher=patch.object(api,'ROOT',self.root);patcher.start();self.addCleanup(patcher.stop)
         patcher=patch.object(api.launcher,'ROOT',self.root);patcher.start();self.addCleanup(patcher.stop)
 
@@ -623,6 +729,42 @@ class HostedReadinessInputTests(unittest.TestCase):
         with patch.dict(os.environ,{'GITHUB_ACTIONS':'false'}),patch.object(api,'download_tool') as download,patch.object(api.launcher,'capture') as capture:
             with self.assertRaises(ValueError):api.ci_bootstrap(api.CI_INPUTS,'0'*64,'0'*64,'0'*64,'0'*40)
             download.assert_not_called();capture.assert_not_called()
+
+    def test_feature_source_change_does_not_rebind_behavior_fixtures_or_qualify_private_source(self):
+        records = self.policy['sourceCorrespondence']['files']
+        path = next(p for p in records if p.startswith('src/main/java/'))
+        historical = historical_fixture_files()[path]
+        with tempfile.TemporaryDirectory() as developer:
+            root = Path(developer); write_historical_fixture(root)
+            target = root/path; target.write_bytes(historical + b'\n// Synthetic legitimate feature change.\n')
+            with patch.object(api, 'ROOT', root):
+                with self.assertRaises(api.WitnessRefusal):
+                    api.prepare_ci_inputs(api.CI_INPUTS)
+            self.assertEqual(historical, historical_fixture_files()[path])
+            # Current tool implementation still exercises the unchanged accepted fixture.
+            result = api.prepare_ci_inputs(api.CI_INPUTS)
+            self.assertEqual('TRACKED_SOURCE_INPUTS_VALIDATED_NOT_RUNTIME_PASS', result['status'])
+            self.assertEqual(305, result['boundaryRows'])
+
+
+    def test_raw_fixture_complete_source_fixed_and_helper_inventory_is_independently_pinned(self):
+        fixture = historical_fixture_files(); policy = json.loads(fixture[api.CI_INPUTS])
+        self.assertEqual(693, len(policy['sourceCorrespondence']['files']))
+        for path, record in policy['sourceCorrespondence']['files'].items():
+            self.assertEqual(record['gitByteSha256'], hashlib.sha256(fixture[path]).hexdigest())
+            self.assertEqual(record['gitBlobOid'], api.git_blob_identity(fixture[path]))
+        for inventory in (policy['inputs']['fixedSourceFiles'], policy['privateHelperPolicy']['testSupportFiles']):
+            for path, expected in inventory.items(): self.assertEqual(expected, hashlib.sha256(fixture[path]).hexdigest())
+        with self.assertRaises(TypeError): fixture[api.CI_INPUTS] = b'unapproved policy'
+
+    def test_fixture_writer_refuses_unapproved_paths_and_redirected_destinations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for path in ('../escape', '/escape', '.env'):
+                with self.subTest(path=path), self.assertRaises(ValueError): write_historical_fixture(root, [path])
+            with patch.object(Path, 'is_symlink', return_value=True):
+                with self.assertRaises(ValueError): write_historical_fixture(root, [api.CI_INPUTS])
+            self.assertEqual([], list(root.iterdir()))
 
 
 class HostedToolArchiveTests(unittest.TestCase):
@@ -1099,6 +1241,7 @@ class R4IntegrationHistoryTests(unittest.TestCase):
         # Same mandatory failures as R4 (parents/tree/delta/current bytes/ancestry),
         # now with reviewed real anchors and the explicit accepted C1 transition.
         fixture = GovernanceIdentityRecoveryTests()
+        self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         fixture.verify_history()
         for kind in ("integration-parents", "baseline-tree", "baseline-parents", "delta", "candidate-bytes", "ancestry"):
@@ -1187,15 +1330,13 @@ class ExactSourceCorrespondenceTests(unittest.TestCase):
             with self.assertRaises(api.WitnessRefusal) as error:api.refresh_metadata('b'*16,snapshot)
             self.assertEqual('SNAPSHOT_MISSING',error.exception.guard)
     def test_full_305_row_boundary_uses_exact_reviewed_native_source_projection(self):
-        source=Path(__file__).resolve().parents[2];policy=json.loads((source/api.CI_INPUTS).read_text(encoding='utf-8'));records=policy['sourceCorrespondence']['files']
+        fixture=historical_fixture_files();policy=json.loads(fixture[api.CI_INPUTS]);records=policy['sourceCorrespondence']['files']
         for path,record in records.items():
-            raw=(source/path).read_bytes()
-            if api.digest(raw)!=record['gitByteSha256']:
-                self.assertEqual(record['workingSha256'],api.digest(raw));self.assertEqual('LF_TO_CRLF',record['workingRepresentation']);raw=raw.replace(b'\r\n',b'\n')
+            raw=fixture[path]
             self.assertEqual(record['gitByteSha256'],api.digest(raw));self.assertEqual(record['gitBlobOid'],api.git_blob_identity(raw))
             dest=self.root/path;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(raw)
         target=self.root/api.CI_INPUTS;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(api.canonical(policy))
-        boundary=json.loads((source/policy['inputs']['boundary']['path']).read_text(encoding='utf-8'));inventory={'mappings':[m for row in boundary['rows'] for m in row['runtimeMappings']]};document={'paths':{}}
+        boundary=json.loads(fixture[policy['inputs']['boundary']['path']]);inventory={'mappings':[m for row in boundary['rows'] for m in row['runtimeMappings']]};document={'paths':{}}
         for row in boundary['rows']:
             if row['relation'] in {'matched','generated-only'}:
                 method,path=row['route'].split(' ',1);document['paths'].setdefault(path,{})[method.lower()]={}
@@ -1257,7 +1398,7 @@ class WitnessFixtureGuardTests(unittest.TestCase):
 class GovernanceIdentityRecoveryTests(unittest.TestCase):
     def setUp(self):
         self.source = Path(__file__).resolve().parents[2]
-        self.policy = json.loads((self.source/api.CI_INPUTS).read_text(encoding="utf-8"))
+        self.policy = json.loads(historical_fixture_files()[api.CI_INPUTS])
         self.original = api.ROOT
         self.old = api.GOVERNANCE_C0_BASELINE["commit"]
         self.accepted = api.GOVERNANCE_C1_TRANSITION["acceptedRevision"]
@@ -1288,8 +1429,10 @@ class GovernanceIdentityRecoveryTests(unittest.TestCase):
             if bad=="historical-bytes" and revision==self.old:return data+b"changed historical"
             if bad=="accepted-bytes" and revision==self.accepted:return data+b"changed accepted"
             return data
-        with patch.object(api.launcher,"capture",return_value=SimpleNamespace(returncode=int(bad=="ancestry"))), patch.object(api.launcher,"command",side_effect=command), patch.object(api,"governance_git_blob",side_effect=blob):
-            api.verify_integration_history(self.candidate,self.policy)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); write_historical_fixture(root, api.GOVERNANCE_C0_FILES)
+            with patch.object(api, "ROOT", root), patch.object(api.launcher,"capture",return_value=SimpleNamespace(returncode=int(bad=="ancestry"))), patch.object(api.launcher,"command",side_effect=command), patch.object(api,"governance_git_blob",side_effect=blob):
+                api.verify_integration_history(self.candidate,self.policy)
 
     def test_exact_historical_and_accepted_current_five_file_correspondence(self):
         current=api.current_governance_identities(self.policy)
@@ -1327,7 +1470,7 @@ class GovernanceIdentityRecoveryTests(unittest.TestCase):
             root=Path(temporary)
             current=api.current_governance_identities(self.policy)
             for path in current:
-                target=root/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes((self.source/path).read_bytes())
+                target=root/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(self.objects[self.accepted,path])
             with patch.object(api,"ROOT",root):
                 api.verify_governance_checkout(self.policy)
                 for path in current:
@@ -1352,13 +1495,81 @@ class GovernanceIdentityRecoveryTests(unittest.TestCase):
     def test_current_prepare_inputs_and_full_source_inventories_preserved(self):
         # Existing HostedReadinessInputTests and ExactSourceCorrespondenceTests exercise
         # prepare_ci_inputs + all 693 source records; this asserts their invariant inputs.
-        policy=self.policy;boundary=json.loads((self.source/policy["inputs"]["boundary"]["path"]).read_bytes())
-        ledger=json.loads((self.source/policy["inputs"]["metadata"]["path"]).read_bytes())
+        policy=self.policy;boundary=json.loads(historical_fixture_files()[policy["inputs"]["boundary"]["path"]])
+        ledger=json.loads(historical_fixture_files()[policy["inputs"]["metadata"]["path"]])
         self.assertEqual((305,{"HOLD"}),(len(boundary["rows"]),{r["decision"] for r in boundary["rows"]}))
         self.assertEqual((176,24),(len(ledger["entries"]),len(ledger["pendingCandidateIds"])))
         self.assertEqual(693,len(policy["sourceCorrespondence"]["files"]))
         self.assertEqual(10771,sum(len(r["sourceHashes"]) for r in boundary["rows"]+ledger["entries"]))
         self.assertEqual("refs/heads/qualification/api01b-c1-identity-recovery-r1",policy["qualification"]["ref"])
+
+
+class DurableDispatchTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name)/'workflow'; self.path.write_bytes(b'controlled reviewed workflow\n')
+        self.commit = 'a'*40
+        self.env = {'API01B_EXECUTION_MODE': api.DURABLE_MODE, 'GITHUB_ACTIONS': 'true',
+                    'RUNNER_ENVIRONMENT': 'github-hosted', 'GITHUB_REPOSITORY': api.DURABLE_POLICY['repository'],
+                    'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
+                    'GITHUB_SHA': self.commit, 'GITHUB_WORKFLOW_SHA': self.commit,
+                    'GITHUB_WORKFLOW_REF': api.DURABLE_POLICY['repository']+'/'+api.DURABLE_WORKFLOW+'@refs/heads/main',
+                    'API01B_WORKFLOW_SHA': api.digest(self.path.read_bytes())}
+        self.policy = {'durableQualification': copy.deepcopy(api.DURABLE_POLICY)}
+
+    def verify(self, env=None, policy=None, bad=None):
+        from types import SimpleNamespace
+        values = dict(self.env); values.update(env or {})
+        def command(args):
+            if args[-1] == '--is-shallow-repository': return 'true' if bad == 'shallow' else 'false'
+            return 'wrong' if bad == 'baseline-tree' else api.DURABLE_POLICY['baseline']['tree']
+        def capture(args, **kwargs):
+            if args[2] == 'show':
+                return SimpleNamespace(returncode=0, stdout='changed' if bad == 'workflow-blob' else self.path.read_text())
+            return SimpleNamespace(returncode=int(bad == 'ancestry'))
+        with patch.dict(os.environ, values, clear=True), patch.object(api,'ci_source_file',return_value=self.path), \
+             patch.object(api,'ci_child_environment',return_value={}), patch.object(api.launcher,'command',side_effect=command), \
+             patch.object(api.launcher,'capture',side_effect=capture):
+            self.assertEqual(api.DURABLE_WORKFLOW, api.qualification_workflow_path())
+            api.verify_durable_workflow(self.commit, self.commit, self.policy if policy is None else policy)
+
+    def test_main_dispatch_has_real_same_commit_workflow_source_identity(self):
+        self.verify()  # No fictitious child or self-referential embedded commit hash.
+
+    def test_wrong_event_ref_repository_workflow_revision_or_unsafe_digest_is_refused(self):
+        for key, value in [('GITHUB_EVENT_NAME','push'),('GITHUB_EVENT_NAME','pull_request_target'),
+                           ('GITHUB_REF','refs/heads/feature'),('GITHUB_REPOSITORY','other/repo'),
+                           ('GITHUB_SHA','b'*40),('GITHUB_WORKFLOW_SHA','b'*40),
+                           ('GITHUB_WORKFLOW_REF','other/workflow@refs/heads/main'),
+                           ('API01B_WORKFLOW_SHA','0'*64),('API01B_WORKFLOW_SHA','bad\nvalue'),
+                           ('API01B_WORKFLOW_SHA','f'*64)]:
+            with self.subTest(key=key,value=value), self.assertRaises(ValueError): self.verify({key:value})
+
+    def test_invalid_history_workflow_bytes_and_unauthorized_policy_fail_closed(self):
+        for kind in ('shallow','baseline-tree','ancestry','workflow-blob'):
+            with self.subTest(kind=kind), self.assertRaises(ValueError): self.verify(bad=kind)
+        policy=copy.deepcopy(self.policy);policy['durableQualification']['ref']='refs/heads/feature'
+        with self.assertRaises(ValueError):self.verify(policy=policy)
+
+    def test_unknown_mode_cannot_fall_back_to_historical_mode(self):
+        with patch.dict(os.environ, {'API01B_EXECUTION_MODE':'arbitrary'}):
+            with self.assertRaises(ValueError):api.qualification_workflow_path()
+
+    def test_stale_expected_source_policy_or_tree_refused_before_execution(self):
+        env=dict(self.env, API01B_SOURCE_COMMIT=self.commit, API01B_SOURCE_TREE='b'*40,
+                 API01B_SOURCE='c'*64, API01B_POLICY='d'*64, ImageOS='ubuntu24', ImageVersion='reviewed')
+        policy={'qualification':{},'durableQualification':api.DURABLE_POLICY}
+        for dimension in ('source','policy','tree'):
+            def command(args):return self.commit if args[-1]=='HEAD' else 'e'*40
+            sf='e'*64 if dimension=='source' else 'c'*64
+            pf='e'*64 if dimension=='policy' else 'd'*64
+            with patch.dict(os.environ,env,clear=True),patch.object(api,'native_ubuntu',return_value={'ID':'ubuntu','VERSION_ID':'24.04'}), \
+                 patch.object(api,'ci_manifest',return_value=policy),patch.object(api,'verify_source_correspondence_checkout'), \
+                 patch.object(api,'source_fingerprint',return_value=sf),patch.object(api,'ci_policy_fingerprint',return_value=pf), \
+                 patch.object(api.launcher,'command',side_effect=command),patch.object(api,'verify_durable_workflow') as durable:
+                with self.subTest(dimension=dimension),self.assertRaises(ValueError):
+                    api.hosted_preflight('c'*64,'d'*64,None,self.commit)
+                durable.assert_not_called()
 
 
 if __name__ == "__main__": unittest.main()

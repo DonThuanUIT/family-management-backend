@@ -1,5 +1,28 @@
 # CI-01 — PostgreSQL test cô lập
 
+## Vận hành hiện hành — CI thường và qualification riêng
+
+CI PR/main trong `.github/workflows/ci.yml` tiếp tục chạy năm job hiện hữu. CI thường
+kiểm tra hành vi tooling với fixture Git bất biến đã được nghiệm thu; thay đổi source
+ứng dụng hợp lệ không đòi tự động refresh witness lịch sử. CI xanh không có nghĩa
+private contract đã được qualified. Các kiểm tra current-source vẫn giữ đầy đủ ở
+qualification riêng; source/policy/witness stale phải bị từ chối.
+
+Workflow on-demand `.github/workflows/api01b-qualification.yml` chỉ nhận
+`workflow_dispatch` trên main, Ubuntu 24.04 native. Nó tái sử dụng pipeline SDK/helper,
+hai FORM invocation, fixture/witness mới, determinism và safe-artifact hiện hữu;
+không chạy 19 checkpoint trên mỗi PR. Xem [cách duyệt và dispatch](openapi-generation.md#qualification-on-demand-trên-main).
+Việc thêm workflow không tự chứng minh execution thành công; cần receipt của lần
+dispatch thật trên đúng immutable revision. Historical temporary mode vẫn giữ
+source/sole-parent workflow semantics và receipt gốc.
+
+Hiện có 176 reviewed intents, 24 quyết định pending và 305 publication HOLD.
+FORM metadata chưa kích hoạt; official manual Swagger không đổi. Actual Dart/broader
+consumer verification chưa chạy; C1 chỉ report-only, native101 NOT_QUALIFIED.
+Tenant, financial, storage, Admin Backup, VietQR và các giới hạn abnormal cleanup/
+hostile containment giữ nguyên. Không promotion YAML, C2 hoặc đổi required checks.
+
+
 API-01A thêm fixed action `generate-openapi` để chạy duy nhất `openApiGenerationTest` trên cùng disposable lifecycle, image allowlist và safety guard. Không generic command passthrough, không đổi public DB suite choices. Xem [generation-only contract](openapi-generation.md); đây không phải production Springdoc enablement hoặc API parity acceptance.
 
 Chỉ áp dụng test infrastructure. Không đổi production datasource, Flyway, tenant/security hoặc nghiệp vụ. CI-02/R2 bổ sung routing và workflow theo [backend CI](backend-ci.md); runtime GitHub chưa xác minh. CI-03–06 ngoài phạm vi.
@@ -92,10 +115,10 @@ folder. Gradle uses its existing cache locking; do not remove cache locks or cha
 another conversation's project files. If a mutable resource is not isolated,
 serialize the affected operation or report the blocker.
 
-### API-01B R2 private verification boundary
+### Lịch sử API-01B R2 private verification boundary
 
 `API01B_CONTRACT_PARITY_R2` uses the existing fixed contract launcher and per-run credential audit.
-The private candidate ledger now has 172 applied target-specific records and 28 deferred candidates.
+At historical R2, the private candidate ledger had 172 applied target-specific records and 28 deferred candidates.
 Raw generation remains independent. All 200 original candidate IDs, 305 publication HOLD rows,
 and 557 historical warning dispositions must remain traceable; these counts do not grant acceptance.
 Bearer records prove authentication requirements only. Role, tenant and publication policy are separate.

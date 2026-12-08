@@ -1,8 +1,31 @@
 # Backend CI — CI-02/R2
 
+## Vận hành hiện hành — CI thường và qualification riêng
+
+CI PR/main trong `.github/workflows/ci.yml` tiếp tục chạy năm job hiện hữu. CI thường
+kiểm tra hành vi tooling với fixture Git bất biến đã được nghiệm thu; thay đổi source
+ứng dụng hợp lệ không đòi tự động refresh witness lịch sử. CI xanh không có nghĩa
+private contract đã được qualified. Các kiểm tra current-source vẫn giữ đầy đủ ở
+qualification riêng; source/policy/witness stale phải bị từ chối.
+
+Workflow on-demand `.github/workflows/api01b-qualification.yml` chỉ nhận
+`workflow_dispatch` trên main, Ubuntu 24.04 native. Nó tái sử dụng pipeline SDK/helper,
+hai FORM invocation, fixture/witness mới, determinism và safe-artifact hiện hữu;
+không chạy 19 checkpoint trên mỗi PR. Xem [cách duyệt và dispatch](openapi-generation.md#qualification-on-demand-trên-main).
+Việc thêm workflow không tự chứng minh execution thành công; cần receipt của lần
+dispatch thật trên đúng immutable revision. Historical temporary mode vẫn giữ
+source/sole-parent workflow semantics và receipt gốc.
+
+Hiện có 176 reviewed intents, 24 quyết định pending và 305 publication HOLD.
+FORM metadata chưa kích hoạt; official manual Swagger không đổi. Actual Dart/broader
+consumer verification chưa chạy; C1 chỉ report-only, native101 NOT_QUALIFIED.
+Tenant, financial, storage, Admin Backup, VietQR và các giới hạn abnormal cleanup/
+hostile containment giữ nguyên. Không promotion YAML, C2 hoặc đổi required checks.
+
+
 API-01A bổ sung tooling generation local riêng: [OpenAPI generation](openapi-generation.md). Dedicated `openApiGenerationTest`/`openApiGenerationSafetyTest` không nằm trong required CI-02 jobs, suite routing hoặc artifact exporter. Manual OpenAPI vẫn là official contract; không đổi workflow/merge gate trong phase này.
 
-CI-01 và CI-02A đã ACCEPTED. CI-02/R3 dùng launcher CI-01 theo AD-05/R3 trong `.github/workflows/ci.yml`; GitHub runtime còn NOT_RUN cho tới khi có workflow run thực. Không bật Ruleset hoặc merge riêng CI-01 trước khi workflow sử dụng contract mới.
+CI-01 và CI-02A đã ACCEPTED. CI-02/R3 dùng launcher CI-01 theo AD-05/R3 trong `.github/workflows/ci.yml`; Tại checkpoint chuẩn bị CI-02/R3, GitHub runtime còn NOT_RUN; đây là trạng thái lịch sử, không phải trạng thái CI hiện hành. Không bật Ruleset hoặc merge riêng CI-01 trước khi workflow sử dụng contract mới.
 
 ## Toolchain và entry points
 
@@ -23,7 +46,7 @@ Windows dùng gradlew.bat, JAVA_HOME Java 25, Docker Linux local. Validator cầ
 
 ## Classification và routing
 
-Primary tags là nguồn routing duy nhất: unit = DB-free/Mockito/MVC/security mock/architecture/safety; integration = Spring/JPA/PostgreSQL thật; migration = history/extensions; smoke = persistence/rollback; external = live services opt-in. Phân loại dựa trên JUnit discovery, source dependencies/configuration và test bodies. Baseline: 211 executable roots, 248 containers, 1309 static leaf descriptors; 178 unit, 29 integration, 1 migration, 1 smoke, 2 external. CI-02 thêm CiTestInventoryTest vào unit. Test cũ chỉ thêm metadata, giữ assertions/fixtures/conditions.
+Primary tags là nguồn routing duy nhất: unit = DB-free/Mockito/MVC/security mock/architecture/safety; integration = Spring/JPA/PostgreSQL thật; migration = history/extensions; smoke = persistence/rollback; external = live services opt-in. Phân loại dựa trên JUnit discovery, source dependencies/configuration và test bodies. Baseline lịch sử CI-02: 211 executable roots, 248 containers, 1309 static leaf descriptors; 178 unit, 29 integration, 1 migration, 1 smoke, 2 external. CI-02 thêm CiTestInventoryTest vào unit. Test cũ chỉ thêm metadata, giữ assertions/fixtures/conditions.
 
 verifyTestInventory discover compiled classpath bằng JUnit Platform, kiểm tra effective ancestor/method tags, root/nested consistency, method identities và actual TagFilter routes. Mỗi method/template/factory cần đúng một primary group; routes đầy đủ, disjoint và không rỗng. Secondary tags hợp lệ: security, tenant-isolation, concurrency. Generated build/reports/ci-inventory/inventory.json là evidence, không phải manifest routing. Dynamic children được tạo lúc chạy: audit factory route, runtime XML ghi invocation counts.
 
@@ -53,7 +76,7 @@ Redocly CLI 2.81.0 pin digest, readonly/network none; minimal config với struc
 
 prepare-artifacts --group quality|schema|regression|contract export JUnit XML đã bỏ stdout/stderr/properties và failure messages/stacks; giữ outcomes/counts/failure types. Coverage XML, inventory và OpenAPI diagnostics được allowlist. Raw logs, test HTML, coverage HTML có source, inspect/env/manifest/password/build binaries không upload. Mỗi DB invocation khởi tạo artifact-status BLOCKED; chỉ sau exact credential scan trên fresh XML/test HTML/coverage reports mới ghi PASS và SHA256 source files. Export process không cần giữ password: thiếu/BLOCKED marker hoặc source bytes thay đổi sẽ refuse. Failures có XML an toàn vẫn export failure counts; timeout/error chưa audit xong không export. JWT/GitHub-token/private-key patterns bị từ chối trước export. Không tái sử dụng marker/report của run cũ. Audit không phải DLP proof cho test code tùy ý; fixtures không được dùng dữ liệu thật. Upload chỉ khi audit success, giữ7 ngày; audit/test failure vẫn fail required job. Không production secrets/deploy; permissions contents:read, checkout persist-credentials:false, full action pins, concurrency cancellation.
 
-## Rollout
+## Lịch sử rollout CI-02/R3
 
 CI-02A đã ACCEPTED; CI-02A và CI-02 là hai proposed commits riêng sau approval staging/commit. Approval R3 chỉ cho implementation/local verification. Ubuntu launcher compatibility, GitHub log safety, fork PR/cache behavior, cancellation/outcomes và gate end-to-end còn NOT_RUN. Sau authorization publication mới chạy workflow/PR, thu evidence; chưa bật Ruleset. CI-03–06, API-01, tenant suite mới và security hardening ngoài scope. US-26-AC04 giữ PARTIAL.
 # API-01B private verification
@@ -64,13 +87,14 @@ unit/integration/migration/smoke routing, and does not publish CI artifacts.
 Keep its actual discovered JUnit results, exit code and own-resource cleanup
 receipts under the API-01B worktree's ignored build directory. Failed test results
 may have a successful credential audit; the test exit code still determines
-execution failure. Full existing regressions and four default dependency graph
-comparisons remain mandatory after tooling changes.
+execution failure. Native verification đã đối chiếu sáu graph: compileClasspath,
+runtimeClasspath, testCompileClasspath, testRuntimeClasspath, openapiCompileClasspath
+và openapiRuntimeClasspath; các cặp BootJar lịch sử giữ nguyên identity và disposition.
 
-### API-01B R2 private verification boundary
+### Lịch sử API-01B R2 private verification boundary
 
 `API01B_CONTRACT_PARITY_R2` uses the existing fixed contract launcher and per-run credential audit.
-The private candidate ledger now has 172 applied target-specific records and 28 deferred candidates.
+At historical R2, the private candidate ledger had 172 applied target-specific records and 28 deferred candidates.
 Raw generation remains independent. All 200 original candidate IDs, 305 publication HOLD rows,
 and 557 historical warning dispositions must remain traceable; these counts do not grant acceptance.
 Bearer records prove authentication requirements only. Role, tenant and publication policy are separate.
@@ -80,8 +104,12 @@ representation decision still open. Linux, actual Dart and external-consumer acc
 Evidence and immutable receipts are isolated under `build/api01b/contract-parity-r2/`.
 Final BootJar verification must preserve the historical accepted pair and review any new pair separately.
 
-## API-01B CI-first preparation
+## Lịch sử API-01B CI-first preparation
 
-The proposed contract job keeps official specification validation, existing safe artifact export and the existing merge-gate decision policy. Exact Python/JDK setup and disabled Gradle cache are prepared only. The additional private-tooling prerequisite step currently fails closed because approved immutable input transport and exact installed Linux binary identities are unavailable. Do not execute or publish this workflow without separate review of the actual diff and prerequisites. Existing hosted backend success does not verify private API generation. `CI_FOUNDATION_VERIFIED` requires a real approved Ubuntu 24.04 CI-platform run.
-
-Only the existing sanitized contract report group may be uploaded. Private specifications, raw runtime receipts, credentials and vulnerability details are excluded from publication. Broader consumer/security/monetary acceptance and API-01C enforcement remain separate.
+Các blocker input transport/installed Linux binary ở giai đoạn chuẩn bị đã được giải
+quyết bằng tracked policy và pinned acquisition/activation. Accepted current-source
+qualification run 47963929760 và post-merge CI 47965738397 chứng minh baseline C1
+`f6e0d6429090a833cc3651d00e91c9eca764dbc5`; không chuyển chúng thành execution tại
+revision tương lai. Entrypoint durable phải có actual main dispatch receipt riêng.
+Chỉ báo cáo sanitized được allowlist được upload; private raw specs/logs/fixtures,
+credentials và chi tiết vulnerability không được publication.
