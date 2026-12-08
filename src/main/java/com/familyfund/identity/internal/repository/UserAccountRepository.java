@@ -16,6 +16,13 @@ import java.util.Optional;
 @Repository
 public interface UserAccountRepository extends JpaRepository<UserAccount, String> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM UserAccount a WHERE a.memberId = :memberId")
+    Optional<UserAccount> findByMemberIdForUpdate(@Param("memberId") String memberId);
+
+    @Query(value = "SELECT a.* FROM user_accounts a JOIN members m ON m.member_id=a.member_id JOIN family_branches b ON b.branch_id=m.branch_id WHERE b.clan_id=:clanId AND a.member_id IN (:memberIds)", nativeQuery = true)
+    List<UserAccount> findContactsInClan(@Param("clanId") String clanId, @Param("memberIds") Collection<String> memberIds);
+
     boolean existsByPhoneNumber(String phoneNumber);
 
     boolean existsByEmail(String email);

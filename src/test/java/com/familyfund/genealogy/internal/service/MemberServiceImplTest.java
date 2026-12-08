@@ -87,6 +87,8 @@ class MemberServiceImplTest {
     @Mock
     private GenealogyQueryService genealogyQueryService;
 
+    @org.mockito.Mock private com.familyfund.core.security.AccountAccess accountAccess;
+
     @InjectMocks
     private MemberServiceImpl memberService;
 

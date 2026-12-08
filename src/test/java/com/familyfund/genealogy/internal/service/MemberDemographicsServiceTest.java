@@ -24,6 +24,7 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 @ExtendWith(MockitoExtension.class)
+@org.junit.jupiter.api.Tag("unit")
 class MemberDemographicsServiceTest {
     @Mock MemberRepository members;
     @Mock FamilyBranchRepository branches;
@@ -34,7 +35,7 @@ class MemberDemographicsServiceTest {
     final UpdateMemberDemographicsRequest request = new UpdateMemberDemographicsRequest(" New Name ", null, "Other", 3);
 
     @BeforeEach void setup() {
-        service = new MemberServiceImpl(members, branches, clans, mock(MemberMapper.class),
+        service = new MemberServiceImpl(org.mockito.Mockito.mock(com.familyfund.core.security.AccountAccess.class), members, branches, clans, mock(MemberMapper.class),
                 mock(MemberIdGenerator.class), mock(CurrentUserProvider.class), mock(MemberPrivacySettingRepository.class),
                 mock(MemberPrivacyPolicy.class), mock(GenealogyQueryService.class), mock(VietnameseLunarCalendarConverter.class),
                 mock(ApplicationEventPublisher.class), authorization);

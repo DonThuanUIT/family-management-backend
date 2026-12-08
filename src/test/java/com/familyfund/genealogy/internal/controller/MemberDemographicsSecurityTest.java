@@ -30,6 +30,7 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
 
 /** Real production security chain and MVC validation; mocked persistence, no Boot/DB context. */
 @SpringJUnitWebConfig(MemberDemographicsSecurityTest.Config.class)
+@org.junit.jupiter.api.Tag("unit")
 class MemberDemographicsSecurityTest {
     @Configuration
     @EnableWebMvc

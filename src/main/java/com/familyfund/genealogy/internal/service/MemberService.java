@@ -12,6 +12,9 @@ import java.util.List;
  * Application service for genealogy member profiles (table `members`).
  */
 public interface MemberService {
+    com.familyfund.genealogy.internal.dto.response.MemberResponse updateContact(String memberId,
+            com.familyfund.genealogy.internal.dto.request.UpdateMemberContactRequest request);
+
 
     MemberResponse updateDemographics(String memberId, UpdateMemberDemographicsRequest request);
 

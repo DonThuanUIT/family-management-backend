@@ -48,7 +48,20 @@ public record CreateMemberRequest(
 
         // death_date_lunar VARCHAR(50) (nullable)
         @Size(max = 50, message = "Lunar death date must not exceed 50 characters")
-        String deathDateLunar
-) {}
+        String deathDateLunar,
+        @Pattern(regexp = "0[35789][0-9]{8}", message = "Số điện thoại phải có 10 chữ số hợp lệ")
+        String phoneNumber,
+        @jakarta.validation.constraints.Email(message="Email không hợp lệ") @Size(max = 100, message="Email không được vượt quá 100 ký tự") String email
+) {
+    public CreateMemberRequest {
+        phoneNumber = phoneNumber == null || phoneNumber.isBlank() ? null : phoneNumber.trim();
+        email = email == null || email.isBlank() ? null : email.trim();
+    }
+    public CreateMemberRequest(String fullName, LocalDate dateOfBirth, String gender,
+            Integer generation, String status, String deathDateLunar) {
+        this(fullName, dateOfBirth, gender, generation, status, deathDateLunar, null, null);
+    }
+    @Override public String toString() { return "CreateMemberRequest[redacted]"; }
+}
 // branch_id VARCHAR(20) NOT NULL is validated by the controller path variable and MemberService.
 // is_placeholder is not accepted from clients: MemberService always sets it to true for manager-created profiles.
