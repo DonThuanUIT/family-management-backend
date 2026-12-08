@@ -14,6 +14,15 @@ import java.util.Optional;
 
 @Repository
 public interface MemberRepository extends JpaRepository<Member, String> {
+    // Basic member report access, without coupling genealogy to event implementation classes.
+    @Query(value = """
+        SELECT EXISTS (SELECT 1 FROM event_personnel p
+          JOIN events e ON e.event_id=p.event_id
+          WHERE e.clan_id=:clanId AND p.member_id=:caller
+            AND p.event_role IN ('HeadOfOrganizer','OrganizerMember'))
+        """, nativeQuery = true)
+    boolean isReportOrganizer(@Param("clanId") String clanId, @Param("caller") String caller);
+
     // Per-target organizer read scope: an active registration in an event the caller organizes.
     @Query(value = """
         SELECT DISTINCT target.member_id FROM members target
