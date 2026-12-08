@@ -82,6 +82,29 @@
     "localAndHostedFingerprints": "DISTINCT_EXACT_RAW_BYTES_NEVER_RELABELED",
     "strictHostedValidation": true
   },
+  "currentGovernanceIdentity": {
+    "acceptedParent": "01a0a19bbc853a0a4ec4ced310d889fbe31ed460",
+    "acceptedRevision": "ac0c08f347f6bea5b491d7c96e6eb55685349073",
+    "acceptedTree": "1cadab2820ca515792e3f8cbcdad35d386b4bcc4",
+    "files": {
+      "docs/testing/openapi-contract-governance.md": {
+        "newBlob": "f4e536b42dfb610d7ada8ad8e06f1b55f9beb132",
+        "newSha256": "143d9b3c54d557916f9d577ee9ed6d016556cec3f75e833419f516e7ba72b7ff",
+        "oldBlob": "c9c4f782ae383c21ed6d4620f9ad1358d2787837",
+        "oldSha256": "1dc6c3fd573fa83b1e321e35b47e4f856ec6844a71c0273d25db291628fdb2ec"
+      },
+      "scripts/tests/test_contract_governance.py": {
+        "newBlob": "614aefc616ecc5c1543aacc69e6a5162d3d7fbfa",
+        "newSha256": "b2211af077cb0eb94fff9334e46a75c32c27de8b20795069d24d947b12f803dc",
+        "oldBlob": "ea4fe4ce8c5cddf1c51cd8e7bce377b423077354",
+        "oldSha256": "67ff83af1d82d24bedffef485911b0914ce20540d90aa414a2e3eab384362c8d"
+      }
+    },
+    "historicalRevision": "01a0a19bbc853a0a4ec4ced310d889fbe31ed460",
+    "mode": "EXPLICIT_ACCEPTED_C1_TWO_FILE_TRANSITION",
+    "requiredIntegratedMain": "07c7337c7b95e45988d8bad580caa0120c46b796",
+    "schemaVersion": 1
+  },
   "delivery": "TRACKED_MINIMUM_SOURCE_POLICY_FRESH_RUNTIME_OUTPUTS_NO_PRIVATE_BUNDLE",
   "formCases": {
     "auth-invalid": 401,
@@ -2672,7 +2695,7 @@
     "identityStrategy": "REVIEWED_SOURCE_PARENT_PLUS_WORKFLOW_ONLY_CHILD",
     "pendingDecisions": 24,
     "publication": "ALL305_HOLD",
-    "ref": "refs/heads/qualification/api01b-profile-correction-r1",
+    "ref": "refs/heads/qualification/api01b-c1-identity-recovery-r1",
     "repository": "DonThuanUIT/family-management-backend",
     "runner": "ubuntu-24.04",
     "sourceCommitEmbedding": "LITERAL_REVIEWED_SOURCE_COMMIT_AFTER_SEPARATE_COMMIT_AUTHORIZATION",
