@@ -11,6 +11,9 @@ import com.familyfund.event.internal.entity.*;
 import com.familyfund.event.internal.repository.*;
 import com.familyfund.event.internal.service.TaskProgressReportService;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.Arguments;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -117,8 +120,14 @@ class OperationalReportTest {
   assertThat(get("genealogy",0,"WRONG_CLAN").statusCode()).isEqualTo(403);
   assertThat(get("task-progress/export?eventId="+event,3,clan).statusCode()).isEqualTo(403);
  }
- @Test void actualExportFormats()throws Exception{
-  for(String kind:List.of("genealogy","members","task-progress"))for(String format:List.of("xlsx","csv","pdf")){
+ static java.util.stream.Stream<Arguments> exportCases(){
+  String font=java.util.stream.Stream.of("C:/Windows/Fonts/arial.ttf","C:/Windows/Fonts/times.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf","/usr/share/fonts/TTF/DejaVuSans.ttf","/Library/Fonts/Arial.ttf")
+   .filter(path->new File(path).exists()).findFirst().orElse("Helvetica-CP1252-fallback");
+  return java.util.stream.Stream.of("genealogy","members","task-progress").flatMap(kind->java.util.stream.Stream.of("xlsx","csv","pdf").map(format->Arguments.of(kind,format,font)));
+ }
+ @ParameterizedTest(name="{0}/{1} [font={2}]")
+ @MethodSource("exportCases")
+ void actualExportFormats(String kind,String format,String font)throws Exception{
    var response=get(kind+"/export?eventId="+event+"&format="+format,0,clan);assertThat(response.statusCode()).isEqualTo(200);byte[] bytes=response.body();
    assertThat(response.headers().firstValue("Content-Type").orElseThrow()).contains(format.equals("xlsx")?"spreadsheet":format.equals("pdf")?"pdf":"csv");
    String text;
@@ -126,8 +135,15 @@ class OperationalReportTest {
    else if(format.equals("pdf")){try(var reader=new PdfReader(bytes)){var out=new StringBuilder();var extractor=new PdfTextExtractor(reader);for(int p=1;p<=reader.getNumberOfPages();p++)out.append(extractor.getTextFromPage(p));text=out.toString();}}
    else text=new String(bytes,StandardCharsets.UTF_8);
    assertThat(text).doesNotContain("private-phone","private@example.invalid");
-   if(kind.equals("task-progress"))assertThat(text).contains("Synthetic task C","Chưa xác định","60");else assertThat(text).contains("Nhánh con",people[4],"Đã mất");
-  }
+   if(kind.equals("task-progress")) {
+    assertThat(text).contains("Synthetic task C");
+    assertThat(text).contains("Chưa xác định");
+    assertThat(text).contains("60");
+   } else {
+    assertThat(text).contains("Nhánh con");
+    assertThat(text).contains(people[4]);
+    assertThat(text).contains("Đã mất");
+   }
  }
  @Test void onTimeCompletionAndFutureWork(){
   new TransactionTemplate(transactions).executeWithoutResult(tx->{
