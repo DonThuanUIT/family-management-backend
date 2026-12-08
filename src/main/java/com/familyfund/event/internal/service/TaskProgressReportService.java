@@ -61,7 +61,16 @@ public class TaskProgressReportService {
     }
     public ExportFile export(String eventId,String status,String format) {
         var r=report(eventId,status);
-        List<ReportColumn> columns=List.of("Công việc","Trạng thái","Người / nhánh phụ trách","Hạn chót","Tiến độ (%)","Ghi chú","Hoàn thành lúc","Trễ (phút)").stream().map(ReportColumn::new).toList();
+        // Give names and timestamps enough room with both Arial and DejaVu on the existing A4 exporter.
+        List<ReportColumn> columns=List.of(
+            new ReportColumn("Công việc",18f,CellKind.TEXT),
+            new ReportColumn("Trạng thái",12f,CellKind.TEXT),
+            new ReportColumn("Người / nhánh phụ trách",14f,CellKind.TEXT),
+            new ReportColumn("Hạn chót",15f,CellKind.TEXT),
+            new ReportColumn("Tiến độ (%)",7f,CellKind.NUMBER),
+            new ReportColumn("Ghi chú",12f,CellKind.TEXT),
+            new ReportColumn("Hoàn thành lúc",15f,CellKind.TEXT),
+            new ReportColumn("Trễ (phút)",7f,CellKind.TEXT));
         var rows=r.tasks().stream().map(t -> List.of(ReportCell.text(t.taskName()),ReportCell.text(label(t.status())),
             ReportCell.text(Objects.toString(t.assignedMemberName(),Objects.toString(t.assignedMemberId(),""))+" / "+Objects.toString(t.assignedBranchName(),Objects.toString(t.assignedBranchId(),"Chưa giao"))),
             ReportCell.text(date(t.deadline())),ReportCell.number(t.progressPercent()),ReportCell.text(t.progressNote()),
