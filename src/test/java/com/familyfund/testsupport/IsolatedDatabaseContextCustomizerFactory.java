@@ -37,18 +37,23 @@ public final class IsolatedDatabaseContextCustomizerFactory implements ContextCu
         String[] flyways = factory.getBeanNamesForType(org.flywaydb.core.Flyway.class, true, false);
         if (sources.length == 0 && flyways.length == 0) return; // DB-free MVC/security contexts.
         var target = IsolatedDatabasePolicy.target(System.getenv());
+        requireApprovedFactories(factory,sources,flyways);
+        IsolatedDatabasePolicy.validate(environment, target, () -> IsolatedDatabasePolicy.inspectDocker(target));
+    }
+
+    static void requireApprovedFactories(ConfigurableListableBeanFactory factory,String[] sources,String[] flyways) {
         // Only the audited Boot/Hikari route is supported. Custom factories need a separate review.
-        if (sources.length != 1 || !sources[0].equals("dataSource")) throw IsolatedDatabasePolicy.denied();
+        if (sources.length != 1 || !sources[0].equals("dataSource")) throw IsolatedDatabasePolicy.denied(IsolatedDatabasePolicy.Reason.DATASOURCE_COUNT);
         var definition = factory.getBeanDefinition("dataSource");
         String owner = definition.getFactoryBeanName();
         if (owner == null || !owner.startsWith("org.springframework.boot.jdbc.autoconfigure.DataSourceConfiguration$Hikari")) {
-            throw IsolatedDatabasePolicy.denied();
+            throw IsolatedDatabasePolicy.denied(IsolatedDatabasePolicy.Reason.DATASOURCE_FACTORY);
         }
         for (String name : flyways) {
             String flywayOwner = factory.getBeanDefinition(name).getFactoryBeanName();
             if (flywayOwner == null || !flywayOwner.startsWith(
                     "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration$FlywayConfiguration")) {
-                throw IsolatedDatabasePolicy.denied();
+                throw IsolatedDatabasePolicy.denied(IsolatedDatabasePolicy.Reason.FLYWAY_FACTORY);
             }
         }
         // Boot connection-details beans can override datasource properties; allow only defaults.
@@ -57,7 +62,6 @@ public final class IsolatedDatabaseContextCustomizerFactory implements ContextCu
         requireDefaultFactory(factory, org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails.class,
                 "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration$FlywayConfiguration");
         requireSafeFlywayCustomizers(factory);
-        IsolatedDatabasePolicy.validate(environment, target, () -> IsolatedDatabasePolicy.inspectDocker(target));
     }
 
     static void requireSafeFlywayCustomizers(ConfigurableListableBeanFactory factory) {
@@ -71,14 +75,14 @@ public final class IsolatedDatabaseContextCustomizerFactory implements ContextCu
                     || !"org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration$FlywayConfiguration$PostgresqlConfiguration"
                         .equals(definition.getFactoryBeanName())
                     || type == null || !"org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration$PostgresqlFlywayConfigurationCustomizer"
-                        .equals(type.getName())) throw IsolatedDatabasePolicy.denied();
+                        .equals(type.getName())) throw IsolatedDatabasePolicy.denied(IsolatedDatabasePolicy.Reason.FLYWAY_CUSTOMIZER);
         }
     }
 
-    private static void requireDefaultFactory(ConfigurableListableBeanFactory factory, Class<?> type, String owner) {
+    static void requireDefaultFactory(ConfigurableListableBeanFactory factory, Class<?> type, String owner) {
         for (String name : factory.getBeanNamesForType(type, true, false)) {
             if (!owner.equals(factory.getBeanDefinition(name).getFactoryBeanName())) {
-                throw IsolatedDatabasePolicy.denied();
+                throw IsolatedDatabasePolicy.denied(IsolatedDatabasePolicy.Reason.CONNECTION_DETAILS_FACTORY);
             }
         }
     }

@@ -119,7 +119,9 @@ tasks.withType<Test>().configureEach {
     doFirst {
         val osKeys = setOf("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
             "HOME", "USERPROFILE", "JAVA_HOME", "GRADLE_USER_HOME", "LANG", "LC_ALL")
-        val testKeys = setOf("FM_TEST_MANIFEST", "FM_TEST_PASSWORD", "FM_TEST_DOCKER")
+        val testKeys = setOf("FM_TEST_MANIFEST", "FM_TEST_PASSWORD", "FM_TEST_DOCKER",
+            "FM_TEST_HELPER_MODE", "FM_TEST_HELPER_ROOT", "FM_TEST_HELPER_EXECUTABLE", "FM_TEST_HELPER_LIBRARY",
+            "FM_TEST_HELPER_INVOCATION", "FM_TEST_HELPER_PREFLIGHT")
         setEnvironment(System.getenv().filterKeys { it.uppercase() in osKeys || it in testKeys })
     }
     systemProperty("spring.profiles.active", "isolated-test")
@@ -210,3 +212,11 @@ fun registerOpenApiTest(name: String, testClass: String, reportGroup: String) = 
 }
 registerOpenApiTest("openApiGenerationTest", "com.familyfund.openapi.OpenApiGenerationTest", "openapi")
 registerOpenApiTest("openApiGenerationSafetyTest", "com.familyfund.openapi.OpenApiGenerationSafetyTest", "openapi-safety")
+registerOpenApiTest("openApiAnnotationCompatibilityTest", "com.familyfund.openapi.OpenApiAnnotationCompatibilityTest", "openapi-annotations")
+registerOpenApiTest("openApiContractParityTest", "com.familyfund.openapi.OpenApiContractParityTest", "openapi-contract")
+
+// R4: fixed isolated true-wire class; generation and existing parity contexts stay MOCK.
+registerOpenApiTest("openApiSettlementWireTest", "com.familyfund.openapi.OpenApiSettlementWireTest", "openapi-settlement-wire")
+tasks.named<Test>("openApiGenerationSafetyTest") {
+    filter.includeTestsMatching("com.familyfund.openapi.OpenApiSettlementWireSafetyTest")
+}
