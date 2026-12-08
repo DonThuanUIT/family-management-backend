@@ -45,6 +45,7 @@ class Feature03TaskTest {
     @Autowired TaskProgressWarningIssuer warnings;
     @Autowired TaskOverdueEscalationIssuer escalations;
     @Autowired TaskService service;
+    @Autowired com.familyfund.event.internal.repository.EventTaskRepository taskRows;
     @BeforeEach void seed() {
         suffix=UUID.randomUUID().toString().replace("-", "").substring(0,8);
         clan="F03C"+suffix; branch="F03B"+suffix; otherBranch="F03X"+suffix; event="F03E"+suffix;
@@ -164,6 +165,34 @@ class Feature03TaskTest {
         assertThat(send("POST",path(id,"reject"),Map.of("reason","Cannot"),1,"MEMBER").statusCode()).isEqualTo(400);
         assertThat(send("POST",path(id,"progress"),Map.of("progressPercent",30),1,"MEMBER").statusCode()).isEqualTo(400);
         assertThat(task(id,1,"MEMBER").path("canRespond").asBoolean()).isFalse();
+    }
+    @Test void completionStopsBlockedWarning() throws Exception {
+        String id=create(people[1],null).path("taskId").asText();
+        var pool=java.util.concurrent.Executors.newSingleThreadExecutor();
+        var started=new java.util.concurrent.CountDownLatch(1);
+        var pending=new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<Boolean>>();
+        com.familyfund.core.tenant.TenantContext.setClanId(clan);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+            new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+              new com.familyfund.core.security.JwtPrincipal(ids[1],people[1],clan),null,
+              List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_MEMBER"))));
+        try {
+            new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+                taskRows.findByIdForUpdate(id).orElseThrow();
+                pending.set(pool.submit(() -> {started.countDown();return warnings.issueProgressWarning(id,Instant.now());}));
+                try {
+                    assertThat(started.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                    Thread.sleep(100);
+                } catch(InterruptedException ex) {Thread.currentThread().interrupt();throw new IllegalStateException(ex);}
+                assertThat(pending.get().isDone()).isFalse();
+                service.completeTask(event,id);
+            });
+            assertThat(pending.get().get(10,java.util.concurrent.TimeUnit.SECONDS)).isFalse();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM task_progress_alerts WHERE task_id=?",Integer.class,id)).isZero();
+        } finally {
+            com.familyfund.core.tenant.TenantContext.clear();org.springframework.security.core.context.SecurityContextHolder.clearContext();
+            pool.shutdownNow();pool.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS);
+        }
     }
     @Test void rollbackDoesNotNotify() {
         com.familyfund.core.tenant.TenantContext.setClanId(clan);
