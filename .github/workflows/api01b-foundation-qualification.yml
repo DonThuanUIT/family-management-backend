@@ -1,0 +1,95 @@
+name: API01B C1 identity recovery qualification
+
+on:
+  push:
+    branches:
+      - qualification/api01b-c1-identity-recovery-r1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api01b-qualification-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  qualify:
+    if: ${{ github.event.deleted == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      API01B_SOURCE_COMMIT: ab34f6c81c4493e46c4dfd363301708d3fbffc50
+      API01B_SOURCE_TREE: fe72b70fc337e7e74b063c4bcc33a1fe8a89ff5f
+      API01B_SOURCE: c5e4593e03a1da52fac2d227159c5d023537ede7f5ddde2b5b730e77b1ec2e61
+      API01B_POLICY: 7008519b28109d908027292207d7851230999806264bffa74562015f811166b2
+      API01B_PYTHON_PROFILE: BOOTSTRAP_V1
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+    steps:
+      - name: Check exact dedicated push envelope
+        run: |
+          trap 'echo "API01B_STAGE source-binding FAIL REFUSED"' ERR
+          [[ "$GITHUB_EVENT_NAME" == 'push' ]]
+          [[ "$GITHUB_REF" == 'refs/heads/qualification/api01b-c1-identity-recovery-r1' ]]
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$API01B_SOURCE_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$API01B_SOURCE_TREE" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$API01B_SOURCE_COMMIT" != "$GITHUB_SHA" ]]
+          [[ "$API01B_SOURCE_COMMIT" != '0000000000000000000000000000000000000000' ]]
+          [[ "$API01B_SOURCE" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$API01B_POLICY" =~ ^[a-f0-9]{64}$ ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          clean: false
+      - name: Verify source policy and sole-parent workflow-only delta
+        run: |
+          /usr/bin/python3 -B scripts/openapi.py qualification-step --stage prepare \
+            --inputs ci/api01b-inputs.json --candidate-sha "$API01B_SOURCE_COMMIT" \
+            --expected-source "$API01B_SOURCE" --expected-policy "$API01B_POLICY"
+      - name: Acquire and verify exact job-private native toolchains
+        run: |
+          /usr/bin/python3 -B scripts/openapi.py qualification-step --stage bootstrap \
+            --inputs ci/api01b-inputs.json --candidate-sha "$API01B_SOURCE_COMMIT" \
+            --expected-source "$API01B_SOURCE" --expected-policy "$API01B_POLICY"
+      - name: Validate and activate private environment and path command files
+        run: |
+          /usr/bin/python3 -B scripts/openapi.py qualification-step --stage activate
+          chmod +x ./gradlew
+      - name: Run bounded technical qualification with fresh runtime evidence
+        run: |
+          python -B scripts/openapi.py qualification-step --stage verify \
+            --inputs ci/api01b-inputs.json --candidate-sha "$API01B_SOURCE_COMMIT" \
+            --expected-source "$API01B_SOURCE" --expected-policy "$API01B_POLICY" \
+            --image pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+      - name: Strictly audit two sanitized summaries on success or failure
+        id: audit
+        if: always()
+        run: |
+          if [[ ! -f scripts/openapi.py ]]; then
+            echo 'API01B_STAGE source-policy NOT_RUN NOT_STARTED'
+            echo 'API01B_SAFE_UPLOAD REFUSED'
+            exit 1
+          fi
+          /usr/bin/python3 -B scripts/openapi.py qualification-step --stage diagnostics
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.audit.outcome == 'success' }}
+        with:
+          name: api01b-qualification-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/api01b/ci-hosted/safe/summary.json
+            build/api01b/ci-hosted/safe/identities.json
+          if-no-files-found: error
+          retention-days: 7
+
+# Temporary one-attempt recovery qualification. Exact source parent above is reviewed.
+# Outside PR69; no permanent execution entrypoint or enforcement is introduced.
