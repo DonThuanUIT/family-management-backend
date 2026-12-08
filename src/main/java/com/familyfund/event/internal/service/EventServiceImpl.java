@@ -160,7 +160,7 @@ public class EventServiceImpl implements EventService {
     @Audited(action = AuditAction.UPDATE, entityType = AuditEntityType.EVENT, entityId = "#eventId", description = "Cập nhật thông tin sự kiện")
     public EventResponse updateEvent(String eventId, UpdateEventRequest request) {
         String clanId = TenantContext.getClanId();
-        Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
+        Event event = eventRepository.findForRegistrationUpdate(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
 
         if (event.getStatus() == EventStatus.Closed) {
@@ -170,6 +170,11 @@ public class EventServiceImpl implements EventService {
         BigDecimal estimatedBudget = request.estimatedBudget() != null ? request.estimatedBudget() : BigDecimal.ZERO;
         if (estimatedBudget.compareTo(BigDecimal.ZERO) < 0) {
             throw new BadRequestException("Dự toán ngân sách phải lớn hơn hoặc bằng 0");
+        }
+
+        if (request.maxCapacity() != null && request.maxCapacity() <
+                eventRepository.sumActiveAttendeesByEventIdAndClanId(eventId, clanId)) {
+            throw new BusinessRuleException("Sức chứa không được nhỏ hơn số người đã đăng ký.");
         }
 
         // Compare schedule & location changes

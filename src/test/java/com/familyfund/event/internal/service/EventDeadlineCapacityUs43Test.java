@@ -170,7 +170,7 @@ class EventDeadlineCapacityUs43Test {
                 .registrationDeadline(Instant.now().minus(1, ChronoUnit.HOURS))
                 .maxCapacity(50)
                 .build();
-        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(expiredEvent));
+        when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(expiredEvent));
 
         RegisterAttendeesRequest request = new RegisterAttendeesRequest(
                 MEMBER_ID, 2, 0, 2, null, null, List.of()
@@ -193,7 +193,7 @@ class EventDeadlineCapacityUs43Test {
                 .maxCapacity(10)
                 .build();
 
-        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+        when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(MEMBER_ID));
         when(genealogyQueryService.findMemberSummary(MEMBER_ID))
                 .thenReturn(Optional.of(new MemberSummaryDto(MEMBER_ID, "Nguyễn Văn A", CLAN_ID, "BR_01")));
@@ -229,7 +229,9 @@ class EventDeadlineCapacityUs43Test {
 
         when(familyRegistrationRepository.findByRegistrationIdAndEvent_ClanId("REG_01", CLAN_ID))
                 .thenReturn(Optional.of(reg));
-        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+        when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+        when(familyRegistrationRepository.findEventIdForRegistration("REG_01", CLAN_ID))
+                .thenReturn(Optional.of(EVENT_ID));
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(MEMBER_ID));
         when(eventRepository.sumActiveAttendeesByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(9L);
 

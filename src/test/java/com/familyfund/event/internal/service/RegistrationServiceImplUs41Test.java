@@ -79,6 +79,8 @@ class RegistrationServiceImplUs41Test {
 
         lenient().when(familyRegistrationRepository.findByRegistrationIdAndEvent_ClanId(REG_ID, CLAN_ID))
                 .thenReturn(Optional.of(registration));
+        lenient().when(familyRegistrationRepository.findEventIdForRegistration(REG_ID, CLAN_ID))
+                .thenReturn(Optional.of(EVENT_ID));
         lenient().when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(REP_MEMBER_ID));
         lenient().when(genealogyQueryService.findMemberSummary(REP_MEMBER_ID))
                 .thenReturn(Optional.of(new MemberSummaryDto(REP_MEMBER_ID, "Nguyễn Văn A", CLAN_ID, "BR_01")));
@@ -94,7 +96,7 @@ class RegistrationServiceImplUs41Test {
     @Test
     @DisplayName("Cập nhật số lượng thành công khi sự kiện ở trạng thái RegistrationOpen")
     void updateRegistration_whenOpen_updatesSuccessfully() {
-        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID))
+        when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID))
                 .thenReturn(Optional.of(Event.builder()
                         .eventId(EVENT_ID)
                         .clanId(CLAN_ID)
@@ -127,7 +129,7 @@ class RegistrationServiceImplUs41Test {
     @Test
     @DisplayName("Hủy đăng ký thành công khi sự kiện ở trạng thái RegistrationOpen")
     void cancelRegistration_whenOpen_marksCancelled() {
-        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID))
+        when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID))
                 .thenReturn(Optional.of(Event.builder()
                         .eventId(EVENT_ID)
                         .clanId(CLAN_ID)
@@ -151,7 +153,7 @@ class RegistrationServiceImplUs41Test {
     @Test
     @DisplayName("Chặn sửa và hủy khi sự kiện đã chuyển sang RegistrationClosed kèm thông báo liên hệ BTC")
     void updateOrCancel_whenRegistrationClosed_throwsBusinessRuleWithContactMessage() {
-        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID))
+        when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID))
                 .thenReturn(Optional.of(Event.builder()
                         .eventId(EVENT_ID)
                         .clanId(CLAN_ID)
@@ -177,7 +179,7 @@ class RegistrationServiceImplUs41Test {
     @Test
     @DisplayName("Chặn người khác không phải đại diện hộ gia đình hoặc BTC sửa/hủy")
     void updateRegistration_unauthorizedMember_throwsAccessDenied() {
-        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID))
+        when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID))
                 .thenReturn(Optional.of(Event.builder()
                         .eventId(EVENT_ID)
                         .clanId(CLAN_ID)
