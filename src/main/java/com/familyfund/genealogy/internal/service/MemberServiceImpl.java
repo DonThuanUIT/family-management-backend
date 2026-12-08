@@ -224,11 +224,22 @@ public class MemberServiceImpl implements MemberService {
     @Transactional(rollbackFor = Exception.class)
     public MemberResponse updateLifeStatus(String rawMemberId, UpdateLifeStatusRequest request) {
         String clanId = TenantContext.getClanId();
+        currentUserProvider.currentJwtPrincipal().ifPresent(principal -> {
+            if (!java.util.Objects.equals(clanId, principal.clanId())) {
+                throw new AccessDeniedException("Không có quyền cập nhật thành viên ngoài dòng họ đăng nhập");
+            }
+        });
+        if (request == null || !("Living".equalsIgnoreCase(request.status()) || "Deceased".equalsIgnoreCase(request.status()))) {
+            throw new BadRequestException("Trạng thái thành viên phải là Living hoặc Deceased");
+        }
         String memberId = rawMemberId != null ? rawMemberId.trim() : "";
         if (memberId.isEmpty()) {
             throw new BadRequestException("Member ID must not be blank");
         }
 
+        // Serialize with existing demographic/import writes before validating dates.
+        clanRepository.findByIdForUpdate(clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy dòng họ"));
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(() -> new ResourceNotFoundException("Member not found with ID: " + memberId));
 

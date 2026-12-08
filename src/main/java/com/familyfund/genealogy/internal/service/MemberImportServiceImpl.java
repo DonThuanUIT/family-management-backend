@@ -79,7 +79,7 @@ public class MemberImportServiceImpl implements MemberImportService {
     @Override
     @Transactional(readOnly = true)
     public byte[] generateTemplate() {
-        String clanId = TenantContext.getClanId();
+        String clanId = requireImportTenant();
         List<FamilyBranch> allBranches = branchRepository.findByClanIdOrderByGenerationLevelAsc(clanId);
         List<FamilyBranch> scopedBranches = filterBranchesForCaller(clanId, allBranches);
         return templateGenerator.generateTemplate(scopedBranches);
@@ -88,7 +88,7 @@ public class MemberImportServiceImpl implements MemberImportService {
     @Override
     @Transactional(readOnly = true)
     public ImportMembersPreviewResponse previewImport(MultipartFile file) {
-        String clanId = TenantContext.getClanId();
+        String clanId = requireImportTenant();
         List<ParsedMemberRow> parsedRows = spreadsheetParser.parse(file);
 
         List<String> candidateIds = parsedRows.stream()
@@ -139,7 +139,7 @@ public class MemberImportServiceImpl implements MemberImportService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ImportMembersConfirmResponse confirmImport(ConfirmMemberImportRequest request) {
-        String clanId = TenantContext.getClanId();
+        String clanId = requireImportTenant();
         clanRepository.findByIdForUpdate(clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy dòng họ với mã: " + clanId));
 
@@ -222,6 +222,26 @@ public class MemberImportServiceImpl implements MemberImportService {
                 .build();
     }
 
+    private String requireImportTenant() {
+        String clanId = TenantContext.getClanId();
+        currentUserProvider.currentJwtPrincipal().ifPresent(principal -> {
+            if (!Objects.equals(clanId, principal.clanId())) {
+                throw new AccessDeniedException("Không có quyền nhập thành viên ngoài dòng họ đăng nhập");
+            }
+        });
+        if (!currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)
+                && !currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)
+                && !currentUserProvider.hasAuthority(SystemRoles.ADMIN)) {
+            throw new AccessDeniedException("Không có quyền nhập hàng loạt thành viên");
+        }
+        return clanId;
+    }
+
+    private Set<String> directBranchIds(String clanId, String memberId) {
+        return branchRepository.findByClanIdAndRepresentative_MemberId(clanId, memberId).stream()
+                .map(FamilyBranch::getBranchId).collect(Collectors.toSet());
+    }
+
     private ImportValidationContext buildValidationContext(String clanId, Collection<String> candidateMemberIds) {
         Map<String, FamilyBranch> branchesById = branchRepository.findByClanIdOrderByGenerationLevelAsc(clanId)
                 .stream()
@@ -237,7 +257,7 @@ public class MemberImportServiceImpl implements MemberImportService {
             }
             String callerMemberId = currentUserProvider.currentMemberId()
                     .orElseThrow(() -> new AccessDeniedException("Tài khoản trưởng nhánh chưa được liên kết với hồ sơ thành viên"));
-            managedBranchIds = new HashSet<>(genealogyQueryService.getBranchIdsManagedByMember(clanId, callerMemberId));
+            managedBranchIds = directBranchIds(clanId, callerMemberId);
         }
 
         Set<String> existingMemberIds = candidateMemberIds.isEmpty()
@@ -386,7 +406,7 @@ public class MemberImportServiceImpl implements MemberImportService {
         if (callerMemberId == null) {
             return Collections.emptyList();
         }
-        Set<String> managedIds = new HashSet<>(genealogyQueryService.getBranchIdsManagedByMember(clanId, callerMemberId));
+        Set<String> managedIds = directBranchIds(clanId, callerMemberId);
         return allBranches.stream()
                 .filter(b -> managedIds.contains(b.getBranchId()))
                 .toList();
@@ -397,7 +417,7 @@ public class MemberImportServiceImpl implements MemberImportService {
         boolean isClanHead = currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD);
         Set<String> managedBranchIds = Collections.emptySet();
         if (callerMemberId != null && !isClanHead) {
-            managedBranchIds = new HashSet<>(genealogyQueryService.getBranchIdsManagedByMember(clanId, callerMemberId));
+            managedBranchIds = directBranchIds(clanId, callerMemberId);
         }
         return PrivacyEvaluationContext.builder()
                 .callerMemberId(callerMemberId)
