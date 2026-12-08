@@ -71,7 +71,7 @@ public class EventLogisticsExportService {
             int rowIdx = 0;
             Row titleRow = sheet.createRow(rowIdx++);
             Cell titleCell = titleRow.createCell(0);
-            titleCell.setCellValue("DANH SÁCH ĐIỂM DANH & CHIA CỖ - " + safe(summary.eventName()));
+            titleCell.setCellValue("DANH SÁCH ĐĂNG KÝ THAM GIA SỰ KIỆN - " + safe(summary.eventName()));
             titleCell.setCellStyle(titleStyle);
             sheet.addMergedRegion(new CellRangeAddress(0, 0, 0, 10));
 
@@ -103,7 +103,7 @@ public class EventLogisticsExportService {
             String[] headers = {
                     "STT", "Mã ĐK", "Đại diện hộ", "Chi / Nhánh",
                     "Số người", "Cỗ mặn", "Cỗ chay", "Chỗ xe đưa đón",
-                    "Ghi chú ăn uống", "Ghi chú phương tiện", "Điểm danh"
+                    "Ghi chú ăn uống", "Ghi chú phương tiện", "Điểm danh", "Người đăng ký có tên", "Số người chưa có tên"
             };
             Row tableHeader = sheet.createRow(rowIdx++);
             for (int i = 0; i < headers.length; i++) {
@@ -127,8 +127,21 @@ public class EventLogisticsExportService {
                 createCell(row, 8, safe(item.dietaryRequirements()), dataStyle);
                 createCell(row, 9, safe(item.transportationNotes()), dataStyle);
                 createCell(row, 10, "[  ]", dataStyle);
+                createCell(row, 11, memberNames(item), dataStyle);
+                createNumericCell(row, 12, item.unnamedAttendees(), dataStyle);
             }
 
+            Row totals = sheet.createRow(rowIdx);
+            createCell(totals, 2, "TỔNG CỘNG (" + summary.totalRegistrations() + " hộ)", boldLabelStyle);
+            totals.createCell(4).setCellValue(summary.totalAttendees());
+            totals.createCell(5).setCellValue(summary.totalSavoryMeals());
+            totals.createCell(6).setCellValue(summary.totalVegetarianMeals());
+            totals.createCell(7).setCellValue(summary.totalShuttleSeats());
+            sheet.createFreezePane(0, 7);
+            sheet.getPrintSetup().setLandscape(true);
+            sheet.setFitToPage(true);
+            sheet.getPrintSetup().setFitWidth((short) 1);
+            sheet.setRepeatingRows(new CellRangeAddress(6, 6, -1, -1));
             for (int i = 0; i < headers.length; i++) {
                 sheet.autoSizeColumn(i);
                 int currentWidth = sheet.getColumnWidth(i);
@@ -151,7 +164,8 @@ public class EventLogisticsExportService {
                          .setHeader(
                                  "STT", "Mã ĐK", "Đại diện hộ", "Chi / Nhánh",
                                  "Số người", "Cỗ mặn", "Cỗ chay", "Chỗ xe đưa đón",
-                                 "Ghi chú ăn uống", "Ghi chú phương tiện", "Trạng thái", "Ngày đăng ký"
+                                 "Ghi chú ăn uống", "Ghi chú phương tiện", "Trạng thái", "Ngày đăng ký",
+                                 "Người đăng ký có tên", "Số người chưa có tên", "Sự kiện", "Phạm vi nhánh"
                          ).build())) {
                 List<HouseholdLogisticsItem> items = summary.registrations();
                 for (int i = 0; i < items.size(); i++) {
@@ -168,9 +182,15 @@ public class EventLogisticsExportService {
                             safe(item.dietaryRequirements()),
                             safe(item.transportationNotes()),
                             item.status() != null ? item.status().name() : "",
-                            item.registrationDate() != null ? DATE_TIME_FMT.format(item.registrationDate()) : ""
+                            item.registrationDate() != null ? DATE_TIME_FMT.format(item.registrationDate()) : "",
+                            memberNames(item), item.unnamedAttendees(), safe(summary.eventName()),
+                            summary.branchName() != null ? summary.branchName() : "Tất cả chi nhánh"
                     );
                 }
+                printer.printRecord("", "", "TỔNG CỘNG (" + summary.totalRegistrations() + " hộ)", "",
+                        summary.totalAttendees(), summary.totalSavoryMeals(), summary.totalVegetarianMeals(),
+                        summary.totalShuttleSeats(), "", "", "", "", "", "", safe(summary.eventName()),
+                        summary.branchName() != null ? summary.branchName() : "Tất cả chi nhánh");
                 printer.flush();
             }
             return out.toByteArray();
@@ -189,6 +209,11 @@ public class EventLogisticsExportService {
         Cell cell = row.createCell(col);
         cell.setCellValue(value);
         cell.setCellStyle(style);
+    }
+
+    private static String memberNames(HouseholdLogisticsItem item) {
+        return item.attendingMembers().stream().map(member -> member.fullName() + " (" + member.memberId() + ")")
+                .collect(java.util.stream.Collectors.joining("; "));
     }
 
     private static String safe(String value) {

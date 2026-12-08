@@ -54,6 +54,9 @@ public class EventLogisticsController {
             @RequestParam(required = false) String branchId,
             @RequestParam(defaultValue = "xlsx") String format) {
         EventLogisticsSummaryResponse summary = registrationService.getEventLogisticsSummary(eventId, branchId);
+        if (!"csv".equalsIgnoreCase(format) && !"xlsx".equalsIgnoreCase(format)) {
+            throw new com.familyfund.core.exception.BadRequestException("Định dạng báo cáo phải là xlsx hoặc csv");
+        }
         byte[] content = exportService.exportLogisticsReport(summary, format);
 
         boolean isCsv = "csv".equalsIgnoreCase(format);

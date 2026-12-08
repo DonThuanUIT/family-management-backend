@@ -259,6 +259,11 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Transactional(readOnly = true)
     public EventLogisticsSummaryResponse getEventLogisticsSummary(String eventId, String branchId) {
         String clanId = TenantContext.getClanId();
+        currentUserProvider.currentJwtPrincipal().ifPresent(principal -> {
+            if (!Objects.equals(clanId, principal.clanId())) {
+                throw new AccessDeniedException("Bạn không có quyền xem báo cáo của dòng họ này");
+            }
+        });
         Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
 
@@ -301,6 +306,7 @@ public class RegistrationServiceImpl implements RegistrationService {
                     repId,
                     id -> genealogyQueryService.findMemberSummary(id).orElse(null)
             );
+            if (repSummary != null && !clanId.equals(repSummary.clanId())) repSummary = null;
             String repBranchId = repSummary != null ? repSummary.branchId() : null;
             if (normalizedBranchId != null && !normalizedBranchId.equals(repBranchId)) {
                 continue;
@@ -319,6 +325,17 @@ public class RegistrationServiceImpl implements RegistrationService {
             totalVegetarianMeals += veg;
             totalShuttleSeats += seats;
 
+            // Names only: sensitive contact/birth fields never enter this report.
+            List<EventLogisticsSummaryResponse.AttendeeLogisticsItem> attendingMembers =
+                    registrationMemberDetailRepository.findAllByRegistrationId(reg.getRegistrationId()).stream()
+                    .map(detail -> {
+                        MemberSummaryDto member = memberCache.computeIfAbsent(detail.getMemberId(),
+                                id -> genealogyQueryService.findMemberSummary(id).orElse(null));
+                        String name = member != null && clanId.equals(member.clanId())
+                                ? member.fullName() : "Không còn hồ sơ trong dòng họ";
+                        return new EventLogisticsSummaryResponse.AttendeeLogisticsItem(detail.getMemberId(), name);
+                    }).sorted(Comparator.comparing(EventLogisticsSummaryResponse.AttendeeLogisticsItem::memberId))
+                    .toList();
             items.add(new HouseholdLogisticsItem(
                     reg.getRegistrationId(),
                     repId,
@@ -332,7 +349,9 @@ public class RegistrationServiceImpl implements RegistrationService {
                     reg.getDietaryRequirements(),
                     reg.getTransportationNotes(),
                     reg.getStatus(),
-                    reg.getRegistrationDate()
+                    reg.getRegistrationDate(),
+                    attendingMembers,
+                    Math.max(0, attendees - attendingMembers.size())
             ));
         }
 

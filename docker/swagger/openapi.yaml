@@ -10,6 +10,45 @@ servers:
   - url: http://localhost:8080/api/v1
     description: Local Spring Boot Backend Server
 paths:
+  /events/{eventId}/registration-summary:
+    get:
+      tags: [Events]
+      summary: Tổng hợp hậu cần và danh sách người/hộ đăng ký (US-42, US-66)
+      description: Đọc đăng ký đang hoạt động; lọc nhánh trực tiếp của đại diện hộ. Số người là số đăng ký, không phải số điểm danh. Chỉ trả mã/tên, không trả contact/ngày sinh. Quyền Trưởng tộc/Admin hoặc BTC/Thủ quỹ sự kiện.
+      parameters:
+        - {name: eventId, in: path, required: true, schema: {type: string}}
+        - {name: branchId, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Tổng hợp cập nhật tại thời điểm yêu cầu
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  data: {$ref: '#/components/schemas/AttendanceLogisticsSummary'}
+        '403': {description: Không có quyền xem hoặc dòng họ không khớp}
+        '404': {description: Không tìm thấy sự kiện/nhánh trong dòng họ}
+  /events/{eventId}/registration-summary/export:
+    get:
+      tags: [Events]
+      summary: Xuất danh sách đăng ký cùng bộ lọc và số liệu tổng hợp
+      parameters:
+        - {name: eventId, in: path, required: true, schema: {type: string}}
+        - {name: branchId, in: query, schema: {type: string}}
+        - {name: format, in: query, schema: {type: string, enum: [xlsx, csv], default: xlsx}}
+      responses:
+        '200':
+          description: Excel có thể in hoặc CSV UTF-8 BOM; có tổng cộng, tên người đã khai và số người chưa có tên
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+            text/csv:
+              schema: {type: string, format: binary}
+        '400': {description: Định dạng không hỗ trợ}
+        '403': {description: Không có quyền xem hoặc dòng họ không khớp}
+        '404': {description: Không tìm thấy sự kiện/nhánh trong dòng họ}
   /auth/register-creator:
     post:
       summary: Đăng ký tài khoản người khởi tạo & tạo dòng họ mới (US-01)
@@ -5266,6 +5305,52 @@ components:
         Token tự động đính kèm quyền hạn ROLE_CLAN_HEAD và clanId cho người tạo cây.
 
   schemas:
+    AttendanceLogisticsSummary:
+      type: object
+      properties:
+        eventId: {type: string}
+        eventName: {type: string}
+        branchId: {type: string, nullable: true}
+        branchName: {type: string, nullable: true}
+        totalRegistrations: {type: integer, format: int64, description: Số hộ tương ứng số đăng ký đại diện đang hoạt động}
+        totalAttendees: {type: integer, format: int64}
+        totalSavoryMeals: {type: integer, format: int64}
+        totalVegetarianMeals: {type: integer, format: int64}
+        totalShuttleSeats: {type: integer, format: int64}
+        availableBranches:
+          type: array
+          items:
+            type: object
+            properties:
+              branchId: {type: string}
+              branchName: {type: string}
+        registrations:
+          type: array
+          items: {$ref: '#/components/schemas/AttendanceHousehold'}
+    AttendanceHousehold:
+      type: object
+      properties:
+        registrationId: {type: string}
+        representativeMemberId: {type: string}
+        representativeName: {type: string}
+        branchId: {type: string, nullable: true}
+        branchName: {type: string, nullable: true}
+        totalAttendees: {type: integer}
+        savoryMeals: {type: integer}
+        vegetarianMeals: {type: integer}
+        shuttleSeats: {type: integer}
+        dietaryRequirements: {type: string, nullable: true}
+        transportationNotes: {type: string, nullable: true}
+        status: {type: string}
+        registrationDate: {type: string, format: date-time}
+        unnamedAttendees: {type: integer, description: Số người đăng ký chưa khai danh tính}
+        attendingMembers:
+          type: array
+          items:
+            type: object
+            properties:
+              memberId: {type: string}
+              fullName: {type: string}
     EventBudgetSummaryResponse:
       type: object
       description: Báo cáo tổng hợp và cảnh báo vượt ngân sách sự kiện (US-37)
