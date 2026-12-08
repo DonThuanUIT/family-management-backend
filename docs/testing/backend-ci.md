@@ -56,3 +56,32 @@ prepare-artifacts --group quality|schema|regression|contract export JUnit XML đ
 ## Rollout
 
 CI-02A đã ACCEPTED; CI-02A và CI-02 là hai proposed commits riêng sau approval staging/commit. Approval R3 chỉ cho implementation/local verification. Ubuntu launcher compatibility, GitHub log safety, fork PR/cache behavior, cancellation/outcomes và gate end-to-end còn NOT_RUN. Sau authorization publication mới chạy workflow/PR, thu evidence; chưa bật Ruleset. CI-03–06, API-01, tenant suite mới và security hardening ngoài scope. US-26-AC04 giữ PARTIAL.
+# API-01B private verification
+
+The private `verify-openapi-contract` launcher action selects only the dedicated
+generation source-set fixtures. It is not a `ciSuite`, does not change default
+unit/integration/migration/smoke routing, and does not publish CI artifacts.
+Keep its actual discovered JUnit results, exit code and own-resource cleanup
+receipts under the API-01B worktree's ignored build directory. Failed test results
+may have a successful credential audit; the test exit code still determines
+execution failure. Full existing regressions and four default dependency graph
+comparisons remain mandatory after tooling changes.
+
+### API-01B R2 private verification boundary
+
+`API01B_CONTRACT_PARITY_R2` uses the existing fixed contract launcher and per-run credential audit.
+The private candidate ledger now has 172 applied target-specific records and 28 deferred candidates.
+Raw generation remains independent. All 200 original candidate IDs, 305 publication HOLD rows,
+and 557 historical warning dispositions must remain traceable; these counts do not grant acceptance.
+Bearer records prove authentication requirements only. Role, tenant and publication policy are separate.
+R2 synthetic two-clan fixtures observed client-selected clan context on invitation/export routes;
+production fixes require separate scope. JSON/multipart requiredness has an OAS3 single-operation
+representation decision still open. Linux, actual Dart and external-consumer acceptance remain open.
+Evidence and immutable receipts are isolated under `build/api01b/contract-parity-r2/`.
+Final BootJar verification must preserve the historical accepted pair and review any new pair separately.
+
+## API-01B CI-first preparation
+
+The proposed contract job keeps official specification validation, existing safe artifact export and the existing merge-gate decision policy. Exact Python/JDK setup and disabled Gradle cache are prepared only. The additional private-tooling prerequisite step currently fails closed because approved immutable input transport and exact installed Linux binary identities are unavailable. Do not execute or publish this workflow without separate review of the actual diff and prerequisites. Existing hosted backend success does not verify private API generation. `CI_FOUNDATION_VERIFIED` requires a real approved Ubuntu 24.04 CI-platform run.
+
+Only the existing sanitized contract report group may be uploaded. Private specifications, raw runtime receipts, credentials and vulnerability details are excluded from publication. Broader consumer/security/monetary acceptance and API-01C enforcement remain separate.

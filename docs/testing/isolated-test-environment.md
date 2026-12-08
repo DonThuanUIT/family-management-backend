@@ -80,3 +80,33 @@ Fresh run evidence chuyển sang `build/reports/ci-runs/run-<runId>-<suite>.json
 Migration, smoke và integration mỗi nhóm là một `run` riêng với DB/container/network/nonce/password độc lập. `run-verified` vẫn là internal execution path của launcher; wrapper `run` sở hữu finally cleanup. Subprocess capture không echo Docker/Compose/Gradle errors hoặc Python exception details; timeout/signal dừng đúng process tree rồi cleanup đúng owned resources, kiểm tra absence. SIGINT/SIGTERM local có cơ chế cleanup có giới hạn; OS hard kill/runner termination hoặc GitHub cancellation chưa được chứng minh.
 
 Artifact status khởi đầu BLOCKED. Chỉ sau credential scan fresh JUnit XML/test HTML/coverage reports, marker mới PASS kèm SHA256 source files; artifact process riêng refuse thiếu/BLOCKED marker hoặc file thay đổi. Không lưu password để truyền giữa steps. Test failure an toàn vẫn giữ exit/counts failure, cleanup success không đổi thành PASS. Giữ reports/coverage riêng từng suite, không ghi đè giữa migration và smoke. Xem [backend CI](backend-ci.md) về SVC-LOG-01 mitigation và giới hạn CP6.
+# API-01B concurrent execution
+
+Run API-01B serially within its own `backend-api01b` worktree. Its project build
+directory is independent from API-01A. Keep the launcher's random run/database
+identities, loopback dynamic ports, tmpfs PostgreSQL data, labeled Compose project
+and guarded ID-based cleanup. Never use global Docker prune, process-name kills,
+network cleanup or shared fixed database identities. Existing backup/recovery
+regressions allocate unique temporary directories rather than a shared fixture
+folder. Gradle uses its existing cache locking; do not remove cache locks or change
+another conversation's project files. If a mutable resource is not isolated,
+serialize the affected operation or report the blocker.
+
+### API-01B R2 private verification boundary
+
+`API01B_CONTRACT_PARITY_R2` uses the existing fixed contract launcher and per-run credential audit.
+The private candidate ledger now has 172 applied target-specific records and 28 deferred candidates.
+Raw generation remains independent. All 200 original candidate IDs, 305 publication HOLD rows,
+and 557 historical warning dispositions must remain traceable; these counts do not grant acceptance.
+Bearer records prove authentication requirements only. Role, tenant and publication policy are separate.
+R2 synthetic two-clan fixtures observed client-selected clan context on invitation/export routes;
+production fixes require separate scope. JSON/multipart requiredness has an OAS3 single-operation
+representation decision still open. Linux, actual Dart and external-consumer acceptance remain open.
+Evidence and immutable receipts are isolated under `build/api01b/contract-parity-r2/`.
+Final BootJar verification must preserve the historical accepted pair and review any new pair separately.
+
+## API-01B final fixture boundaries
+
+The final wire fixture keeps the fixed loopback/ephemeral-port launcher policy. Sixteen independent DB-free negative bind cases vary exactly one effective/factory/connector condition. All 25 original HTTP cases have exact expected status/handler/envelope checks. Positive cases verify settlement PK, exact decimal persistence, notes/URL, advance state and notification reference; rejected cases require all public-table rows unchanged. Other public-table snapshots are compared in memory; exported summaries contain only counts/hashes. Sequence state and external storage are outside that guarantee.
+
+Full context/Hikari/listener closure is checked after Spring DirtiesContext, using held references without loading or prematurely closing the context. Test-JVM exit requires outer launcher evidence. All resources, Gradle user cache, build outputs and temp directories must belong to this isolated worktree/run. An unavailable Docker socket is a prerequisite failure; never substitute a development database or change launcher guards.
