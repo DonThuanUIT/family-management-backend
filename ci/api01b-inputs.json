@@ -106,6 +106,17 @@
     "schemaVersion": 1
   },
   "delivery": "TRACKED_MINIMUM_SOURCE_POLICY_FRESH_RUNTIME_OUTPUTS_NO_PRIVATE_BUNDLE",
+  "durableQualification": {
+    "baseline": {
+      "commit": "f6e0d6429090a833cc3651d00e91c9eca764dbc5",
+      "tree": "fe72b70fc337e7e74b063c4bcc33a1fe8a89ff5f"
+    },
+    "event": "workflow_dispatch",
+    "ref": "refs/heads/main",
+    "repository": "DonThuanUIT/family-management-backend",
+    "version": 1,
+    "workflow": ".github/workflows/api01b-qualification.yml"
+  },
   "formCases": {
     "auth-invalid": 401,
     "auth-missing": 401,
