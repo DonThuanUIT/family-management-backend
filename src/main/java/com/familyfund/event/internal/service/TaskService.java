@@ -24,6 +24,10 @@ public interface TaskService {
      */
     TaskResponse assignTask(String eventId, String taskId, AssignTaskRequest request);
 
+    TaskResponse acceptTask(String eventId,String taskId);
+    TaskResponse rejectTask(String eventId,String taskId,com.familyfund.event.internal.dto.request.RejectTaskRequest request);
+    TaskResponse updateProgress(String eventId,String taskId,com.familyfund.event.internal.dto.request.UpdateTaskProgressRequest request);
+
     TaskResponse completeTask(String eventId, String taskId);
 
     /**

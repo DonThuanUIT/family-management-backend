@@ -20,6 +20,10 @@ import java.util.Optional;
 @Repository
 public interface EventTaskRepository extends JpaRepository<EventTask, String> {
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT task FROM EventTask task WHERE task.taskId = :taskId")
+    Optional<EventTask> findByIdForUpdate(@Param("taskId") String taskId);
+
     Optional<EventTask> findByTaskId(String taskId);
 
     Optional<EventTask> findByTaskIdAndEvent_ClanId(String taskId, String clanId);

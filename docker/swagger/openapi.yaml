@@ -5019,6 +5019,231 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiResponseError"
 
+  /events/{eventId}/tasks:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      summary: Danh sách công việc sự kiện (US-07)
+      tags: [Event Tasks]
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTasks'
+        '400': {description: Dữ liệu/trạng thái không hợp lệ hoặc sự kiện Closed}
+        '401': {description: Chưa xác thực}
+        '403': {description: Không có quyền hoặc sai clan}
+        '404': {description: Không tìm thấy công việc/sự kiện trong dòng họ}
+    post:
+      summary: BTC tạo và phân công công việc (US-07)
+      tags: [Event Tasks]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+      responses:
+        '201':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTask'
+        '400': {description: Dữ liệu/trạng thái không hợp lệ hoặc sự kiện Closed}
+        '401': {description: Chưa xác thực}
+        '403': {description: Không có quyền hoặc sai clan}
+        '404': {description: Không tìm thấy công việc/sự kiện trong dòng họ}
+
+  /events/{eventId}/tasks/{taskId}:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: {type: string}
+      - name: taskId
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      summary: Chi tiết và quyền thao tác của người xem (US-07)
+      tags: [Event Tasks]
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTask'
+        '400': {description: Dữ liệu/trạng thái không hợp lệ hoặc sự kiện Closed}
+        '401': {description: Chưa xác thực}
+        '403': {description: Không có quyền hoặc sai clan}
+        '404': {description: Không tìm thấy công việc/sự kiện trong dòng họ}
+
+  /events/{eventId}/tasks/{taskId}/assign:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: {type: string}
+      - name: taskId
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      summary: BTC phân công lại (US-07)
+      tags: [Event Tasks]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignTaskRequest'
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTask'
+        '400': {description: Dữ liệu/trạng thái không hợp lệ hoặc sự kiện Closed}
+        '401': {description: Chưa xác thực}
+        '403': {description: Không có quyền hoặc sai clan}
+        '404': {description: Không tìm thấy công việc/sự kiện trong dòng họ}
+
+  /events/{eventId}/tasks/{taskId}/accept:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: {type: string}
+      - name: taskId
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      summary: Người phụ trách xác nhận nhận việc (US-44)
+      tags: [Event Tasks]
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTask'
+        '400': {description: Dữ liệu/trạng thái không hợp lệ hoặc sự kiện Closed}
+        '401': {description: Chưa xác thực}
+        '403': {description: Không có quyền hoặc sai clan}
+        '404': {description: Không tìm thấy công việc/sự kiện trong dòng họ}
+
+  /events/{eventId}/tasks/{taskId}/reject:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: {type: string}
+      - name: taskId
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      summary: Từ chối có lý do, trở về Chưa giao và báo BTC (US-44)
+      tags: [Event Tasks]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectTaskRequest'
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTask'
+        '400': {description: Dữ liệu/trạng thái không hợp lệ hoặc sự kiện Closed}
+        '401': {description: Chưa xác thực}
+        '403': {description: Không có quyền hoặc sai clan}
+        '404': {description: Không tìm thấy công việc/sự kiện trong dòng họ}
+
+  /events/{eventId}/tasks/{taskId}/progress:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: {type: string}
+      - name: taskId
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      summary: Người phụ trách cập nhật phần trăm và ghi chú (US-45)
+      tags: [Event Tasks]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTaskProgressRequest'
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTask'
+        '400': {description: Dữ liệu/trạng thái không hợp lệ hoặc sự kiện Closed}
+        '401': {description: Chưa xác thực}
+        '403': {description: Không có quyền hoặc sai clan}
+        '404': {description: Không tìm thấy công việc/sự kiện trong dòng họ}
+
+  /events/{eventId}/tasks/{taskId}/complete:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: {type: string}
+      - name: taskId
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      summary: Hoàn thành và lưu thời điểm đầu tiên, dừng nhắc hạn (US-45)
+      tags: [Event Tasks]
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponseTask'
+        '400': {description: Dữ liệu/trạng thái không hợp lệ hoặc sự kiện Closed}
+        '401': {description: Chưa xác thực}
+        '403': {description: Không có quyền hoặc sai clan}
+        '404': {description: Không tìm thấy công việc/sự kiện trong dòng họ}
+
 components:
 
   parameters:
@@ -9383,3 +9608,79 @@ components:
           nullable: true
         durationMs:
           type: integer
+
+    CreateTaskRequest:
+      type: object
+      required: [taskName, deadline]
+      properties:
+        taskName: {type: string, maxLength: 100}
+        details: {type: string, nullable: true, maxLength: 4000}
+        advanceBudget: {type: number, minimum: 0}
+        deadline: {type: string, format: date-time}
+        assignedMemberId: {type: string, nullable: true, maxLength: 20}
+        assignedBranchId: {type: string, nullable: true, maxLength: 20}
+    AssignTaskRequest:
+      type: object
+      description: Ít nhất cá nhân hoặc nhánh; cá nhân là người thao tác nếu cả hai có giá trị.
+      properties:
+        assignedMemberId: {type: string, nullable: true, maxLength: 20}
+        assignedBranchId: {type: string, nullable: true, maxLength: 20}
+    RejectTaskRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 1000}
+    UpdateTaskProgressRequest:
+      type: object
+      required: [progressPercent]
+      properties:
+        progressPercent: {type: integer, minimum: 0, maximum: 100}
+        note: {type: string, nullable: true, maxLength: 2000}
+    TaskResponse:
+      type: object
+      description: |
+        Trạng thái công việc giữ nguyên; phản hồi phân công Pending/Accepted/Rejected độc lập.
+        Chỉ người được giao hoặc Trưởng nhánh đại diện trực tiếp (nếu chỉ giao nhánh) được nhận/từ chối/cập nhật.
+        Complete giữ quyền quản lý cũ và bổ sung người phụ trách. Sự kiện Closed không sửa được.
+        Completed legacy giữ completedAt null nếu chưa biết, progressPercent suy từ trạng thái là 100.
+      properties:
+        taskId: {type: string}
+        eventId: {type: string}
+        taskName: {type: string}
+        details: {type: string, nullable: true}
+        advanceBudget: {type: number}
+        deadline: {type: string, format: date-time}
+        status: {type: string, enum: [Unassigned, InProgress, Overdue, Completed]}
+        assignedMemberId: {type: string, nullable: true}
+        assignedMemberName: {type: string, nullable: true}
+        assignedBranchId: {type: string, nullable: true}
+        assignedBranchName: {type: string, nullable: true}
+        createdBy: {type: string}
+        assignmentResponse: {type: string, nullable: true, enum: [Pending, Accepted, Rejected]}
+        acceptedAt: {type: string, format: date-time, nullable: true}
+        respondedAt: {type: string, format: date-time, nullable: true}
+        responseMemberId: {type: string, nullable: true}
+        rejectionReason: {type: string, nullable: true}
+        progressPercent: {type: integer, minimum: 0, maximum: 100}
+        progressNote: {type: string, nullable: true}
+        progressUpdatedAt: {type: string, format: date-time, nullable: true}
+        completedAt: {type: string, format: date-time, nullable: true}
+        canRespond: {type: boolean}
+        canUpdateProgress: {type: boolean}
+        assignedToMe: {type: boolean}
+    ApiResponseTask:
+      type: object
+      properties:
+        success: {type: boolean}
+        message: {type: string}
+        data:
+          $ref: '#/components/schemas/TaskResponse'
+    ApiResponseTasks:
+      type: object
+      properties:
+        success: {type: boolean}
+        message: {type: string}
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskResponse'

@@ -77,7 +77,7 @@ public class TaskOverdueEscalationIssuer {
         }
         Instant referenceInstant = (now != null) ? now : Instant.now();
 
-        EventTask task = eventTaskRepository.findById(taskId).orElse(null);
+        EventTask task = eventTaskRepository.findByIdForUpdate(taskId).orElse(null);
         if (task == null) {
             log.debug("US-47 escalation: task [{}] no longer exists, skipping", taskId);
             return false;

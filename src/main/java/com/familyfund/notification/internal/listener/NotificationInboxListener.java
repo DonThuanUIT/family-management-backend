@@ -103,7 +103,7 @@ public class NotificationInboxListener {
 
     /** A task was assigned to a member and/or a branch. */
     @Async
-    @EventListener
+    @org.springframework.transaction.event.TransactionalEventListener(fallbackExecution=true)
     public void onTaskAssigned(TaskAssignedDomainEvent event) {
         if (event == null || isBlank(event.clanId()) || isBlank(event.taskId())) {
             return;
@@ -116,6 +116,10 @@ public class NotificationInboxListener {
                     .ifPresent(accountIds::add);
         }
         if (!isBlank(event.assignedBranchId())) {
+            genealogyQueryService.findBranchByIdAndClanId(event.assignedBranchId().trim(),event.clanId())
+                .map(com.familyfund.genealogy.api.dto.BranchSummaryDto::representativeMemberId)
+                .flatMap(identityRoleCommandService::findAccountByMemberId)
+                .map(AccountSummaryDto::accountId).ifPresent(accountIds::add);
             List<String> branchMemberIds = genealogyQueryService
                     .getMemberIdsByBranch(event.clanId().trim(), event.assignedBranchId().trim());
             if (branchMemberIds != null && !branchMemberIds.isEmpty()) {
@@ -148,6 +152,21 @@ public class NotificationInboxListener {
                 .referenceType(REFERENCE_TASK)
                 .referenceId(event.taskId())
                 .build()));
+    }
+
+    /** US-44: reuse the existing inbox after the task refusal commits. */
+    @Async
+    @org.springframework.transaction.event.TransactionalEventListener(fallbackExecution=true)
+    public void onTaskRejected(com.familyfund.event.api.event.TaskRejectedDomainEvent event) {
+        Set<String> recipients=new LinkedHashSet<>();
+        if(!isBlank(event.createdByAccountId()))recipients.add(event.createdByAccountId());
+        for(String id:event.organizerMemberIds()) {
+            identityRoleCommandService.findAccountByMemberId(id).map(AccountSummaryDto::accountId).ifPresent(recipients::add);
+        }
+        recipients.forEach(id -> notifyQuietly(NotificationCommand.builder().clanId(event.clanId()).recipientAccountId(id)
+            .category(NotificationCategory.Task).title("Công việc bị từ chối: "+event.taskName())
+            .content("Công việc '"+event.taskName()+"' đã trở về Chưa giao. Lý do: "+event.reason())
+            .referenceType(REFERENCE_TASK).referenceId(event.taskId()).build()));
     }
 
     /** A 24h progress warning (US-08) or a 12h overdue escalation (US-47) was issued. */

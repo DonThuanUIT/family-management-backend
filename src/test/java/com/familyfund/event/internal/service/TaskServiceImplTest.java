@@ -82,6 +82,9 @@ class TaskServiceImplTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock private com.familyfund.event.internal.security.TaskAccess taskAccess;
+    @Mock private com.familyfund.event.internal.repository.EventPersonnelRepository personnel;
+
     @InjectMocks
     private TaskServiceImpl taskService;
 
@@ -90,6 +93,8 @@ class TaskServiceImplTest {
     @BeforeEach
     void setUp() {
         TenantContext.setClanId(CLAN_ID);
+        when(taskAccess.clan()).thenReturn(CLAN_ID);
+        when(taskAccess.canManage(any())).thenReturn(true);
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(ACCOUNT_ID));
         when(taskIdGenerator.generate()).thenReturn(TASK_ID);
         when(eventTaskRepository.saveAndFlush(any(EventTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
