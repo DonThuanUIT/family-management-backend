@@ -1096,19 +1096,14 @@ class PendingInventoryParityTests(unittest.TestCase):
 
 class R4IntegrationHistoryTests(unittest.TestCase):
     def test_source_candidate_keeps_integration_ancestry_and_exact_c0_blobs(self):
-        from types import SimpleNamespace
-        baseline='a'*40;historical='b'*40;integration='c'*40;candidate='d'*40;previous='e'*40;head='f'*40;tree='1'*40
-        policy={'baseline':{'commit':baseline,'tree':tree},'rebaselineHistory':{'historicalSource':historical,'integrationCommit':integration,'previousBaseline':{'commit':previous},'integratedHead':head,'integratedFiles':{'ci/source.json':'2'*64}}}
-        good=[integration+' '+historical+' '+baseline,tree,baseline+' '+previous+' '+head,'ci/source.json','3'*40,'3'*40]
-        for bad in (None,0,1,2,3,5):
-            replies=list(good)
-            if bad is not None:replies[bad]='unexpected'
-            with patch.object(api.launcher,'capture',return_value=SimpleNamespace(returncode=0)),patch.object(api.launcher,'command',side_effect=replies),patch.object(api,'ci_child_environment',return_value={}):
-                if bad is None:api.verify_integration_history(candidate,policy)
-                else:
-                    with self.subTest(bad=bad),self.assertRaises(ValueError):api.verify_integration_history(candidate,policy)
-        with patch.object(api.launcher,'capture',return_value=SimpleNamespace(returncode=1)),patch.object(api,'ci_child_environment',return_value={}):
-            with self.assertRaises(ValueError):api.verify_integration_history(candidate,policy)
+        # Same mandatory failures as R4 (parents/tree/delta/current bytes/ancestry),
+        # now with reviewed real anchors and the explicit accepted C1 transition.
+        fixture = GovernanceIdentityRecoveryTests()
+        fixture.setUp()
+        fixture.verify_history()
+        for kind in ("integration-parents", "baseline-tree", "baseline-parents", "delta", "candidate-bytes", "ancestry"):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                fixture.verify_history(kind)
 
 
 class HelperEvidenceSafetyTests(unittest.TestCase):
@@ -1255,6 +1250,115 @@ class WitnessFixtureGuardTests(unittest.TestCase):
         receipt['audit']['sha256']='0'*64
         with self.assertRaises(api.WitnessRefusal) as error:api.fixture_receipt_chain(receipt)
         self.assertEqual('FIXTURE_AUDIT',error.exception.guard)
+
+
+
+
+class GovernanceIdentityRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.source = Path(__file__).resolve().parents[2]
+        self.policy = json.loads((self.source/api.CI_INPUTS).read_text(encoding="utf-8"))
+        self.original = api.ROOT
+        self.old = api.GOVERNANCE_C0_BASELINE["commit"]
+        self.accepted = api.GOVERNANCE_C1_TRANSITION["acceptedRevision"]
+        self.candidate = "d" * 40
+        self.objects = {}
+        for revision in (self.old, self.accepted):
+            for path in api.GOVERNANCE_C0_FILES:
+                self.objects[revision,path] = subprocess.check_output(["git","-C",str(self.source),"show",revision+":"+path], env={k:os.environ[k] for k in ("PATH","SystemRoot","WINDIR") if k in os.environ})
+
+    def verify_history(self, bad=None):
+        from types import SimpleNamespace
+        history=self.policy["rebaselineHistory"];baseline=self.policy["baseline"]
+        def command(args):
+            if args[2] == "rev-list":
+                if args[-1]==history["integrationCommit"]:
+                    return "wrong" if bad=="integration-parents" else " ".join([history["integrationCommit"],history["historicalSource"],baseline["commit"]])
+                if args[-1]==baseline["commit"]:
+                    return "wrong" if bad=="baseline-parents" else " ".join([baseline["commit"],history["previousBaseline"]["commit"],history["integratedHead"]])
+                return "wrong" if bad=="accepted-parents" else self.accepted+" "+self.old
+            if args[2] == "rev-parse":
+                if args[-1]==baseline["commit"]+"^{tree}": return "wrong" if bad=="baseline-tree" else baseline["tree"]
+                return "wrong" if bad=="accepted-tree" else api.GOVERNANCE_C1_TRANSITION["acceptedTree"]
+            if args[2]=="diff": return "unexpected" if bad=="delta" else "\n".join(history["integratedFiles"])
+            raise AssertionError("Unexpected Git command")
+        def blob(revision,path):
+            data=self.objects[(self.accepted if revision==self.candidate else revision),path]
+            if bad=="candidate-bytes" and revision==self.candidate: return data+b"unauthorized"
+            if bad=="historical-bytes" and revision==self.old:return data+b"changed historical"
+            if bad=="accepted-bytes" and revision==self.accepted:return data+b"changed accepted"
+            return data
+        with patch.object(api.launcher,"capture",return_value=SimpleNamespace(returncode=int(bad=="ancestry"))), patch.object(api.launcher,"command",side_effect=command), patch.object(api,"governance_git_blob",side_effect=blob):
+            api.verify_integration_history(self.candidate,self.policy)
+
+    def test_exact_historical_and_accepted_current_five_file_correspondence(self):
+        current=api.current_governance_identities(self.policy)
+        self.assertEqual(5,len(current));self.assertEqual(2,len(self.policy["currentGovernanceIdentity"]["files"]))
+        for path,old in api.GOVERNANCE_C0_FILES.items():
+            data=self.objects[self.old,path]
+            self.assertEqual(old["sha256"],api.digest(data));self.assertEqual(old["blob"],api.git_blob_identity(data))
+            data=self.objects[self.accepted,path]
+            self.assertEqual(current[path]["sha256"],api.digest(data));self.assertEqual(current[path]["blob"],api.git_blob_identity(data))
+        self.verify_history()
+
+    def test_missing_extra_wrong_stale_or_self_approved_transition_fails_closed(self):
+        variants=[]
+        value=copy.deepcopy(self.policy);value.pop("currentGovernanceIdentity");variants.append(value)
+        for key,val in (("schemaVersion",True),("acceptedRevision","e"*40),("acceptedTree","0"*40),("historicalRevision","0"*40),("mode","ALLOW_CURRENT"),("unexpected",True)):
+            value=copy.deepcopy(self.policy);value["currentGovernanceIdentity"][key]=val;variants.append(value)
+        for path in api.GOVERNANCE_C1_TRANSITION["files"]:
+            for key in ("oldBlob","oldSha256","newBlob","newSha256"):
+                value=copy.deepcopy(self.policy);value["currentGovernanceIdentity"]["files"][path][key]="0"*(40 if "Blob" in key else 64);variants.append(value)
+        value=copy.deepcopy(self.policy);value["currentGovernanceIdentity"]["files"].pop(next(iter(api.GOVERNANCE_C1_TRANSITION["files"])));variants.append(value)
+        value=copy.deepcopy(self.policy);value["currentGovernanceIdentity"]["files"]["scripts/contract-governance.py"]={};variants.append(value)
+        for value in variants:
+            with self.subTest(record=value.get("currentGovernanceIdentity")),self.assertRaises(ValueError):api.current_governance_identities(value)
+
+    def test_historical_anchor_mutation_is_never_replaced_by_current_hash(self):
+        for path in api.GOVERNANCE_C0_FILES:
+            policy=copy.deepcopy(self.policy);policy["rebaselineHistory"]["integratedFiles"][path]="0"*64
+            with self.subTest(path=path),self.assertRaises(ValueError):api.current_governance_identities(policy)
+        for field in ("baseline","rebaselineHistory"):
+            policy=copy.deepcopy(self.policy);policy[field]["unexpected"]="waiver"
+            with self.assertRaises(ValueError):api.current_governance_identities(policy)
+
+    def test_wrong_checkout_docs_tests_helper_policy_and_workflow_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            current=api.current_governance_identities(self.policy)
+            for path in current:
+                target=root/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes((self.source/path).read_bytes())
+            with patch.object(api,"ROOT",root):
+                api.verify_governance_checkout(self.policy)
+                for path in current:
+                    target=root/path;original=target.read_bytes()
+                    for data in (original+b"unauthorized",original.replace(b"\n",b"\r\n")):
+                        target.write_bytes(data)
+                        with self.subTest(path=path),self.assertRaises(ValueError):api.verify_governance_checkout(self.policy)
+                    target.write_bytes(original)
+                target=root/next(iter(current));target.unlink()
+                with self.assertRaises(ValueError):api.verify_governance_checkout(self.policy)
+
+    def test_redirected_identity_paths_are_rejected(self):
+        # Reparse-point refusal is checked without requiring elevated symlink creation.
+        path=api.ci_source_file(next(iter(api.GOVERNANCE_C0_FILES)))
+        with patch.object(Path,"is_symlink",side_effect=lambda:True):
+            with self.assertRaises(ValueError):api.ci_source_file(path.relative_to(api.ROOT).as_posix())
+
+    def test_invalid_ancestry_tree_delta_and_immutable_historical_bytes_are_rejected(self):
+        for kind in ("integration-parents","baseline-tree","baseline-parents","delta","candidate-bytes","historical-bytes","accepted-bytes","accepted-parents","accepted-tree","ancestry"):
+            with self.subTest(kind=kind),self.assertRaises(ValueError):self.verify_history(kind)
+
+    def test_current_prepare_inputs_and_full_source_inventories_preserved(self):
+        # Existing HostedReadinessInputTests and ExactSourceCorrespondenceTests exercise
+        # prepare_ci_inputs + all 693 source records; this asserts their invariant inputs.
+        policy=self.policy;boundary=json.loads((self.source/policy["inputs"]["boundary"]["path"]).read_bytes())
+        ledger=json.loads((self.source/policy["inputs"]["metadata"]["path"]).read_bytes())
+        self.assertEqual((305,{"HOLD"}),(len(boundary["rows"]),{r["decision"] for r in boundary["rows"]}))
+        self.assertEqual((176,24),(len(ledger["entries"]),len(ledger["pendingCandidateIds"])))
+        self.assertEqual(693,len(policy["sourceCorrespondence"]["files"]))
+        self.assertEqual(10771,sum(len(r["sourceHashes"]) for r in boundary["rows"]+ledger["entries"]))
+        self.assertEqual("refs/heads/qualification/api01b-c1-identity-recovery-r1",policy["qualification"]["ref"])
 
 
 if __name__ == "__main__": unittest.main()

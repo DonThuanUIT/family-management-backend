@@ -998,6 +998,70 @@ def static_intent(entry):
     return {k: entry[k] for k in ("id", "rowId", "pointer", "action", "value", "approval", "axis", "scope", "manualIntent", "witnessIntent") if k in entry}
 
 
+# Historical C0 anchors remain immutable. C1 authorizes exactly two reviewed transitions.
+GOVERNANCE_C0_BASELINE = {'commit': '01a0a19bbc853a0a4ec4ced310d889fbe31ed460', 'tree': '7a408024cf99cd0837c177c2b02723e89880b332'}
+GOVERNANCE_C0_HISTORY = {'historicalBoundaryReconciliation': 'PRESERVED_AT_ORIGINAL_IDENTITY_NOT_REFRESHED', 'historicalSource': '80b41928069de717fdec14fe7e834045e267925d', 'integratedFiles': {'.github/workflows/ci.yml': '7cd5758c861ba78e6db16e6719ee6ef4444c60498937ed4a8a841034045a3d5d', 'ci/openapi-governance.json': 'e9d1a23e6cc8e49dcef8a36d61410f9265890e7d540583b2e1a1824eb85a4795', 'docs/testing/openapi-contract-governance.md': '1dc6c3fd573fa83b1e321e35b47e4f856ec6844a71c0273d25db291628fdb2ec', 'scripts/contract-governance.py': '71b8065c45ab15b4e02f84e40e4a2a779e6a48827df5172b49a8b1ac7af582d3', 'scripts/tests/test_contract_governance.py': '67ff83af1d82d24bedffef485911b0914ce20540d90aa414a2e3eab384362c8d'}, 'integratedHead': 'e802fdc2ce4dcd53518f5cbff71515e2f55446d0', 'integrationCommit': '9fff2d414a25ce59879a441e0831fc7052d1be3e', 'previousBaseline': {'commit': '96ceef2ac3ff128a5aebac10af26a2933aadcff3', 'tree': 'a7d9c63a11c4da04688f57c2f12da93dbd87422f'}}
+GOVERNANCE_C0_FILES = {'.github/workflows/ci.yml': {'blob': '215642c354686a6584d31a12eb04a27ec45641f6',
+                              'sha256': '7cd5758c861ba78e6db16e6719ee6ef4444c60498937ed4a8a841034045a3d5d'},
+ 'ci/openapi-governance.json': {'blob': '38476c66daf5b50041fc0bc893aec2a58a6c40d8',
+                                'sha256': 'e9d1a23e6cc8e49dcef8a36d61410f9265890e7d540583b2e1a1824eb85a4795'},
+ 'docs/testing/openapi-contract-governance.md': {'blob': 'c9c4f782ae383c21ed6d4620f9ad1358d2787837',
+                                                 'sha256': '1dc6c3fd573fa83b1e321e35b47e4f856ec6844a71c0273d25db291628fdb2ec'},
+ 'scripts/contract-governance.py': {'blob': 'b034400798dd848fbb70e36343672466380b82af',
+                                    'sha256': '71b8065c45ab15b4e02f84e40e4a2a779e6a48827df5172b49a8b1ac7af582d3'},
+ 'scripts/tests/test_contract_governance.py': {'blob': 'ea4fe4ce8c5cddf1c51cd8e7bce377b423077354',
+                                               'sha256': '67ff83af1d82d24bedffef485911b0914ce20540d90aa414a2e3eab384362c8d'}}
+GOVERNANCE_C1_TRANSITION = {'acceptedParent': '01a0a19bbc853a0a4ec4ced310d889fbe31ed460',
+ 'acceptedRevision': 'ac0c08f347f6bea5b491d7c96e6eb55685349073',
+ 'acceptedTree': '1cadab2820ca515792e3f8cbcdad35d386b4bcc4',
+ 'files': {'docs/testing/openapi-contract-governance.md': {'newBlob': 'f4e536b42dfb610d7ada8ad8e06f1b55f9beb132',
+                                                           'newSha256': '143d9b3c54d557916f9d577ee9ed6d016556cec3f75e833419f516e7ba72b7ff',
+                                                           'oldBlob': 'c9c4f782ae383c21ed6d4620f9ad1358d2787837',
+                                                           'oldSha256': '1dc6c3fd573fa83b1e321e35b47e4f856ec6844a71c0273d25db291628fdb2ec'},
+           'scripts/tests/test_contract_governance.py': {'newBlob': '614aefc616ecc5c1543aacc69e6a5162d3d7fbfa',
+                                                         'newSha256': 'b2211af077cb0eb94fff9334e46a75c32c27de8b20795069d24d947b12f803dc',
+                                                         'oldBlob': 'ea4fe4ce8c5cddf1c51cd8e7bce377b423077354',
+                                                         'oldSha256': '67ff83af1d82d24bedffef485911b0914ce20540d90aa414a2e3eab384362c8d'}},
+ 'historicalRevision': '01a0a19bbc853a0a4ec4ced310d889fbe31ed460',
+ 'mode': 'EXPLICIT_ACCEPTED_C1_TWO_FILE_TRANSITION',
+ 'requiredIntegratedMain': '07c7337c7b95e45988d8bad580caa0120c46b796',
+ 'schemaVersion': 1}
+
+def current_governance_identities(policy):
+    """Pure policy validation: no subprocess or self-approved checkout digests."""
+    if policy.get("baseline") != GOVERNANCE_C0_BASELINE or policy.get("rebaselineHistory") != GOVERNANCE_C0_HISTORY:
+        raise ValueError("Historical governance anchors differ")
+    record = policy.get("currentGovernanceIdentity")
+    if (type(record) is not dict or type(record.get("schemaVersion")) is not int
+            or record != GOVERNANCE_C1_TRANSITION):
+        raise ValueError("Unapproved current governance transition")
+    current = copy.deepcopy(GOVERNANCE_C0_FILES)
+    for path, row in record["files"].items():
+        if row["oldBlob"] != current[path]["blob"] or row["oldSha256"] != current[path]["sha256"]:
+            raise ValueError("Historical transition preimage differs")
+        current[path] = {"blob": row["newBlob"], "sha256": row["newSha256"]}
+    return current
+
+
+def governance_git_blob(revision, path):
+    if not re.fullmatch(r"[a-f0-9]{40}", revision) or path not in GOVERNANCE_C0_FILES:
+        raise ValueError("Unapproved immutable governance object")
+    result = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(ROOT),
+                             "show", revision + ":" + path], env=ci_child_environment(), capture_output=True, timeout=30)
+    if result.returncode or len(result.stdout) > 8388608:
+        raise ValueError("Immutable governance object unavailable")
+    return result.stdout
+
+
+def verify_governance_checkout(policy):
+    current = current_governance_identities(policy)
+    for path, identity in current.items():
+        # Current reviewed identities require exact native bytes, not a general newline waiver.
+        if ci_input_digest(path, identity["sha256"], policy, True) != identity["sha256"]:
+            raise ValueError("Current governance checkout differs")
+    return current
+
+
 def ci_manifest(*, strict_checkout=False):
     """Reviewed tracked policy replaces transport of historical review packages, never runtime proof."""
     policy = load(checked_local_file(CI_INPUTS))
@@ -1025,8 +1089,7 @@ def ci_manifest(*, strict_checkout=False):
             or boundary.get("reconciliation", {}).get("baseline") != policy["rebaselineHistory"]["previousBaseline"]["commit"]
             or boundary.get("reconciliation", {}).get("tree") != policy["rebaselineHistory"]["previousBaseline"]["tree"]):
         raise ValueError("CI boundary provenance/count differs")
-    for path,expected in policy["rebaselineHistory"]["integratedFiles"].items():
-        if ci_input_digest(path,expected,policy,strict_checkout)!=expected:raise ValueError("Integrated baseline source differs")
+    verify_governance_checkout(policy)
     for row in rows:
         immutable = {k: row[k] for k in ("rowId", "route", "relation", "runtimeMappings")}
         if row["decision"] != "HOLD" or anchors.get(row["rowId"]) != digest(canonical(immutable)):
@@ -1165,6 +1228,9 @@ def native_ubuntu():
 
 
 def verify_integration_history(candidate_sha,policy):
+    current_governance_identities(policy)
+    if not isinstance(candidate_sha, str) or not re.fullmatch(r"[a-f0-9]{40}", candidate_sha):
+        raise ValueError("Immutable current candidate required")
     history=policy["rebaselineHistory"];baseline=policy["baseline"]
     for revision in (baseline["commit"],history["historicalSource"],history["integrationCommit"]):
         if launcher.capture(["git","--no-optional-locks","merge-base","--is-ancestor",revision,candidate_sha],env=ci_child_environment(),timeout=30).returncode:raise ValueError("Required integrated ancestry unavailable")
@@ -1175,10 +1241,29 @@ def verify_integration_history(candidate_sha,policy):
     if launcher.command(["git","--no-optional-locks","rev-list","--parents","-n","1",baseline["commit"]]).split()!=expected:raise ValueError("Integrated main parents differ")
     delta=launcher.command(["git","--no-optional-locks","diff","--name-only",history["previousBaseline"]["commit"],baseline["commit"]]).splitlines()
     if sorted(delta)!=sorted(history["integratedFiles"]):raise ValueError("Integrated main delta differs")
-    for path in history["integratedFiles"]:
-        a=launcher.command(["git","--no-optional-locks","rev-parse",baseline["commit"]+":"+path])
-        b=launcher.command(["git","--no-optional-locks","rev-parse",candidate_sha+":"+path])
-        if a!=b:raise ValueError("Integrated C0 source changed")
+    current = current_governance_identities(policy)
+    transition = GOVERNANCE_C1_TRANSITION
+    accepted = transition["acceptedRevision"]
+    for required in (accepted, transition["requiredIntegratedMain"]):
+        if launcher.capture(["git","--no-optional-locks","merge-base","--is-ancestor",required,candidate_sha],env=ci_child_environment(),timeout=30).returncode:
+            raise ValueError("Accepted C1/current main ancestry unavailable")
+    if launcher.command(["git","--no-optional-locks","rev-list","--parents","-n","1",accepted]).split() != [accepted,transition["acceptedParent"]]:
+        raise ValueError("Accepted C1 parents differ")
+    if launcher.command(["git","--no-optional-locks","rev-parse",accepted+"^{tree}"]) != transition["acceptedTree"]:
+        raise ValueError("Accepted C1 tree differs")
+    for path, old in GOVERNANCE_C0_FILES.items():
+        historical = governance_git_blob(baseline["commit"], path)
+        if digest(historical) != old["sha256"] or git_blob_identity(historical) != old["blob"]:
+            raise ValueError("Historical C0 immutable identity differs")
+        expected = current[path]
+        candidate = governance_git_blob(candidate_sha, path)
+        if digest(candidate) != expected["sha256"] or git_blob_identity(candidate) != expected["blob"]:
+            raise ValueError("Unapproved current governance identity")
+        accepted_bytes = governance_git_blob(accepted, path)
+        if digest(accepted_bytes) != expected["sha256"] or git_blob_identity(accepted_bytes) != expected["blob"]:
+            raise ValueError("Accepted C1 immutable identity differs")
+    verify_governance_checkout(policy)
+
 
 
 def verify_workflow_ancestry(candidate_sha, head):
