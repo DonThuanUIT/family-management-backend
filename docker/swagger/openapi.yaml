@@ -10,6 +10,133 @@ servers:
   - url: http://localhost:8080/api/v1
     description: Local Spring Boot Backend Server
 paths:
+  /reports/genealogy:
+    get:
+      tags: [Reports]
+      summary: Cây phả hệ (US-64)
+      description: Mọi thành viên cùng dòng họ. Cây nhánh/đời cùng nguồn gia phả; thành viên không có ngày sinh/contact. Chọn một nhánh bao gồm nhánh con.
+      parameters:
+        - {name: branchId, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Báo cáo trong phạm vi được phép
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  data: {$ref: '#/components/schemas/GenealogyOperationalReport'}
+        '400': {description: Bộ lọc không hợp lệ}
+        '403': {description: Không có quyền hoặc tenant không khớp}
+        '404': {description: Không tìm thấy sự kiện hoặc nhánh}
+  /reports/genealogy/export:
+    get:
+      tags: [Reports]
+      summary: Xuất Cây phả hệ (US-64)
+      description: Cùng service, quyền, bộ lọc và tổng với bản JSON. PDF có thể in, XLSX hoặc CSV UTF-8 BOM. Phả hệ in theo phân cấp đường dẫn nhánh, đời và danh sách thành viên.
+      parameters:
+        - {name: branchId, in: query, schema: {type: string}}
+        - {name: format, in: query, schema: {type: string, enum: [pdf, xlsx, csv], default: pdf}}
+      responses:
+        '200':
+          description: Tệp báo cáo
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+            text/csv:
+              schema: {type: string, format: binary}
+        '400': {description: Bộ lọc hoặc định dạng không hợp lệ}
+        '403': {description: Không có quyền hoặc tenant không khớp}
+        '404': {description: Không tìm thấy sự kiện hoặc nhánh}
+  /reports/members:
+    get:
+      tags: [Reports]
+      summary: Thành viên theo đời hoặc nhánh (US-65)
+      description: Trưởng tộc/Admin hoặc BTC cùng dòng họ; Trưởng nhánh chỉ nhánh đại diện và nhánh con. Nhóm và tổng từ danh sách sau lọc, không có ngày sinh/contact.
+      parameters:
+        - {name: branchId, in: query, schema: {type: string}}
+        - {name: groupBy, in: query, schema: {type: string, enum: [generation, branch], default: generation}}
+      responses:
+        '200':
+          description: Báo cáo trong phạm vi được phép
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  data: {$ref: '#/components/schemas/GenealogyOperationalReport'}
+        '400': {description: Bộ lọc không hợp lệ}
+        '403': {description: Không có quyền hoặc tenant không khớp}
+        '404': {description: Không tìm thấy sự kiện hoặc nhánh}
+  /reports/members/export:
+    get:
+      tags: [Reports]
+      summary: Xuất Thành viên theo đời hoặc nhánh (US-65)
+      description: Cùng service, quyền, bộ lọc và tổng với bản JSON. PDF có thể in, XLSX hoặc CSV UTF-8 BOM. Phả hệ in theo phân cấp đường dẫn nhánh, đời và danh sách thành viên.
+      parameters:
+        - {name: branchId, in: query, schema: {type: string}}
+        - {name: groupBy, in: query, schema: {type: string, enum: [generation, branch], default: generation}}
+        - {name: format, in: query, schema: {type: string, enum: [pdf, xlsx, csv], default: xlsx}}
+      responses:
+        '200':
+          description: Tệp báo cáo
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+            text/csv:
+              schema: {type: string, format: binary}
+        '400': {description: Bộ lọc hoặc định dạng không hợp lệ}
+        '403': {description: Không có quyền hoặc tenant không khớp}
+        '404': {description: Không tìm thấy sự kiện hoặc nhánh}
+  /reports/task-progress:
+    get:
+      tags: [Reports]
+      summary: Tiến độ công việc theo sự kiện (US-67)
+      description: Trưởng tộc/Admin hoặc BTC của sự kiện; Trưởng nhánh chỉ công việc giao cho nhánh hoặc thành viên thuộc nhánh đại diện và nhánh con. Trạng thái quá hạn được tính tại generatedAt cho mọi việc chưa hoàn thành đã qua hạn. delayMinutes là số phút trễ không âm so với completedAt hoặc generatedAt; null nếu completedAt legacy chưa xác định. Không ghi lại dữ liệu nguồn.
+      parameters:
+        - {name: eventId, in: query, required: true, schema: {type: string}}
+        - {name: status, in: query, schema: {type: string, enum: [Unassigned, InProgress, Overdue, Completed]}}
+      responses:
+        '200':
+          description: Báo cáo trong phạm vi được phép
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  data: {$ref: '#/components/schemas/TaskProgressOperationalReport'}
+        '400': {description: Bộ lọc không hợp lệ}
+        '403': {description: Không có quyền hoặc tenant không khớp}
+        '404': {description: Không tìm thấy sự kiện hoặc nhánh}
+  /reports/task-progress/export:
+    get:
+      tags: [Reports]
+      summary: Xuất Tiến độ công việc theo sự kiện (US-67)
+      description: Cùng service, quyền, bộ lọc và tổng với bản JSON. PDF có thể in, XLSX hoặc CSV UTF-8 BOM. Phả hệ in theo phân cấp đường dẫn nhánh, đời và danh sách thành viên.
+      parameters:
+        - {name: eventId, in: query, required: true, schema: {type: string}}
+        - {name: status, in: query, schema: {type: string, enum: [Unassigned, InProgress, Overdue, Completed]}}
+        - {name: format, in: query, schema: {type: string, enum: [pdf, xlsx, csv], default: xlsx}}
+      responses:
+        '200':
+          description: Tệp báo cáo
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+            text/csv:
+              schema: {type: string, format: binary}
+        '400': {description: Bộ lọc hoặc định dạng không hợp lệ}
+        '403': {description: Không có quyền hoặc tenant không khớp}
+        '404': {description: Không tìm thấy sự kiện hoặc nhánh}
   /events/{eventId}/registration-summary:
     get:
       tags: [Events]
@@ -5305,6 +5432,82 @@ components:
         Token tự động đính kèm quyền hạn ROLE_CLAN_HEAD và clanId cho người tạo cây.
 
   schemas:
+    OperationalReportPerson:
+      type: object
+      properties:
+        memberId: {type: string}
+        fullName: {type: string}
+        generation: {type: integer, nullable: true}
+        status: {type: string, enum: [Living, Deceased]}
+        branchId: {type: string}
+        branchName: {type: string}
+    OperationalReportBranch:
+      type: object
+      properties:
+        branchId: {type: string}
+        branchName: {type: string}
+        generationLevel: {type: integer, nullable: true}
+        parentBranchId: {type: string, nullable: true}
+        members:
+          type: array
+          items: {$ref: '#/components/schemas/OperationalReportPerson'}
+        children:
+          type: array
+          items: {$ref: '#/components/schemas/OperationalReportBranch'}
+    GenealogyOperationalReport:
+      type: object
+      properties:
+        generatedAt: {type: string, format: date-time}
+        branchId: {type: string, nullable: true}
+        groupBy: {type: string, nullable: true}
+        total: {type: integer}
+        living: {type: integer}
+        deceased: {type: integer}
+        branches:
+          type: array
+          items: {$ref: '#/components/schemas/OperationalReportBranch'}
+        groups:
+          type: array
+          items:
+            type: object
+            properties:
+              key: {type: string}
+              label: {type: string}
+              total: {type: integer}
+              living: {type: integer}
+              deceased: {type: integer}
+              members:
+                type: array
+                items: {$ref: '#/components/schemas/OperationalReportPerson'}
+    TaskProgressOperationalReport:
+      type: object
+      properties:
+        eventId: {type: string}
+        eventName: {type: string}
+        generatedAt: {type: string, format: date-time}
+        status: {type: string, nullable: true}
+        total: {type: integer}
+        completed: {type: integer}
+        overdue: {type: integer}
+        averageProgress: {type: number, nullable: true}
+        knownProgress: {type: integer}
+        tasks:
+          type: array
+          items:
+            type: object
+            properties:
+              taskId: {type: string}
+              taskName: {type: string}
+              status: {type: string, enum: [Unassigned, InProgress, Overdue, Completed]}
+              assignedBranchId: {type: string, nullable: true}
+              assignedBranchName: {type: string, nullable: true}
+              assignedMemberId: {type: string, nullable: true}
+              assignedMemberName: {type: string, nullable: true}
+              deadline: {type: string, format: date-time}
+              progressPercent: {type: integer, nullable: true}
+              progressNote: {type: string, nullable: true}
+              completedAt: {type: string, format: date-time, nullable: true}
+              delayMinutes: {type: integer, format: int64, nullable: true}
     AttendanceLogisticsSummary:
       type: object
       properties:
