@@ -164,14 +164,16 @@ paths:
       parameters:
         - {name: eventId, in: path, required: true, schema: {type: string}}
         - {name: branchId, in: query, schema: {type: string}}
-        - {name: format, in: query, schema: {type: string, enum: [xlsx, csv], default: xlsx}}
+        - {name: format, in: query, schema: {type: string, enum: [xlsx, csv, pdf], default: xlsx}}
       responses:
         '200':
-          description: Excel có thể in hoặc CSV UTF-8 BOM; có tổng cộng, tên người đã khai và số người chưa có tên
+          description: PDF có thể in, Excel hoặc CSV UTF-8 BOM; có tổng cộng, tên người đã khai và số người chưa có tên
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: {type: string, format: binary}
             text/csv:
+              schema: {type: string, format: binary}
+            application/pdf:
               schema: {type: string, format: binary}
         '400': {description: Định dạng không hỗ trợ}
         '403': {description: Không có quyền xem hoặc dòng họ không khớp}

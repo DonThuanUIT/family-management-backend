@@ -164,11 +164,28 @@ class Feature04AttendanceReportIntegrationTest {
         assertThat(json).contains(people[1],"attendingMembers","unnamedAttendees").doesNotContain("phoneNumber","email","dateOfBirth","isCheckedIn");
         assertThat(get("/export?format=xlsx","ROLE_MEMBER",clan).statusCode()).isEqualTo(200);
         assertThat(get("/export?format=csv&branchId="+branch,"ROLE_MEMBER",clan).statusCode()).isEqualTo(200);
-        assertThat(get("/export?format=pdf","ROLE_MEMBER",clan).statusCode()).isEqualTo(400);
+        assertThat(get("/export?format=docx","ROLE_MEMBER",clan).statusCode()).isEqualTo(400);
         assertThat(get("?branchId=UNKNOWN","ROLE_MEMBER",clan).statusCode()).isEqualTo(404);
         assertThat(get("","ROLE_CLAN_HEAD","OTHER_CLAN").statusCode()).isIn(403,404);
         var another=events.save(Event.builder().eventId(event+"X").clanId(clan).eventName("Other event")
             .eventDatetime(Instant.now()).location("Synthetic venue").createdBy(account).status(EventStatus.RegistrationOpen).build());
         assertTotals(service.getEventLogisticsSummary(another.getEventId(),null),0,0);
     }
+    @Test void reportFrameworkPdf() throws Exception {
+        caller(0);
+        service.registerAttendees(event,request(2,List.of(people[1])));
+        var response=get("/export?format=pdf&branchId="+branch,"ROLE_CLAN_HEAD",clan);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type").orElseThrow()).contains("application/pdf");
+        try(var reader=new com.lowagie.text.pdf.PdfReader(response.body())) {
+            var extractor=new com.lowagie.text.pdf.parser.PdfTextExtractor(reader);
+            StringBuilder content=new StringBuilder();
+            for(int page=1;page<=reader.getNumberOfPages();page++)content.append(extractor.getTextFromPage(page));
+            String text=content.toString();
+            assertThat(text).contains("TỔNG CỘNG","Synthetic branch",people[0],people[1],"tổng người: 2");
+            assertThat(text).doesNotContain("phoneNumber","dateOfBirth","email");
+        }
+        assertThat(get("/export?format=pdf","ROLE_MEMBER", "WRONG_CLAN").statusCode()).isEqualTo(403);
+    }
+
 }
