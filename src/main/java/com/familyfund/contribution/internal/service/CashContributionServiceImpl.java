@@ -364,9 +364,13 @@ public class CashContributionServiceImpl implements CashContributionService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<UnreconciledContributionResponse> getUnreconciledContributions(String eventId) {
+    public List<UnreconciledContributionResponse> getUnreconciledContributions(String requestedEventId) {
         String currentClanId = TenantContext.getClanId();
-        if (eventId != null && !eventId.isBlank()) {
+        if (currentClanId == null || currentClanId.isBlank()) {
+            throw new AccessDeniedException("Không xác định được dòng họ hiện tại");
+        }
+        String eventId = requestedEventId != null && !requestedEventId.isBlank() ? requestedEventId.trim() : null;
+        if (eventId != null) {
             EventSummaryDto eventSummary = eventQueryService.findEventSummary(eventId)
                     .orElseThrow(() -> new ResourceNotFoundException("Event not found with ID: " + eventId));
             if (currentClanId != null && !currentClanId.isBlank() && !currentClanId.equals(eventSummary.clanId())) {
@@ -379,7 +383,7 @@ public class CashContributionServiceImpl implements CashContributionService {
             }
         }
 
-        List<Object[]> rawList = cashContributionRepository.findUnreconciledBankTransfers(eventId);
+        List<Object[]> rawList = cashContributionRepository.findUnreconciledBankTransfers(currentClanId, eventId);
         Map<String, String> eventNameCache = new HashMap<>();
         Map<String, String> memberNameCache = new HashMap<>();
         List<UnreconciledContributionResponse> result = new ArrayList<>();

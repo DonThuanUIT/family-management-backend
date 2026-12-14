@@ -11,6 +11,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -117,7 +119,7 @@ public class SettlementController {
     @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> reconcileSettlementById(
             @PathVariable("id") String id,
-            @RequestBody(required = false) ReconcileSettlementRequest request) {
+            @Valid @RequestBody(required = false) ReconcileSettlementRequest request) {
         ReconcileSettlementRequest effectiveRequest = new ReconcileSettlementRequest(
                 (request != null && request.advanceVoucherId() != null && !request.advanceVoucherId().isBlank())
                         ? request.advanceVoucherId() : id,
@@ -135,7 +137,7 @@ public class SettlementController {
     @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> approveSettlementById(
             @PathVariable("id") String id,
-            @RequestBody(required = false) ReconcileSettlementRequest request) {
+            @Valid @RequestBody(required = false) ReconcileSettlementRequest request) {
         return reconcileSettlementById(id, request);
     }
 
@@ -187,7 +189,7 @@ public class SettlementController {
     @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> confirmSettlementBalanceById(
             @PathVariable("id") String id,
-            @RequestBody(required = false) ConfirmSettlementBalanceRequest request) {
+            @Valid @RequestBody(required = false) ConfirmSettlementBalanceRequest request) {
         ConfirmSettlementBalanceRequest effectiveRequest = new ConfirmSettlementBalanceRequest(
                 (request != null && request.advanceVoucherId() != null && !request.advanceVoucherId().isBlank())
                         ? request.advanceVoucherId() : id,
@@ -217,6 +219,7 @@ public class SettlementController {
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(receipt.mimeType()))
                 .cacheControl(CacheControl.noStore().cachePrivate())
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(fileName).build().toString())
                 .header("X-Content-Type-Options", "nosniff")
                 .body(new InputStreamResource(receipt.stream()));
     }

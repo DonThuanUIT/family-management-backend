@@ -57,7 +57,7 @@ public class ClanAssetController {
      * Perform an inventory audit of a clan asset and update its condition / physical count (US-52 Task #183).
      */
     @PutMapping("/{assetId}/audit")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<AuditClanAssetResultResponse>> auditAsset(
             @PathVariable String assetId,
             @Valid @RequestBody AuditClanAssetRequest request) {

@@ -1,6 +1,8 @@
 package com.familyfund.contribution.internal.repository;
 
 import com.familyfund.contribution.internal.entity.ClanAsset;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,6 +18,10 @@ import java.util.Optional;
 public interface ClanAssetRepository extends JpaRepository<ClanAsset, String> {
 
     Optional<ClanAsset> findByAssetIdAndClanId(String assetId, String clanId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM ClanAsset a WHERE a.assetId = :assetId AND a.clanId = :clanId")
+    Optional<ClanAsset> findForAudit(@Param("assetId") String assetId, @Param("clanId") String clanId);
 
     Page<ClanAsset> findAllByClanId(String clanId, Pageable pageable);
 

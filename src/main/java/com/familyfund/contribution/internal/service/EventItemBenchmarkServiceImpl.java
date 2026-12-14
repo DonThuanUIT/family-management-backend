@@ -108,6 +108,11 @@ public class EventItemBenchmarkServiceImpl implements EventItemBenchmarkService 
         EventSummaryDto eventSummary = eventQueryService.findEventSummary(eventId)
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found with ID: " + eventId));
 
+        String clanId = TenantContext.getClanId();
+        if (clanId == null || !clanId.equals(eventSummary.clanId()) || !clanId.equals(benchmark.getClanId())) {
+            throw new ResourceNotFoundException("Benchmark not found with ID: " + benchmarkId);
+        }
+
         if (eventSummary.status() == EventStatus.Closed) {
             throw new BusinessRuleException("Cannot delete benchmark for a closed event");
         }

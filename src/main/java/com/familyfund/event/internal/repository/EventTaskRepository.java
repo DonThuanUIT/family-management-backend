@@ -45,6 +45,25 @@ public interface EventTaskRepository extends JpaRepository<EventTask, String> {
     List<EventTask> findAllByEvent_EventIdAndEvent_ClanIdAndAssignedBranchIdOrderByDeadlineAsc(
             String eventId, String clanId, String assignedBranchId);
 
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1 FROM contributions c
+                JOIN in_kind_contributions i ON i.contribution_id = c.contribution_id
+                WHERE c.event_id = :eventId AND i.processing_status = 'Pending'
+            )
+            """, nativeQuery = true)
+    boolean hasPendingInKind(@Param("eventId") String eventId);
+
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1 FROM contributions c
+                JOIN cash_contributions cc ON cc.contribution_id = c.contribution_id
+                WHERE c.event_id = :eventId AND cc.payment_method = 'BankTransfer'
+                  AND cc.is_reconciled IS NOT TRUE
+            )
+            """, nativeQuery = true)
+    boolean hasUnreconciledBankTransfers(@Param("eventId") String eventId);
+
     boolean existsByTaskId(String taskId);
 
     long countByEvent_EventIdAndEvent_ClanId(String eventId, String clanId);

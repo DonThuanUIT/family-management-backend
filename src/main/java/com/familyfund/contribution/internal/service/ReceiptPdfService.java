@@ -9,11 +9,12 @@ import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.time.Instant;
@@ -26,36 +27,17 @@ import java.util.List;
  */
 @Slf4j
 @Service
-public class
-ReceiptPdfService {
+public class ReceiptPdfService {
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")
             .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
-    private static final DecimalFormat CURRENCY_FORMATTER = new DecimalFormat("#,##0");
 
     private BaseFont getVietnameseBaseFont() {
-        String[] candidatePaths = {
-                "C:\\Windows\\Fonts\\arial.ttf",
-                "C:\\Windows\\Fonts\\times.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                "/usr/share/fonts/TTF/DejaVuSans.ttf",
-                "/Library/Fonts/Arial.ttf"
-        };
-
-        for (String path : candidatePaths) {
-            try {
-                if (new File(path).exists()) {
-                    return BaseFont.createFont(path, BaseFont.IDENTITY_H, BaseFont.EMBEDDED);
-                }
-            } catch (Exception e) {
-                log.debug("Could not load font from {}: {}", path, e.getMessage());
-            }
-        }
-
-        try {
-            return BaseFont.createFont(BaseFont.HELVETICA, BaseFont.CP1252, BaseFont.NOT_EMBEDDED);
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to initialize PDF fallback font", e);
+        try (var font = new ClassPathResource("fonts/BeVietnamPro-Regular.ttf").getInputStream()) {
+            return BaseFont.createFont("BeVietnamPro-Regular.ttf", BaseFont.IDENTITY_H,
+                    BaseFont.EMBEDDED, true, font.readAllBytes(), null);
+        } catch (IOException | DocumentException ex) {
+            throw new IllegalStateException("Không thể tải phông chữ tiếng Việt cho phiếu thu", ex);
         }
     }
 
@@ -119,6 +101,7 @@ ReceiptPdfService {
             PdfWriter.getInstance(document, out);
             document.open();
 
+            DecimalFormat currencyFormatter = new DecimalFormat("#,##0");
             BaseFont baseFont = getVietnameseBaseFont();
             Font titleFont = new Font(baseFont, 14, Font.BOLD, new Color(139, 0, 0));
             Font subTitleFont = new Font(baseFont, 9, Font.NORMAL, Color.DARK_GRAY);
@@ -164,7 +147,7 @@ ReceiptPdfService {
                 addTableRow(table, "In-Kind Details:", inKindDetails, boldFont, regularFont);
             }
 
-            String formattedAmount = (amount != null ? CURRENCY_FORMATTER.format(amount) : "0") + " VND";
+            String formattedAmount = (amount != null ? currencyFormatter.format(amount) : "0") + " VND";
             addTableRow(table, "Contribution Value:", formattedAmount, boldFont, boldFont);
             addTableRow(table, "In Words:", amountInWords != null ? amountInWords : "N/A", boldFont, regularFont);
 
@@ -191,7 +174,7 @@ ReceiptPdfService {
                 for (MemberAllocationResponse alloc : allocations) {
                     addCell(allocTable, alloc.memberId(), regularFont);
                     addCell(allocTable, alloc.memberName() != null ? alloc.memberName() : "N/A", regularFont);
-                    addCell(allocTable, (alloc.recordedAmount() != null ? CURRENCY_FORMATTER.format(alloc.recordedAmount()) : "0") + " VND", regularFont);
+                    addCell(allocTable, (alloc.recordedAmount() != null ? currencyFormatter.format(alloc.recordedAmount()) : "0") + " VND", regularFont);
                 }
                 document.add(allocTable);
             }

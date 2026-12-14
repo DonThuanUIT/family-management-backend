@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.media;
 
+import com.familyfund.core.storage.MediaFileValidator;
+
 import com.familyfund.core.audit.model.AuditAction;
 import com.familyfund.core.audit.model.AuditEntityType;
 import com.familyfund.core.audit.writer.AuditLogWriter;

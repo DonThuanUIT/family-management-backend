@@ -7,6 +7,9 @@ import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.InvalidGenerationException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
+import org.springframework.security.access.AccessDeniedException;
 import com.familyfund.genealogy.internal.dto.request.CreateChildBranchRequest;
 import com.familyfund.genealogy.internal.dto.request.UpdateBranchRequest;
 import com.familyfund.genealogy.internal.dto.request.UpdateRootBranchRequest;
@@ -42,6 +45,7 @@ public class GenealogyServiceImpl implements GenealogyService {
     private final GenealogyValidator genealogyValidator;
     private final BranchMapper branchMapper;
     private final BranchIdGenerator branchIdGenerator;
+    private final CurrentUserProvider currentUserProvider;
 
     @Override
     @Transactional(readOnly = true)
@@ -143,6 +147,20 @@ public class GenealogyServiceImpl implements GenealogyService {
         String clanId = TenantContext.getClanId();
         FamilyBranch branch = branchRepository.findByClanIdAndBranchId(clanId, branchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Branch not found with ID: " + branchId + " in clan: " + clanId));
+
+        if (currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)
+                && !currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)
+                && !currentUserProvider.hasAuthority(SystemRoles.ADMIN)) {
+            String parentId = branch.getParentBranch() == null ? null : branch.getParentBranch().getBranchId();
+            String representativeId = branch.getRepresentative() == null ? "" : branch.getRepresentative().getMemberId();
+            boolean reparenting = request.parentBranchId() != null && !request.parentBranchId().isBlank()
+                    && !request.parentBranchId().equals(parentId);
+            boolean changingRepresentative = request.representativeId() != null
+                    && !request.representativeId().trim().equals(representativeId);
+            if (reparenting || changingRepresentative) {
+                throw new AccessDeniedException("Chỉ Trưởng tộc hoặc quản trị viên được đổi nhánh cha và người đại diện");
+            }
+        }
 
         // If reparenting
         if (request.parentBranchId() != null && !request.parentBranchId().trim().isEmpty()) {

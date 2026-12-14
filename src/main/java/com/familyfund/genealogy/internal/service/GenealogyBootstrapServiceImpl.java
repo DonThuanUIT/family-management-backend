@@ -70,8 +70,6 @@ public class GenealogyBootstrapServiceImpl implements GenealogyBootstrapService 
                     .isPlaceholder(true)
                     .build();
             ancestor = memberRepository.save(ancestor);
-            savedBranch.setRepresentative(ancestor);
-            branchRepository.save(savedBranch);
         }
 
         int creatorGen = command.creatorGeneration() != null && command.creatorGeneration() >= 1
@@ -91,10 +89,8 @@ public class GenealogyBootstrapServiceImpl implements GenealogyBootstrapService 
                 .build();
         Member savedCreator = memberRepository.save(creator);
 
-        if (ancestor == null) {
-            savedBranch.setRepresentative(savedCreator);
-            branchRepository.save(savedBranch);
-        }
+        savedBranch.setRepresentative(savedCreator);
+        branchRepository.save(savedBranch);
 
         log.info("Bootstrapped clan [{}] with root branch [{}], ancestor [{}], creator member [{}]",
                 savedClan.getClanId(), savedBranch.getBranchId(),

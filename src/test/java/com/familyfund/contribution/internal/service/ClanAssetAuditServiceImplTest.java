@@ -80,7 +80,7 @@ class ClanAssetAuditServiceImplTest {
                 .createdAt(Instant.now())
                 .build();
 
-        when(clanAssetRepository.findByAssetIdAndClanId(assetId, clanId)).thenReturn(Optional.of(asset));
+        when(clanAssetRepository.findForAudit(assetId, clanId)).thenReturn(Optional.of(asset));
         when(assetAuditIdGenerator.generate()).thenReturn("AUD_20261109001");
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of("ACC_HEAD"));
 
@@ -117,7 +117,7 @@ class ClanAssetAuditServiceImplTest {
                 .createdAt(Instant.now())
                 .build();
 
-        when(clanAssetRepository.existsById(assetId)).thenReturn(true);
+        when(clanAssetRepository.findByAssetIdAndClanId(assetId, clanId)).thenReturn(Optional.of(ClanAsset.builder().assetId(assetId).build()));
         when(clanAssetAuditRepository.findByAssetIdOrderByAuditDateDesc(assetId)).thenReturn(List.of(audit));
 
         List<ClanAssetAuditResponse> result = clanAssetService.getAssetAuditHistory(assetId);
@@ -129,7 +129,7 @@ class ClanAssetAuditServiceImplTest {
     @Test
     @DisplayName("getAssetAuditHistory - throws 404 when asset does not exist")
     void getAssetAuditHistory_notFound_throwsException() {
-        when(clanAssetRepository.existsById("AST_NOT_FOUND")).thenReturn(false);
+        when(clanAssetRepository.findByAssetIdAndClanId("AST_NOT_FOUND", clanId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> clanAssetService.getAssetAuditHistory("AST_NOT_FOUND"))
                 .isInstanceOf(ResourceNotFoundException.class)
