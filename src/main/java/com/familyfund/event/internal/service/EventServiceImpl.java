@@ -48,11 +48,16 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Slf4j
 @Service
 public class EventServiceImpl implements EventService {
+
+    private static final DateTimeFormatter VN_DATETIME_FORMATTER =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     private final EventRepository eventRepository;
     private final EventPersonnelRepository eventPersonnelRepository;
@@ -132,6 +137,7 @@ public class EventServiceImpl implements EventService {
         if (estimatedBudget.compareTo(BigDecimal.ZERO) < 0) {
             throw new BadRequestException("Dự toán ngân sách phải lớn hơn hoặc bằng 0");
         }
+        validateEventSchedule(request.eventDatetime(), request.registrationDeadline(), true, true);
 
         String eventId = generateUniqueEventId();
 
@@ -179,6 +185,8 @@ public class EventServiceImpl implements EventService {
 
         // Compare schedule & location changes
         boolean datetimeChanged = !event.getEventDatetime().equals(request.eventDatetime());
+        boolean deadlineChanged = !Objects.equals(event.getRegistrationDeadline(), request.registrationDeadline());
+        validateEventSchedule(request.eventDatetime(), request.registrationDeadline(), datetimeChanged, deadlineChanged);
         String reqLunar = request.eventDateLunar() != null ? request.eventDateLunar().trim() : null;
         boolean lunarChanged = !Objects.equals(event.getEventDateLunar(), reqLunar);
         boolean locationChanged = !event.getLocation().equalsIgnoreCase(request.location().trim());
@@ -187,7 +195,7 @@ public class EventServiceImpl implements EventService {
             List<String> changeDescriptions = new ArrayList<>();
             if (datetimeChanged) {
                 changeDescriptions.add(String.format("Thời gian dương lịch: từ '%s' sang '%s'",
-                        event.getEventDatetime(), request.eventDatetime()));
+                        formatVnDatetime(event.getEventDatetime()), formatVnDatetime(request.eventDatetime())));
             }
             if (lunarChanged) {
                 changeDescriptions.add(String.format("Ngày âm lịch: từ '%s' sang '%s'",
@@ -278,11 +286,15 @@ public class EventServiceImpl implements EventService {
             log.info("Event {} marked as Closed, {} personnel permissions set to read-only", eventId, personnelList.size());
 
             // US-13 & US-58: Bắn Domain Event để Module Finance xử lý kết chuyển thặng dư vào Sổ cái bất biến (IMMUTABLE_LEDGER)
+            // Thặng dư thực tế = Tổng tiền mặt thực thu - Tổng thực chi đã duyệt (tuyệt đối không dùng estimatedBudget dự toán).
+            EventRepository.EventContributionSummaryProjection contributionSummary =
+                    eventRepository.aggregateContributionsByEventId(eventId);
+            BigDecimal totalCashCollected = (contributionSummary != null && contributionSummary.getTotalCashAmount() != null)
+                    ? contributionSummary.getTotalCashAmount() : BigDecimal.ZERO;
             EventBudgetSummaryResponse budget = getEventBudgetSummary(eventId);
-            BigDecimal totalBudget = (event.getEstimatedBudget() != null) ? event.getEstimatedBudget() : BigDecimal.ZERO;
             BigDecimal actualExpense = (budget.verifiedActualExpenseAmount() != null)
                     ? budget.verifiedActualExpenseAmount() : BigDecimal.ZERO;
-            BigDecimal surplus = totalBudget.subtract(actualExpense);
+            BigDecimal surplus = totalCashCollected.subtract(actualExpense);
 
             String approverAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
 
@@ -290,19 +302,44 @@ public class EventServiceImpl implements EventService {
                     eventId,
                     event.getClanId(),
                     event.getEventName(),
-                    totalBudget,
+                    totalCashCollected,
                     actualExpense,
                     surplus,
                     approverAccountId,
                     Instant.now()
             ));
-            log.info("Published EventClosedDomainEvent for event {} with surplus {}", eventId, surplus);
+            log.info("Published EventClosedDomainEvent for event {} with cashCollected {}, actualExpense {}, surplus {}",
+                    eventId, totalCashCollected, actualExpense, surplus);
         }
 
         event.setStatus(targetStatus);
         Event updated = eventRepository.saveAndFlush(event);
         log.info("Event {} status updated: {} -> {}", eventId, currentStatus, targetStatus);
         return toEnrichedEventResponse(updated);
+    }
+
+    private void validateEventSchedule(
+            Instant eventDatetime,
+            Instant registrationDeadline,
+            boolean checkFutureEvent,
+            boolean checkFutureDeadline
+    ) {
+        Instant now = Instant.now();
+        if (checkFutureEvent && eventDatetime != null && eventDatetime.isBefore(now)) {
+            throw new BadRequestException("Thời gian tổ chức sự kiện không được ở trong quá khứ");
+        }
+        if (registrationDeadline != null) {
+            if (checkFutureDeadline && registrationDeadline.isBefore(now)) {
+                throw new BadRequestException("Hạn chót đăng ký không được ở trong quá khứ");
+            }
+            if (eventDatetime != null && !registrationDeadline.isBefore(eventDatetime)) {
+                throw new BadRequestException("Hạn chót đăng ký phải trước thời gian diễn ra sự kiện");
+            }
+        }
+    }
+
+    private String formatVnDatetime(Instant instant) {
+        return instant == null ? "" : VN_DATETIME_FORMATTER.format(instant);
     }
 
     @Override

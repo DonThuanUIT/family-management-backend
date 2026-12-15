@@ -45,6 +45,7 @@ class AuditAspectTest {
         String updateBranch(String branchId, String newName);
         String createBranch(String branchName);
         void deleteBranch(String branchId);
+        void auditClanBanking(String clanId);
     }
 
     static class TestAuditedServiceImpl implements TestAuditedService {
@@ -65,6 +66,12 @@ class AuditAspectTest {
         public void deleteBranch(String branchId) {
             // delete
         }
+
+        @Override
+        @Audited(action = AuditAction.UPDATE, entityType = AuditEntityType.CLAN, entityId = "#clanId", description = "Update clan")
+        public void auditClanBanking(String clanId) {
+            // no snapshot provider for CLAN
+        }
     }
 
     @BeforeEach
@@ -83,6 +90,7 @@ class AuditAspectTest {
     @AfterEach
     void tearDown() {
         TenantContext.clear();
+        org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
@@ -173,5 +181,40 @@ class AuditAspectTest {
                 any(),
                 eq("Delete branch")
         );
+    }
+
+    @Test
+    @DisplayName("#274: AuditAspect ignores spoofed X-Forwarded-For and logs entities without snapshot provider")
+    void shouldUseRemoteAddrAndLogWithoutSnapshotProvider() {
+        org.springframework.mock.web.MockHttpServletRequest req = new org.springframework.mock.web.MockHttpServletRequest();
+        req.setRemoteAddr("198.51.100.42");
+        req.addHeader("X-Forwarded-For", "127.0.0.1");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(req));
+
+        proxy.auditClanBanking("CLAN_TEST");
+
+        verify(auditLogWriter).writeLog(
+                eq("CLAN_TEST"),
+                eq("ACC_ACTOR_01"),
+                eq(AuditAction.UPDATE),
+                eq(AuditEntityType.CLAN),
+                eq("CLAN_TEST"),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq("198.51.100.42"),
+                eq("Update clan")
+        );
+    }
+
+    @Test
+    @DisplayName("#274: AuditAspect skips persisting when no authenticated actor is present")
+    void shouldSkipWhenNoAuthenticatedActor() {
+        when(currentUserProvider.currentAccountId()).thenReturn(Optional.empty());
+
+        proxy.auditClanBanking("CLAN_TEST");
+
+        verify(auditLogWriter, never()).writeLog(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 }

@@ -4,8 +4,12 @@ import com.familyfund.core.security.JwtAuthenticationEntryPoint;
 import com.familyfund.core.security.JwtAuthenticationFilter;
 import com.familyfund.core.security.LedgerImmutabilityHttpFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.Arrays;
+import java.util.List;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -27,6 +31,12 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
 
+    @Value("${app.cors.allowed-origins:http://localhost:3000,http://localhost:8080,http://127.0.0.1:3000,http://127.0.0.1:8080}")
+    private String allowedOriginsRaw = "http://localhost:3000,http://localhost:8080,http://127.0.0.1:3000,http://127.0.0.1:8080";
+
+    @Value("${app.swagger.enabled:true}")
+    private boolean swaggerEnabled = true;
+
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
@@ -40,8 +50,9 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(jwtAuthenticationEntryPoint))
                 .authorizeHttpRequests(auth -> auth
-                        // Public: Auth endpoints (registration, login, refresh token)
+                        // Public: Auth endpoints (registration, OTP, login, refresh token)
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-creator").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-creator/send-otp").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh-token").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/password-recovery/reset").permitAll()
@@ -56,8 +67,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/contributions/vietqr/webhook", "/api/contributions/vietqr/webhook").permitAll()
                         // Join requests management (US-17 Tasks 3 & 5)
                         .requestMatchers("/api/v1/join-requests/**").authenticated()
-                        // Swagger & Documentation
-                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        // Swagger & Documentation (restricted by app.swagger.enabled, disabled in prod)
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").access((authentication, context) ->
+                                new org.springframework.security.authorization.AuthorizationDecision(swaggerEnabled))
                         // NFR-01 / US-61: Defense-in-depth blocking all HTTP mutation verbs on immutable ledger endpoints
                         .requestMatchers(HttpMethod.PUT, "/api/ledger", "/api/ledger/**", "/api/v1/ledger", "/api/v1/ledger/**").denyAll()
                         .requestMatchers(HttpMethod.PATCH, "/api/ledger", "/api/ledger/**", "/api/v1/ledger", "/api/v1/ledger/**").denyAll()
@@ -73,14 +85,23 @@ public class SecurityConfig {
 
     @Bean
     public org.springframework.web.cors.CorsConfigurationSource corsConfigurationSource() {
+        List<String> allowedOrigins = Arrays.stream(
+                        (allowedOriginsRaw != null ? allowedOriginsRaw : "").split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty() && !"*".equals(s))
+                .toList();
+        if (allowedOrigins.isEmpty()) {
+            allowedOrigins = List.of("http://localhost:3000", "http://localhost:8080");
+        }
+
         org.springframework.web.cors.CorsConfiguration ledgerCorsConfig = new org.springframework.web.cors.CorsConfiguration();
-        ledgerCorsConfig.setAllowedOriginPatterns(java.util.List.of("*"));
+        ledgerCorsConfig.setAllowedOrigins(allowedOrigins);
         ledgerCorsConfig.setAllowedMethods(java.util.List.of("GET", "POST", "HEAD", "OPTIONS"));
         ledgerCorsConfig.setAllowedHeaders(java.util.List.of("*"));
         ledgerCorsConfig.setAllowCredentials(true);
 
         org.springframework.web.cors.CorsConfiguration configuration = new org.springframework.web.cors.CorsConfiguration();
-        configuration.setAllowedOriginPatterns(java.util.List.of("*"));
+        configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(java.util.List.of("*"));
         configuration.setAllowCredentials(true);

@@ -9,6 +9,7 @@ import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventStatus;
+import com.familyfund.event.api.event.EventClosedDomainEvent;
 import com.familyfund.event.api.event.EventOpenedDomainEvent;
 import com.familyfund.event.api.event.EventScheduleChangedDomainEvent;
 import com.familyfund.event.internal.dto.request.AssignPersonnelRequest;
@@ -88,6 +89,9 @@ class EventServiceImplTest {
     private ApplicationEventPublisher eventPublisher;
 
     @Mock
+    private com.familyfund.event.internal.repository.EventTaskRepository eventTaskRepository;
+
+    @Mock
     private com.familyfund.core.tenant.AuthenticatedTenantGuard tenantGuard;
 
     @InjectMocks
@@ -113,9 +117,10 @@ class EventServiceImplTest {
         @Test
         @DisplayName("Successfully creates event with status Draft and generated ID")
         void success() {
+            Instant futureTime = Instant.now().plusSeconds(30L * 24 * 3600);
             CreateEventRequest request = new CreateEventRequest(
                     "Giỗ Tổ 2026",
-                    Instant.parse("2026-04-26T08:00:00Z"),
+                    futureTime,
                     "10/03 Bính Ngọ",
                     "Từ đường Họ Nguyễn",
                     BigDecimal.valueOf(50_000_000),
@@ -145,10 +150,43 @@ class EventServiceImplTest {
         void negativeBudget() {
             CreateEventRequest request = new CreateEventRequest(
                     "Giỗ Tổ 2026",
-                    Instant.parse("2026-04-26T08:00:00Z"),
+                    Instant.now().plusSeconds(30L * 24 * 3600),
                     null,
                     "Từ đường Họ Nguyễn",
                     BigDecimal.valueOf(-100),
+                    null
+            );
+
+            assertThrows(BadRequestException.class, () -> eventService.createEvent(request));
+        }
+
+        @Test
+        @DisplayName("#272: Rejects creating event in the past")
+        void pastDatetimeRejected() {
+            CreateEventRequest request = new CreateEventRequest(
+                    "Giỗ Tổ quá khứ",
+                    Instant.now().minusSeconds(3600),
+                    null,
+                    "Từ đường Họ Nguyễn",
+                    BigDecimal.ZERO,
+                    null
+            );
+
+            assertThrows(BadRequestException.class, () -> eventService.createEvent(request));
+        }
+
+        @Test
+        @DisplayName("#272: Rejects registrationDeadline not strictly before eventDatetime")
+        void deadlineAfterEventRejected() {
+            Instant eventTime = Instant.now().plusSeconds(30L * 24 * 3600);
+            CreateEventRequest request = new CreateEventRequest(
+                    "Giỗ Tổ",
+                    eventTime,
+                    null,
+                    "Từ đường Họ Nguyễn",
+                    BigDecimal.ZERO,
+                    null,
+                    eventTime.plusSeconds(3600),
                     null
             );
 
@@ -162,7 +200,7 @@ class EventServiceImplTest {
 
             CreateEventRequest request = new CreateEventRequest(
                     "Giỗ Tổ 2026",
-                    Instant.parse("2026-04-26T08:00:00Z"),
+                    Instant.now().plusSeconds(30L * 24 * 3600),
                     null,
                     "Từ đường Họ Nguyễn",
                     BigDecimal.ZERO,
@@ -178,13 +216,14 @@ class EventServiceImplTest {
     class UpdateEvent {
 
         @Test
-        @DisplayName("Successfully updates event and publishes EventScheduleChangedDomainEvent when schedule changes")
+        @DisplayName("Successfully updates event and publishes EventScheduleChangedDomainEvent with VN timezone formatting")
         void updateWithScheduleChanges() {
+            Instant oldTime = Instant.now().plusSeconds(30L * 24 * 3600);
             Event event = Event.builder()
                     .eventId(EVENT_ID)
                     .clanId(CLAN_ID)
                     .eventName("Giỗ Tổ 2026")
-                    .eventDatetime(Instant.parse("2026-04-26T08:00:00Z"))
+                    .eventDatetime(oldTime)
                     .eventDateLunar("10/03 Bính Ngọ")
                     .location("Nhà thờ tổ Chi 1")
                     .estimatedBudget(BigDecimal.valueOf(50_000_000))
@@ -192,7 +231,7 @@ class EventServiceImplTest {
                     .build();
             when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
 
-            Instant newTime = Instant.parse("2026-04-27T09:00:00Z");
+            Instant newTime = Instant.parse("2099-04-27T08:00:00Z");
             UpdateEventRequest request = new UpdateEventRequest(
                     "Giỗ Tổ 2026 (Điều chỉnh)",
                     newTime,
@@ -218,14 +257,40 @@ class EventServiceImplTest {
             assertEquals(EVENT_ID, published.eventId());
             assertEquals(CLAN_ID, published.clanId());
             assertTrue(published.contentChanges().contains("Thời gian dương lịch"));
+            assertTrue(published.contentChanges().contains("27/04/2099 15:00"));
             assertTrue(published.contentChanges().contains("Ngày âm lịch"));
             assertTrue(published.contentChanges().contains("Địa điểm"));
         }
 
         @Test
+        @DisplayName("#272: Rejects updating eventDatetime to a past timestamp")
+        void updateWithPastDatetimeRejected() {
+            Event event = Event.builder()
+                    .eventId(EVENT_ID)
+                    .clanId(CLAN_ID)
+                    .eventName("Giỗ Tổ 2026")
+                    .eventDatetime(Instant.now().plusSeconds(30L * 24 * 3600))
+                    .location("Nhà thờ tổ Chi 1")
+                    .status(EventStatus.Draft)
+                    .build();
+            when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+
+            UpdateEventRequest request = new UpdateEventRequest(
+                    "Giỗ Tổ 2026",
+                    Instant.now().minusSeconds(3600),
+                    null,
+                    "Nhà thờ tổ Chi 1",
+                    BigDecimal.ZERO,
+                    null
+            );
+
+            assertThrows(BadRequestException.class, () -> eventService.updateEvent(EVENT_ID, request));
+        }
+
+        @Test
         @DisplayName("Does not publish schedule change event when only description or name changes")
         void updateWithoutScheduleChanges() {
-            Instant time = Instant.parse("2026-04-26T08:00:00Z");
+            Instant time = Instant.now().plusSeconds(30L * 24 * 3600);
             Event event = Event.builder()
                     .eventId(EVENT_ID)
                     .clanId(CLAN_ID)
@@ -363,6 +428,79 @@ class EventServiceImplTest {
 
             assertThrows(ResourceNotFoundException.class, () ->
                     eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.RegistrationOpen)));
+        }
+
+        @Test
+        @DisplayName("#267: Closing event computes surplus from actual cash collected, never phantom estimatedBudget")
+        void closeEvent_zeroCashHighBudget_doesNotMintPhantomSurplus() {
+            Event event = Event.builder()
+                    .eventId(EVENT_ID)
+                    .clanId(CLAN_ID)
+                    .eventName("Giỗ Tổ")
+                    .estimatedBudget(new BigDecimal("50000000.00"))
+                    .eventDatetime(Instant.parse("2026-04-26T08:00:00Z"))
+                    .location("Từ đường")
+                    .status(EventStatus.Ended)
+                    .build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(eventPersonnelRepository.findAllByEventId(EVENT_ID)).thenReturn(List.of());
+
+            EventRepository.EventContributionSummaryProjection zeroCashSummary =
+                    mock(EventRepository.EventContributionSummaryProjection.class);
+            when(zeroCashSummary.getTotalCashAmount()).thenReturn(BigDecimal.ZERO);
+            when(eventRepository.aggregateContributionsByEventId(EVENT_ID)).thenReturn(zeroCashSummary);
+
+            eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.Closed));
+
+            ArgumentCaptor<EventClosedDomainEvent> closedCaptor =
+                    ArgumentCaptor.forClass(EventClosedDomainEvent.class);
+            verify(eventPublisher).publishEvent(closedCaptor.capture());
+            assertEquals(0, BigDecimal.ZERO.compareTo(closedCaptor.getValue().surplusAmount()));
+            assertEquals(0, BigDecimal.ZERO.compareTo(closedCaptor.getValue().estimatedBudget()));
+        }
+
+        @Test
+        @DisplayName("#267: Closing event with cashCollected=30M and verifiedExpense=12M publishes surplus=18M")
+        void closeEvent_realCashSurplus_transfersExactDifference() {
+            Event event = Event.builder()
+                    .eventId(EVENT_ID)
+                    .clanId(CLAN_ID)
+                    .eventName("Giỗ Tổ")
+                    .estimatedBudget(new BigDecimal("10000000.00"))
+                    .eventDatetime(Instant.parse("2026-04-26T08:00:00Z"))
+                    .location("Từ đường")
+                    .status(EventStatus.Ended)
+                    .build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(eventPersonnelRepository.findAllByEventId(EVENT_ID)).thenReturn(List.of());
+
+            EventRepository.EventContributionSummaryProjection cashSummary =
+                    mock(EventRepository.EventContributionSummaryProjection.class);
+            when(cashSummary.getTotalCashAmount()).thenReturn(new BigDecimal("30000000.00"));
+            when(eventRepository.aggregateContributionsByEventId(EVENT_ID)).thenReturn(cashSummary);
+
+            com.familyfund.event.internal.repository.EventTaskRepository.TaskBudgetAggregateProjection taskBudget =
+                    mock(com.familyfund.event.internal.repository.EventTaskRepository.TaskBudgetAggregateProjection.class);
+            when(taskBudget.getTaskId()).thenReturn("TSK_1");
+            when(taskBudget.getTaskName()).thenReturn("Cỗ bàn");
+            when(taskBudget.getTaskStatus()).thenReturn("Completed");
+            when(taskBudget.getAdvanceBudget()).thenReturn(new BigDecimal("12000000.00"));
+            when(taskBudget.getTotalAdvanceAmount()).thenReturn(new BigDecimal("12000000.00"));
+            when(taskBudget.getTotalActualExpenseAmount()).thenReturn(new BigDecimal("12000000.00"));
+            when(taskBudget.getVerifiedActualExpenseAmount()).thenReturn(new BigDecimal("12000000.00"));
+            when(taskBudget.getAdvanceVoucherCount()).thenReturn(1);
+            when(taskBudget.getSettlementVoucherCount()).thenReturn(1);
+            when(taskBudget.getNeedsExplanationCount()).thenReturn(0);
+            when(eventTaskRepository.aggregateTaskBudgetsByEventId(EVENT_ID)).thenReturn(List.of(taskBudget));
+
+            eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.Closed));
+
+            ArgumentCaptor<EventClosedDomainEvent> closedCaptor =
+                    ArgumentCaptor.forClass(EventClosedDomainEvent.class);
+            verify(eventPublisher).publishEvent(closedCaptor.capture());
+            assertEquals(0, new BigDecimal("18000000.00").compareTo(closedCaptor.getValue().surplusAmount()));
+            assertEquals(0, new BigDecimal("30000000.00").compareTo(closedCaptor.getValue().estimatedBudget()));
+            assertEquals(0, new BigDecimal("12000000.00").compareTo(closedCaptor.getValue().actualExpense()));
         }
     }
 

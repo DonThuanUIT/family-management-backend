@@ -7,13 +7,16 @@ import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.identity.internal.dto.request.LoginRequest;
 import com.familyfund.identity.internal.dto.request.RefreshTokenRequest;
 import com.familyfund.identity.internal.dto.request.RegisterCreatorRequest;
+import com.familyfund.identity.internal.dto.request.SendRegistrationOtpRequest;
 import com.familyfund.identity.internal.dto.response.AuthTokenResponse;
 import com.familyfund.identity.internal.dto.response.ClanResponse;
 import com.familyfund.identity.internal.dto.response.CreatorRegistrationResponse;
 import com.familyfund.identity.internal.dto.response.MemberResponse;
+import com.familyfund.identity.internal.dto.response.SendRegistrationOtpResponse;
 import com.familyfund.identity.internal.dto.response.UserAccountResponse;
 import com.familyfund.identity.internal.service.AuthService;
 import com.familyfund.identity.internal.service.CreatorRegistrationService;
+import com.familyfund.identity.internal.service.RegistrationOtpService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,6 +53,9 @@ class AuthControllerTest {
 
     @Mock
     private AuthService authService;
+
+    @Mock
+    private RegistrationOtpService registrationOtpService;
 
     @InjectMocks
     private AuthController authController;
@@ -665,5 +671,38 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.data.accessToken").value("new.access.token"));
 
         verify(authService).refreshToken(any(RefreshTokenRequest.class));
+    }
+
+    @Test
+    @DisplayName("#270: POST /api/v1/auth/register-creator/send-otp returns 200 OK")
+    void sendRegistrationOtp_Success_Returns200() throws Exception {
+        String payload = """
+                {
+                    "destination": "0909123456",
+                    "channel": "PHONE"
+                }
+                """;
+        when(registrationOtpService.sendOtp(any(SendRegistrationOtpRequest.class)))
+                .thenReturn(new SendRegistrationOtpResponse("CHL_01", "090****56", "PHONE", 300, "123456"));
+
+        mockMvc.perform(post("/api/v1/auth/register-creator/send-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.challengeId").value("CHL_01"));
+    }
+
+    @Test
+    @DisplayName("#273: POST /api/v1/auth/logout calls authService.logout and returns 200 OK")
+    void logout_Success_Returns200() throws Exception {
+        org.springframework.security.authentication.UsernamePasswordAuthenticationToken auth =
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("ACC_001", "n/a");
+
+        mockMvc.perform(post("/api/v1/auth/logout").principal(auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        verify(authService).logout("ACC_001");
     }
 }

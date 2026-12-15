@@ -21,6 +21,7 @@ import com.familyfund.finance.internal.repository.LedgerAdjustmentRequestReposit
 import com.familyfund.finance.internal.util.ImmutableLedgerHashCalculator;
 import com.familyfund.finance.internal.util.ImmutableLedgerIdGenerator;
 import com.familyfund.finance.internal.util.LedgerAdjustmentRequestIdGenerator;
+import com.familyfund.identity.api.AccountPasswordVerificationService;
 import com.familyfund.identity.api.IdentityRoleCommandService;
 import com.familyfund.identity.api.dto.AccountSummaryDto;
 import com.familyfund.notification.api.NotificationCategory;
@@ -60,6 +61,7 @@ public class LedgerAdjustmentServiceImpl implements LedgerAdjustmentService {
     private final ImmutableLedgerHashCalculator ledgerHashCalculator;
     private final EventQueryService eventQueryService;
     private final IdentityRoleCommandService identityRoleCommandService;
+    private final AccountPasswordVerificationService accountPasswordVerificationService;
     private final NotificationService notificationService;
     private final CurrentUserProvider currentUserProvider;
 
@@ -120,6 +122,11 @@ public class LedgerAdjustmentServiceImpl implements LedgerAdjustmentService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @com.familyfund.core.audit.annotation.Audited(
+            action = com.familyfund.core.audit.model.AuditAction.APPROVE,
+            entityType = com.familyfund.core.audit.model.AuditEntityType.LEDGER_ADJUSTMENT,
+            entityId = "#request.requestId",
+            description = "Thẩm định đề xuất bù trừ Sổ cái Quỹ chung")
     public ReviewLedgerAdjustmentResponse reviewAdjustment(ReviewLedgerAdjustmentRequest request) {
         validateReviewerAuthorization();
 
@@ -152,6 +159,20 @@ public class LedgerAdjustmentServiceImpl implements LedgerAdjustmentService {
 
         String reviewerAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
         if (Boolean.TRUE.equals(request.approved())) {
+            if (reviewerAccountId.equalsIgnoreCase(entity.getProposedByAccountId())) {
+                throw new BusinessRuleException(
+                        "Không thể tự phê duyệt đề xuất điều chỉnh sổ cái do chính mình lập (nguyên tắc kiểm soát chéo Maker-Checker)");
+            }
+            if (request.confirmPassword() == null || request.confirmPassword().isBlank()) {
+                throw new BusinessRuleException(
+                        "Mật khẩu xác nhận không được để trống khi phê duyệt điều chỉnh sổ cái");
+            }
+            boolean passwordMatched = accountPasswordVerificationService.verifyActiveAccountPassword(
+                    reviewerAccountId, request.confirmPassword());
+            if (!passwordMatched) {
+                throw new BusinessRuleException(
+                        "Mật khẩu xác nhận không chính xác hoặc tài khoản không ở trạng thái hoạt động");
+            }
             return handleApproval(entity, originalTx, reviewerAccountId, request);
         }
         return handleRejection(entity, originalTx, reviewerAccountId, rejectionReason);

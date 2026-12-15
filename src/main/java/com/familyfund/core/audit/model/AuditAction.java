@@ -12,5 +12,7 @@ public enum AuditAction {
     UPDATE,
     DELETE,
     STATUS_CHANGE,
-    ASSIGN_PERSONNEL
+    ASSIGN_PERSONNEL,
+    DOWNLOAD,
+    RESTORE
 }

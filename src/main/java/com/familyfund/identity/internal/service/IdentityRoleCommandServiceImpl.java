@@ -131,8 +131,9 @@ public class IdentityRoleCommandServiceImpl implements IdentityRoleCommandServic
                         .description("Tự động khởi tạo vai trò hệ thống")
                         .build()));
 
-        // Add to user account entity Set and save
+        // Add to user account entity Set, bump sessionVersion, and save
         account.getRoles().add(systemRole);
+        account.setSessionVersion(account.getSessionVersion() + 1);
         userAccountRepository.save(account);
 
         // Also ensure account_roles row exists
@@ -156,6 +157,7 @@ public class IdentityRoleCommandServiceImpl implements IdentityRoleCommandServic
 
         userAccountRepository.findById(cleanAccountId).ifPresent(account -> {
             account.getRoles().removeIf(r -> cleanRoleId.equalsIgnoreCase(r.getRoleId()));
+            account.setSessionVersion(account.getSessionVersion() + 1);
             userAccountRepository.save(account);
         });
 

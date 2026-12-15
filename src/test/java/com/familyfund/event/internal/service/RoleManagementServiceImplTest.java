@@ -219,6 +219,24 @@ class RoleManagementServiceImplTest {
             verify(auditLogRepository).save(any(AuditLog.class));
             verify(eventPublisher).publishEvent(any(RoleChangedDomainEvent.class));
         }
+
+        @Test
+        @DisplayName("#273: Assigning a second distinct HeadOfOrganizer throws BusinessRuleException")
+        void assignSecondHeadOfOrganizer_ThrowsBusinessRuleException() {
+            RoleAssignmentRequest request = new RoleAssignmentRequest(
+                    MEMBER_ID, AssignableRoleCode.HeadOfOrganizer, RoleScopeType.EVENT, EVENT_ID, "Trưởng BTC thứ 2"
+            );
+
+            when(genealogyQueryService.findMemberSummary(MEMBER_ID))
+                    .thenReturn(Optional.of(new MemberSummaryDto(MEMBER_ID, "Nguyễn Văn A", CLAN_ID, BRANCH_ID)));
+            Event mockEvent = Event.builder().eventId(EVENT_ID).eventName("Đại Lễ").status(EventStatus.RegistrationOpen).build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(mockEvent));
+            when(eventPersonnelRepository.existsByEventIdAndEventRoleAndMemberIdNot(
+                    EVENT_ID, EventRole.HeadOfOrganizer, MEMBER_ID)).thenReturn(true);
+
+            assertThrows(BusinessRuleException.class, () -> roleManagementService.assignRole(request));
+            verify(eventPersonnelRepository, never()).save(any());
+        }
     }
 
     @Nested
@@ -285,6 +303,24 @@ class RoleManagementServiceImplTest {
             verify(eventPersonnelRepository).deleteById(new EventPersonnelId(EVENT_ID, MEMBER_ID, EventRole.EventTreasurer));
             verify(auditLogRepository).save(any(AuditLog.class));
             verify(eventPublisher).publishEvent(any(RoleChangedDomainEvent.class));
+        }
+
+        @Test
+        @DisplayName("#273: Assigning a second distinct HeadOfOrganizer throws BusinessRuleException")
+        void assignSecondHeadOfOrganizer_ThrowsBusinessRuleException() {
+            RoleAssignmentRequest request = new RoleAssignmentRequest(
+                    MEMBER_ID, AssignableRoleCode.HeadOfOrganizer, RoleScopeType.EVENT, EVENT_ID, "Trưởng BTC thứ 2"
+            );
+
+            when(genealogyQueryService.findMemberSummary(MEMBER_ID))
+                    .thenReturn(Optional.of(new MemberSummaryDto(MEMBER_ID, "Nguyễn Văn A", CLAN_ID, BRANCH_ID)));
+            Event mockEvent = Event.builder().eventId(EVENT_ID).eventName("Đại Lễ").status(EventStatus.RegistrationOpen).build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(mockEvent));
+            when(eventPersonnelRepository.existsByEventIdAndEventRoleAndMemberIdNot(
+                    EVENT_ID, EventRole.HeadOfOrganizer, MEMBER_ID)).thenReturn(true);
+
+            assertThrows(BusinessRuleException.class, () -> roleManagementService.assignRole(request));
+            verify(eventPersonnelRepository, never()).save(any());
         }
     }
 

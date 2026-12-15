@@ -54,7 +54,7 @@ public class AuditLog {
     @Column(name = "entity_type", length = 30, nullable = false)
     private String entityType;
 
-    @Column(name = "entity_id", length = 30)
+    @Column(name = "entity_id", length = 64)
     private String entityId;
 
     @Column(name = "role_code", length = 30)

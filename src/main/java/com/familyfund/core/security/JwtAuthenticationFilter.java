@@ -76,9 +76,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 SecurityContextHolder.getContext().setAuthentication(scopedAuthentication);
 
                 if (StringUtils.hasText(clanId)) {
-                    String currentTenant = TenantContext.getClanId();
-                    if (currentTenant == null || "CLAN_DEFAULT".equals(currentTenant)) {
+                    String requestedTenant = TenantContext.getClanId();
+                    if (requestedTenant == null || TenantContext.DEFAULT_CLAN_ID.equals(requestedTenant)) {
                         TenantContext.setClanId(clanId);
+                    } else if (!clanId.equals(requestedTenant)) {
+                        log.warn("Tenant mismatch blocked for account [{}]: JWT clan [{}] != requested tenant [{}]",
+                                accountId, clanId, requestedTenant);
+                        SecurityContextHolder.clearContext();
+                        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                        response.setContentType("application/json;charset=UTF-8");
+                        response.getWriter().write(
+                                "{\"success\":false,\"message\":\"Không được phép truy cập dữ liệu của dòng họ khác (Tenant mismatch)\",\"data\":null}");
+                        return;
                     }
                 }
 

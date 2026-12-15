@@ -97,8 +97,9 @@ public class ProfileServiceImpl implements ProfileService {
             throw new BadRequestException("Mật khẩu mới không được trùng với mật khẩu hiện tại");
         }
 
-        // 4. Mã hóa và lưu mật khẩu mới
+        // 4. Mã hóa và lưu mật khẩu mới, đồng thời vô hiệu hóa toàn bộ token phiên cũ
         account.setPasswordHash(passwordEncoder.encode(request.newPassword().trim()));
+        account.setSessionVersion(account.getSessionVersion() + 1);
         userAccountRepository.save(account);
         log.info("Đổi mật khẩu thành công cho tài khoản accountId={}", account.getAccountId());
     }

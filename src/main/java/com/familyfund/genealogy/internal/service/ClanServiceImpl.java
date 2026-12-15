@@ -1,5 +1,8 @@
 package com.familyfund.genealogy.internal.service;
 
+import com.familyfund.core.audit.annotation.Audited;
+import com.familyfund.core.audit.model.AuditAction;
+import com.familyfund.core.audit.model.AuditEntityType;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.core.utils.BankBinDirectory;
@@ -31,6 +34,7 @@ public class ClanServiceImpl implements ClanService {
 
     @Override
     @Transactional
+    @Audited(action = AuditAction.UPDATE, entityType = AuditEntityType.CLAN, entityId = "#result.clanId", description = "Cập nhật thông tin dòng họ & tài khoản ngân hàng thụ hưởng")
     public ClanBankingInfoDto updateCurrentClanBankingInfo(UpdateClanBankingRequest request) {
         String clanId = TenantContext.getClanId();
         Clan clan = clanRepository.findById(clanId)

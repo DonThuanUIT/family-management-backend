@@ -17,6 +17,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -27,12 +29,16 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class AuthServiceImpl implements AuthService {
 
+    public static final int MAX_FAILED_LOGIN_ATTEMPTS = 5;
+    public static final Duration LOCKOUT_DURATION = Duration.ofMinutes(15);
+
     private final UserAccountRepository userAccountRepository;
     private final GenealogyQueryService genealogyQueryService;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
 
     @Override
+    @Transactional(noRollbackFor = BadRequestException.class)
     public AuthTokenResponse login(LoginRequest request) {
         String identifier = request.loginIdentifier().trim();
         Optional<UserAccount> userAccountOpt = userAccountRepository.findByPhoneNumber(identifier);
@@ -43,8 +49,38 @@ public class AuthServiceImpl implements AuthService {
         UserAccount userAccount = userAccountOpt.orElseThrow(() ->
                 new BadRequestException("Số điện thoại/Email hoặc mật khẩu không chính xác"));
 
+        Instant now = Instant.now();
+        if (userAccount.getAccountStatus() == AccountStatus.Suspended && userAccount.getLockedUntil() != null) {
+            if (userAccount.getLockedUntil().isAfter(now)) {
+                long remainingMinutes = Math.max(1L, Duration.between(now, userAccount.getLockedUntil()).toMinutes() + 1);
+                throw new BadRequestException(
+                        "Tài khoản đã bị tạm khóa do nhập sai mật khẩu quá " + MAX_FAILED_LOGIN_ATTEMPTS
+                                + " lần. Vui lòng thử lại sau " + remainingMinutes + " phút.");
+            }
+            userAccount.setAccountStatus(AccountStatus.Active);
+            userAccount.setFailedLoginAttempts(0);
+            userAccount.setLockedUntil(null);
+            userAccountRepository.save(userAccount);
+        }
+
         if (!passwordEncoder.matches(request.password().trim(), userAccount.getPasswordHash())) {
-            throw new BadRequestException("Số điện thoại/Email hoặc mật khẩu không chính xác");
+            int nextAttempts = userAccount.getFailedLoginAttempts() + 1;
+            userAccount.setFailedLoginAttempts(nextAttempts);
+            if (nextAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+                userAccount.setAccountStatus(AccountStatus.Suspended);
+                userAccount.setLockedUntil(now.plus(LOCKOUT_DURATION));
+                userAccount.setSessionVersion(userAccount.getSessionVersion() + 1);
+                userAccountRepository.save(userAccount);
+                log.warn("Account [{}] suspended after {} failed login attempts",
+                        userAccount.getAccountId(), nextAttempts);
+                throw new BadRequestException(
+                        "Tài khoản đã bị tạm khóa 15 phút do nhập sai mật khẩu "
+                                + MAX_FAILED_LOGIN_ATTEMPTS + " lần liên tiếp.");
+            }
+            userAccountRepository.save(userAccount);
+            int remaining = MAX_FAILED_LOGIN_ATTEMPTS - nextAttempts;
+            throw new BadRequestException(
+                    "Số điện thoại/Email hoặc mật khẩu không chính xác (còn " + remaining + " lần thử).");
         }
 
         if (userAccount.getAccountStatus() != AccountStatus.Active) {
@@ -52,7 +88,27 @@ public class AuthServiceImpl implements AuthService {
                     ". Vui lòng liên hệ quản trị viên để được kích hoạt.");
         }
 
+        if (userAccount.getFailedLoginAttempts() > 0 || userAccount.getLockedUntil() != null) {
+            userAccount.setFailedLoginAttempts(0);
+            userAccount.setLockedUntil(null);
+            userAccountRepository.save(userAccount);
+        }
+
         return buildAuthTokenResponse(userAccount, null);
+    }
+
+    @Override
+    @Transactional
+    public void logout(String accountId) {
+        if (accountId == null || accountId.isBlank()) {
+            return;
+        }
+        userAccountRepository.findById(accountId.trim()).ifPresent(account -> {
+            account.setSessionVersion(account.getSessionVersion() + 1);
+            userAccountRepository.save(account);
+            log.info("Logged out account [{}], incremented sessionVersion to {}",
+                    account.getAccountId(), account.getSessionVersion());
+        });
     }
 
     @Override

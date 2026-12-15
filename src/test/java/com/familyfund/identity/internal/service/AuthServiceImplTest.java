@@ -182,4 +182,48 @@ class AuthServiceImplTest {
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("Refresh token không hợp lệ hoặc đã hết hạn");
     }
+
+    @Test
+    @DisplayName("#273 / US-21: 5 consecutive failed logins suspend account and bump sessionVersion")
+    void login_FifthFailedAttempt_SuspendsAccountAndBumpsSessionVersion() {
+        LoginRequest request = new LoginRequest("0912345678", "WrongPass");
+        UserAccount account = UserAccount.builder()
+                .accountId("ACC_001")
+                .phoneNumber("0912345678")
+                .passwordHash("$2a$10$hashedPass")
+                .accountStatus(AccountStatus.Active)
+                .failedLoginAttempts(4)
+                .sessionVersion(2L)
+                .build();
+
+        when(userAccountRepository.findByPhoneNumber("0912345678")).thenReturn(Optional.of(account));
+        when(passwordEncoder.matches("WrongPass", "$2a$10$hashedPass")).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.login(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("tạm khóa 15 phút");
+
+        assertThat(account.getAccountStatus()).isEqualTo(AccountStatus.Suspended);
+        assertThat(account.getFailedLoginAttempts()).isEqualTo(5);
+        assertThat(account.getLockedUntil()).isAfter(java.time.Instant.now());
+        assertThat(account.getSessionVersion()).isEqualTo(3L);
+        verify(userAccountRepository).save(account);
+    }
+
+    @Test
+    @DisplayName("#273 / US-21: logout increments sessionVersion")
+    void logout_IncrementsSessionVersion() {
+        UserAccount account = UserAccount.builder()
+                .accountId("ACC_001")
+                .phoneNumber("0912345678")
+                .passwordHash("$2a$10$hashedPass")
+                .sessionVersion(4L)
+                .build();
+        when(userAccountRepository.findById("ACC_001")).thenReturn(Optional.of(account));
+
+        authService.logout("ACC_001");
+
+        assertThat(account.getSessionVersion()).isEqualTo(5L);
+        verify(userAccountRepository).save(account);
+    }
 }

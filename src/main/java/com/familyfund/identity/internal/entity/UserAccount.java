@@ -59,6 +59,13 @@ public class UserAccount {
     @Column(name = "session_version", nullable = false)
     private long sessionVersion;
 
+    @Column(name = "failed_login_attempts", nullable = false)
+    @Builder.Default
+    private int failedLoginAttempts = 0;
+
+    @Column(name = "locked_until")
+    private Instant lockedUntil;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "account_status", length = 25, nullable = false)
     @Builder.Default

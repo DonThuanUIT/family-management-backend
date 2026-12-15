@@ -437,7 +437,7 @@ class LedgerApiQaIntegrationTest {
                         .with(authentication(auth(ACC_HEAD, MEM_HEAD, "CLAN_HEAD")))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("requestId", adjOverId, "approved", true))))
+                        .content(json(Map.of("requestId", adjOverId, "approved", true, "confirmPassword", RAW_PASSWORD))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", Matchers.containsString("bị âm")));
 
@@ -867,8 +867,9 @@ class LedgerApiQaIntegrationTest {
                 .andExpect(status().isBadRequest());
 
         // 5B. Disbursement password, locked account, path/body mismatch, blank ID, reject & re-review
+        Authentication treasurerAuth = auth(ACC_TR, MEM_TR, "MEMBER");
         String disbRes = mockMvc.perform(post("/api/v1/ledger/disbursements")
-                        .with(authentication(headAuth))
+                        .with(authentication(treasurerAuth))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of(
@@ -1142,7 +1143,7 @@ class LedgerApiQaIntegrationTest {
         mockMvc.perform(post("/api/v1/ledger/review-adjustment").with(authentication(headAuth))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("requestId", secondAdjId, "approved", true))))
+                        .content(json(Map.of("requestId", secondAdjId, "approved", true, "confirmPassword", RAW_PASSWORD))))
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/v1/ledger/propose-adjustment").with(authentication(hoAuth))
@@ -1220,8 +1221,8 @@ class LedgerApiQaIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         String prop60Id = com.jayway.jsonpath.JsonPath.read(prop60Res, "$.data.requestId");
 
-        // 9B. Interleaved US-60 disbursement of 50M approved -> balance drops from 100M to 50M
-        String disb50Res = mockMvc.perform(post("/api/v1/ledger/disbursements").with(authentication(headAuth))
+        // 9B. Interleaved US-60 disbursement of 50M proposed by treasurer and approved by head -> balance drops from 100M to 50M
+        String disb50Res = mockMvc.perform(post("/api/v1/ledger/disbursements").with(authentication(treasurerAuth))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of(
@@ -1245,7 +1246,7 @@ class LedgerApiQaIntegrationTest {
         mockMvc.perform(post("/api/v1/ledger/review-adjustment").with(authentication(adminAuth))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("request_id", prop60Id, "is_approved", true))))
+                        .content(json(Map.of("request_id", prop60Id, "is_approved", true, "confirm_password", RAW_PASSWORD))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", Matchers.containsString("bị âm")));
 
@@ -1267,8 +1268,8 @@ class LedgerApiQaIntegrationTest {
                 .andExpect(jsonPath("$.data.adjustmentRequest.approvalStatus").value("Rejected"))
                 .andExpect(jsonPath("$.data.adjustmentRequest.reviewedByAccountId").value(ACC_ADMIN));
 
-        // 9E. Drain remaining 50M to 0.00, then ADMIN approves a positive +15M adjustment using default description and stale rejectionReason
-        String disbRestRes = mockMvc.perform(post("/api/v1/ledger/disbursements").with(authentication(headAuth))
+        // 9E. Drain remaining 50M to 0.00 (treasurer proposes, head approves), then treasurer proposes +15M and ADMIN approves
+        String disbRestRes = mockMvc.perform(post("/api/v1/ledger/disbursements").with(authentication(treasurerAuth))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of(
@@ -1288,7 +1289,7 @@ class LedgerApiQaIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.ledgerEntry.runningBalance").value(0.00));
 
-        String prop15Res = mockMvc.perform(post("/api/v1/ledger/propose-adjustment").with(authentication(adminAuth))
+        String prop15Res = mockMvc.perform(post("/api/v1/ledger/propose-adjustment").with(authentication(treasurerAuth))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of(
@@ -1306,6 +1307,7 @@ class LedgerApiQaIntegrationTest {
                         .content(json(Map.of(
                                 "requestId", prop15Id,
                                 "approved", true,
+                                "confirmPassword", RAW_PASSWORD,
                                 "rejectionReason", "Lý do thừa phải bị xóa sạch",
                                 "review_note", "   "
                         ))))

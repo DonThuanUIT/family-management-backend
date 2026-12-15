@@ -104,10 +104,15 @@ public class LedgerAnnualAuditServiceImpl implements LedgerAnnualAuditService {
             throw new BusinessRuleException("Số tiền thực kiểm không được âm");
         }
 
+        int currentYear = LocalDate.now(VIETNAM_ZONE).getYear();
         int auditYear = request.auditYear() != null
                 ? request.auditYear()
-                : LocalDate.now(VIETNAM_ZONE).getYear();
+                : currentYear;
         validateAuditYearRange(auditYear);
+        if (auditYear > currentYear) {
+            throw new BusinessRuleException(
+                    "Không thể lập biên bản kiểm toán cho năm tương lai (" + auditYear + " > " + currentYear + ")");
+        }
         int nextPeriodYear = auditYear + 1;
 
         String requestedRefTxId = normalizeBlank(request.referenceTransactionId());

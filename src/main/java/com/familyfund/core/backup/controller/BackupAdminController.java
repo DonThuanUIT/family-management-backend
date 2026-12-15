@@ -1,5 +1,8 @@
 package com.familyfund.core.backup.controller;
 
+import com.familyfund.core.audit.annotation.Audited;
+import com.familyfund.core.audit.model.AuditAction;
+import com.familyfund.core.audit.model.AuditEntityType;
 import com.familyfund.core.backup.dto.BackupArtifact;
 import com.familyfund.core.backup.dto.BackupOverviewResponse;
 import com.familyfund.core.backup.dto.BackupPageResponse;
@@ -86,6 +89,7 @@ public class BackupAdminController {
      * "Tải file backup mã hóa": the encrypted archive exactly as stored (AES-256-GCM, `.ffbk`).
      */
     @GetMapping("/{backupId}/download")
+    @Audited(action = AuditAction.DOWNLOAD, entityType = AuditEntityType.BACKUP, entityId = "#backupId", description = "Tải file sao lưu CSDL mã hóa AES-256-GCM")
     public ResponseEntity<byte[]> download(@PathVariable String backupId) {
         BackupArtifact artifact = backupService.download(backupId);
         return ResponseEntity.ok()
@@ -101,6 +105,7 @@ public class BackupAdminController {
      * "Nút phục hồi an toàn": rehearses the archive in a throwaway schema and re-verifies the ledger hash chain.
      */
     @PostMapping("/{backupId}/restore")
+    @Audited(action = AuditAction.RESTORE, entityType = AuditEntityType.BACKUP, entityId = "#backupId", description = "Diễn tập/phục hồi dữ liệu từ bản sao lưu CSDL")
     public ResponseEntity<ApiResponse<RecoveryRunResponse>> restore(@PathVariable String backupId) {
         RecoveryRunResponse response = disasterRecoveryService.rehearse(
                 backupId, currentAccountId());
@@ -115,6 +120,7 @@ public class BackupAdminController {
      * Rehearsal of the nearest backup point — the action behind "phục hồi về điểm sao lưu gần nhất".
      */
     @PostMapping("/restore-latest")
+    @Audited(action = AuditAction.RESTORE, entityType = AuditEntityType.BACKUP, entityId = "'LATEST'", description = "Phục hồi về điểm sao lưu CSDL gần nhất")
     public ResponseEntity<ApiResponse<RecoveryRunResponse>> restoreLatest() {
         RecoveryRunResponse response = disasterRecoveryService.rehearseLatest(
                 currentAccountId());

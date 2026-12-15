@@ -72,6 +72,7 @@ class EventNotificationListenerTest {
         assertTrue(saved.getTitle().contains("Giỗ Tổ 2026"));
         assertTrue(saved.getContentChanges().contains("Từ đường Họ Nguyễn"));
         assertTrue(saved.getContentChanges().contains("10/03 Bính Ngọ"));
+        assertTrue(saved.getContentChanges().contains("26/04/2026 15:00"));
         assertNotNull(saved.getSentTime());
 
         verify(notificationSender).sendEventBroadcast(

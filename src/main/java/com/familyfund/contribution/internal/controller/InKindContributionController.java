@@ -80,7 +80,7 @@ public class InKindContributionController {
      * Retrieve in-kind contributions for an event, optionally filtered by processing status.
      */
     @GetMapping("/events/{eventId}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer', 'OrganizerMember')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN') or @eventSecurity.hasContextualReadRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer', 'OrganizerMember')")
     public ResponseEntity<ApiResponse<List<InKindContributionDetailResponse>>> getInKindContributionsByEvent(
             @PathVariable String eventId,
             @RequestParam(required = false) InKindProcessingStatus status) {
@@ -92,7 +92,7 @@ public class InKindContributionController {
      * Pre-closure audit check verifying all in-kind contributions are processed prior to event closure (US-51 / US-57, Task #180).
      */
     @GetMapping("/events/{eventId}/pending-check")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualReadRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer')")
     public ResponseEntity<ApiResponse<EventPendingInKindCheckResponse>> checkPendingInKindContributions(
             @PathVariable String eventId) {
         EventPendingInKindCheckResponse response = inKindContributionService.checkPendingInKindContributions(eventId);

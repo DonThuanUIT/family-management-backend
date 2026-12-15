@@ -18,4 +18,9 @@ public interface AuthService {
      * Renews access token using a valid refresh token.
      */
     AuthTokenResponse refreshToken(RefreshTokenRequest request);
+
+    /**
+     * Invalidates all active access/refresh tokens for the given account by incrementing sessionVersion (US-21).
+     */
+    void logout(String accountId);
 }
