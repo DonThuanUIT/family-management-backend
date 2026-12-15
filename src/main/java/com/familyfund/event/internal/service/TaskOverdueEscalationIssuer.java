@@ -265,7 +265,11 @@ public class TaskOverdueEscalationIssuer {
             contentBuilder.append(" của sự kiện '").append(event.getEventName()).append("'");
         }
         contentBuilder.append(" đã quá hạn chót ").append(formatOverdue(overdue)).append(".\n");
-        contentBuilder.append("- Hạn chót: ").append(task.getDeadline()).append("\n");
+        contentBuilder.append("- Hạn chót: ").append(
+                java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+                        .withZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                        .format(task.getDeadline()))
+                .append(" (GMT+7)\n");
         contentBuilder.append("- Thời gian quá hạn: ").append(formatOverdue(overdue)).append("\n");
         if (assigneeMemberId == null) {
             contentBuilder.append("- Người phụ trách: Chưa phân công cá nhân\n");
