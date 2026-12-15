@@ -14,6 +14,7 @@ import com.familyfund.core.backup.entity.DatabaseBackupRun;
 import com.familyfund.core.backup.jdbc.DatabaseSnapshotReader;
 import com.familyfund.core.backup.jdbc.LedgerChainInspector;
 import com.familyfund.core.backup.repository.DatabaseBackupRunRepository;
+import com.familyfund.core.backup.repository.DatabaseRecoveryRunRepository;
 import com.familyfund.core.backup.util.BackupIdGenerator;
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
@@ -62,6 +63,8 @@ class BackupServiceImplTest {
     @Mock
     private DatabaseBackupRunRepository backupRunRepository;
     @Mock
+    private DatabaseRecoveryRunRepository recoveryRunRepository;
+    @Mock
     private DatabaseSnapshotReader snapshotReader;
     @Mock
     private LedgerChainInspector chainInspector;
@@ -85,7 +88,8 @@ class BackupServiceImplTest {
                 chainInspector,
                 codec,
                 store,
-                new BackupIdGenerator());
+                new BackupIdGenerator(),
+                new BackupRunStatusPersister(backupRunRepository, recoveryRunRepository));
     }
 
     private void stubDatabase() {
@@ -103,6 +107,8 @@ class BackupServiceImplTest {
                 0L));
         org.mockito.Mockito.lenient().when(chainInspector.headHashes(any())).thenReturn(Map.of("CLAN_1", "b".repeat(64)));
         org.mockito.Mockito.lenient().when(backupRunRepository.save(any(DatabaseBackupRun.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        org.mockito.Mockito.lenient().when(backupRunRepository.saveAndFlush(any(DatabaseBackupRun.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
         org.mockito.Mockito.lenient().when(backupRunRepository.findByStatusAndCompletedAtBefore(any(), any()))
                 .thenReturn(List.of());
@@ -129,7 +135,7 @@ class BackupServiceImplTest {
         assertThat(response.downloadable()).isTrue();
 
         ArgumentCaptor<DatabaseBackupRun> captor = ArgumentCaptor.forClass(DatabaseBackupRun.class);
-        verify(backupRunRepository, org.mockito.Mockito.atLeastOnce()).save(captor.capture());
+        verify(backupRunRepository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(captor.capture());
         DatabaseBackupRun saved = captor.getAllValues().getLast();
         Path file = Path.of(saved.getArtifactPath());
         assertThat(Files.exists(file)).isTrue();
@@ -166,15 +172,15 @@ class BackupServiceImplTest {
     @DisplayName("a failed capture leaves a FAILED row with the reason and no usable file")
     void recordsFailure() {
         when(backupRunRepository.existsByStatus(any())).thenReturn(false);
-        when(backupRunRepository.save(any(DatabaseBackupRun.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(backupRunRepository.saveAndFlush(any(DatabaseBackupRun.class))).thenAnswer(inv -> inv.getArgument(0));
         when(snapshotReader.readAll()).thenThrow(new IllegalStateException("connection reset"));
 
         assertThatThrownBy(() -> service.capture(BackupTriggerType.MANUAL, "ACC_1", "x"))
                 .isInstanceOf(IllegalStateException.class);
 
         ArgumentCaptor<DatabaseBackupRun> captor = ArgumentCaptor.forClass(DatabaseBackupRun.class);
-        verify(backupRunRepository).save(captor.capture());
-        DatabaseBackupRun failed = captor.getValue();
+        verify(backupRunRepository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(captor.capture());
+        DatabaseBackupRun failed = captor.getAllValues().getLast();
         assertThat(failed.getStatus()).isEqualTo(BackupStatus.FAILED);
         assertThat(failed.getErrorMessage()).contains("connection reset");
         assertThat(failed.getCompletedAt()).isNotNull();
@@ -330,6 +336,31 @@ class BackupServiceImplTest {
         assertThatThrownBy(() -> service.latestCompleted())
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining("Chưa có bản sao lưu nào hoàn tất");
+    }
+
+    @Test
+    @DisplayName("transaction boundaries: REQUIRES_NEW on failure persistence and REPEATABLE_READ on snapshot")
+    void verifiesTransactionAnnotations() throws Exception {
+        var markBackupTx = BackupRunStatusPersister.class
+                .getMethod("markBackupFailedRequiresNew", DatabaseBackupRun.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        var markRecoveryTx = BackupRunStatusPersister.class
+                .getMethod("markRecoveryFailedRequiresNew", com.familyfund.core.backup.entity.DatabaseRecoveryRun.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        var readAllTx = DatabaseSnapshotReader.class
+                .getMethod("readAll")
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+
+        assertThat(markBackupTx).isNotNull();
+        assertThat(markBackupTx.propagation())
+                .isEqualTo(org.springframework.transaction.annotation.Propagation.REQUIRES_NEW);
+        assertThat(markRecoveryTx).isNotNull();
+        assertThat(markRecoveryTx.propagation())
+                .isEqualTo(org.springframework.transaction.annotation.Propagation.REQUIRES_NEW);
+        assertThat(readAllTx).isNotNull();
+        assertThat(readAllTx.readOnly()).isTrue();
+        assertThat(readAllTx.isolation())
+                .isEqualTo(org.springframework.transaction.annotation.Isolation.REPEATABLE_READ);
     }
 
     private DatabaseBackupRun completedRun(Path file, String digest) {

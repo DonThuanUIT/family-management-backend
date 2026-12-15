@@ -89,4 +89,11 @@ class VietnameseLunarCalendarConverterTest {
         assertEquals("Ất Tỵ", lunar.canChiYear());
         assertEquals("01/01 Ất Tỵ", lunar.formattedAnniversary());
     }
+    @Test
+    void leapMonthBoundary2023() {
+        assertEquals("01/02 Nhuận Quý Mão", converter.convertSolarToLunar(LocalDate.of(2023, 3, 22)).toShortAnniversaryString());
+        assertEquals("29/02 Nhuận Quý Mão", converter.convertSolarToLunar(LocalDate.of(2023, 4, 19)).toShortAnniversaryString());
+        assertEquals("01/03 Quý Mão", converter.convertSolarToLunar(LocalDate.of(2023, 4, 20)).toShortAnniversaryString());
+    }
+
 }

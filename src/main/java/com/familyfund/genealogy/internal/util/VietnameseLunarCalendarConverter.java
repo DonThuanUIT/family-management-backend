@@ -147,14 +147,18 @@ public class VietnameseLunarCalendarConverter {
         double f = 21.2964 + 390.67050646 * k - 0.0016528 * t2 - 0.00000239 * t3;
 
         double c1 = (0.1734 - 0.000393 * t) * Math.sin(m * dr) + 0.0021 * Math.sin(2 * m * dr);
-        c1 -= 0.4068 * Math.sin(mpr * dr) + 0.0161 * Math.sin(2 * mpr * dr);
+        c1 += -0.4068 * Math.sin(mpr * dr) + 0.0161 * Math.sin(2 * mpr * dr);
         c1 -= 0.0004 * Math.sin(3 * mpr * dr);
         c1 += 0.0104 * Math.sin(2 * f * dr) - 0.0051 * Math.sin((m + mpr) * dr);
-        c1 -= 0.0074 * Math.sin((m - mpr) * dr) + 0.0004 * Math.sin((2 * f + m) * dr);
-        c1 -= 0.0004 * Math.sin((2 * f - m) * dr) - 0.0006 * Math.sin((2 * f + mpr) * dr);
+        c1 += -0.0074 * Math.sin((m - mpr) * dr) + 0.0004 * Math.sin((2 * f + m) * dr);
+        c1 -= 0.0004 * Math.sin((2 * f - m) * dr) + 0.0006 * Math.sin((2 * f + mpr) * dr);
         c1 += 0.0010 * Math.sin((2 * f - mpr) * dr) + 0.0005 * Math.sin((m + 2 * mpr) * dr);
 
-        double jd = jd1 + c1;
+        // Preserve the existing Ho Ngoc Duc formula, including its Delta T correction.
+        double deltaT = t < -11
+                ? 0.001 + 0.000839 * t + 0.0002261 * t2 - 0.00000845 * t3 - 0.000000081 * t * t3
+                : -0.000278 + 0.000265 * t + 0.000262 * t2;
+        double jd = jd1 + c1 - deltaT;
         return (int) Math.floor(jd + 0.5 + timeZone / 24.0);
     }
 

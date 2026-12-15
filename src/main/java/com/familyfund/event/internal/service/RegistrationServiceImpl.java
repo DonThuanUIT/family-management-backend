@@ -76,7 +76,7 @@ public class RegistrationServiceImpl implements RegistrationService {
         String clanId = TenantContext.getClanId();
 
         // 1. Validate event existence and clan tenancy
-        Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
+        Event event = eventRepository.findForRegistrationUpdate(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
 
         // 2. Precondition: Event must be in RegistrationOpen status
@@ -87,7 +87,7 @@ public class RegistrationServiceImpl implements RegistrationService {
         }
 
         // 2b. US-43: Enforce registration deadline if configured
-        if (event.getRegistrationDeadline() != null && Instant.now().isAfter(event.getRegistrationDeadline())) {
+        if (event.getRegistrationDeadline() != null && !Instant.now().isBefore(event.getRegistrationDeadline())) {
             throw new BusinessRuleException(
                     "Đã hết hạn đăng ký tham dự sự kiện. Vui lòng liên hệ trực tiếp Ban tổ chức sự kiện để được hỗ trợ.");
         }
@@ -143,7 +143,11 @@ public class RegistrationServiceImpl implements RegistrationService {
                     representativeMemberId, repMember.fullName()));
         }
 
-        String registrationId = generateUniqueRegistrationId();
+        // One household keeps one identity, matching the existing unique index.
+        FamilyRegistration previous = familyRegistrationRepository
+                .findByEventIdAndRepresentativeMemberIdAndEvent_ClanId(eventId, representativeMemberId, clanId)
+                .orElse(null);
+        String registrationId = previous != null ? previous.getRegistrationId() : generateUniqueRegistrationId();
 
         // 7. Process attending family members details if supplied
         List<RegistrationMemberDetail> memberDetails = new ArrayList<>();
@@ -194,8 +198,28 @@ public class RegistrationServiceImpl implements RegistrationService {
                 .status(RegistrationStatus.Confirmed)
                 .build();
 
+        if (previous != null) {
+            previous.setTotalAttendees(totalAttendees);
+            previous.setVegetarianMeals(vegMeals);
+            previous.setSavoryMeals(savMeals);
+            previous.setDietaryRequirements(registration.getDietaryRequirements());
+            previous.setTransportationNotes(trimmedTransport);
+            previous.setShuttleSeats(shuttleSeats);
+            previous.setRegistrationDate(registration.getRegistrationDate());
+            previous.setStatus(RegistrationStatus.Confirmed);
+            clearPendingRequest(previous);
+            Map<String, RegistrationMemberDetail> requested = memberDetails.stream()
+                    .collect(Collectors.toMap(RegistrationMemberDetail::getMemberId, d -> d));
+            previous.getMemberDetails().removeIf(d -> !requested.containsKey(d.getMemberId()));
+            for (RegistrationMemberDetail detail : previous.getMemberDetails()) {
+                detail.setIsCheckedIn(false);
+                requested.remove(detail.getMemberId());
+            }
+            previous.getMemberDetails().addAll(requested.values());
+            registration = previous;
+        }
         FamilyRegistration saved = familyRegistrationRepository.save(registration);
-        if (!memberDetails.isEmpty()) {
+        if (previous == null && !memberDetails.isEmpty()) {
             registrationMemberDetailRepository.saveAll(memberDetails);
         }
 
@@ -235,6 +259,11 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Transactional(readOnly = true)
     public EventLogisticsSummaryResponse getEventLogisticsSummary(String eventId, String branchId) {
         String clanId = TenantContext.getClanId();
+        currentUserProvider.currentJwtPrincipal().ifPresent(principal -> {
+            if (!Objects.equals(clanId, principal.clanId())) {
+                throw new AccessDeniedException("Bạn không có quyền xem báo cáo của dòng họ này");
+            }
+        });
         Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
 
@@ -277,6 +306,7 @@ public class RegistrationServiceImpl implements RegistrationService {
                     repId,
                     id -> genealogyQueryService.findMemberSummary(id).orElse(null)
             );
+            if (repSummary != null && !clanId.equals(repSummary.clanId())) repSummary = null;
             String repBranchId = repSummary != null ? repSummary.branchId() : null;
             if (normalizedBranchId != null && !normalizedBranchId.equals(repBranchId)) {
                 continue;
@@ -295,6 +325,17 @@ public class RegistrationServiceImpl implements RegistrationService {
             totalVegetarianMeals += veg;
             totalShuttleSeats += seats;
 
+            // Names only: sensitive contact/birth fields never enter this report.
+            List<EventLogisticsSummaryResponse.AttendeeLogisticsItem> attendingMembers =
+                    registrationMemberDetailRepository.findAllByRegistrationId(reg.getRegistrationId()).stream()
+                    .map(detail -> {
+                        MemberSummaryDto member = memberCache.computeIfAbsent(detail.getMemberId(),
+                                id -> genealogyQueryService.findMemberSummary(id).orElse(null));
+                        String name = member != null && clanId.equals(member.clanId())
+                                ? member.fullName() : "Không còn hồ sơ trong dòng họ";
+                        return new EventLogisticsSummaryResponse.AttendeeLogisticsItem(detail.getMemberId(), name);
+                    }).sorted(Comparator.comparing(EventLogisticsSummaryResponse.AttendeeLogisticsItem::memberId))
+                    .toList();
             items.add(new HouseholdLogisticsItem(
                     reg.getRegistrationId(),
                     repId,
@@ -308,7 +349,9 @@ public class RegistrationServiceImpl implements RegistrationService {
                     reg.getDietaryRequirements(),
                     reg.getTransportationNotes(),
                     reg.getStatus(),
-                    reg.getRegistrationDate()
+                    reg.getRegistrationDate(),
+                    attendingMembers,
+                    Math.max(0, attendees - attendingMembers.size())
             ));
         }
 
@@ -395,8 +438,9 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Transactional
     public RegistrationResponse requestModification(String eventId, String registrationId, RequestModifyRegistrationRequest request) {
         String clanId = TenantContext.getClanId();
-        Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
+        Event event = eventRepository.findForRegistrationUpdate(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
+        requireRegistrationOpen(event);
 
         if (event.getStatus() != EventStatus.RegistrationOpen) {
             throw new BusinessRuleException(String.format(
@@ -462,8 +506,9 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Transactional
     public RegistrationResponse requestCancellation(String eventId, String registrationId, RequestCancelRegistrationRequest request) {
         String clanId = TenantContext.getClanId();
-        Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
+        Event event = eventRepository.findForRegistrationUpdate(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
+        requireRegistrationOpen(event);
 
         if (event.getStatus() != EventStatus.RegistrationOpen) {
             throw new BusinessRuleException(String.format(
@@ -515,8 +560,9 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Transactional
     public RegistrationResponse reviewRegistrationRequest(String eventId, String registrationId, ReviewRegistrationRequest request) {
         String clanId = TenantContext.getClanId();
-        Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
+        Event event = eventRepository.findForRegistrationUpdate(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
+        requireRegistrationOpen(event);
 
         if (event.getStatus() == EventStatus.Closed) {
             throw new BusinessRuleException("Sự kiện đã kết thúc và khóa sổ, không thể xét duyệt đăng ký");
@@ -540,6 +586,7 @@ public class RegistrationServiceImpl implements RegistrationService {
 
         if (Boolean.TRUE.equals(request.approved())) {
             if (registration.getStatus() == RegistrationStatus.PendingModification) {
+                requireCapacity(event, registration.getTotalAttendees(), registration.getProposedTotalAttendees());
                 registration.setTotalAttendees(registration.getProposedTotalAttendees());
                 registration.setVegetarianMeals(registration.getProposedVegetarianMeals());
                 registration.setSavoryMeals(registration.getProposedSavoryMeals());
@@ -549,6 +596,8 @@ public class RegistrationServiceImpl implements RegistrationService {
                 if (registration.getProposedTransportationNotes() != null) {
                     registration.setTransportationNotes(registration.getProposedTransportationNotes());
                 }
+                registration.setShuttleSeats(ShuttleSeatParser.resolveSeats(null,
+                        registration.getTransportationNotes(), registration.getTotalAttendees()));
                 registration.setStatus(RegistrationStatus.Confirmed);
             } else if (registration.getStatus() == RegistrationStatus.PendingCancellation) {
                 registration.setStatus(RegistrationStatus.Cancelled);
@@ -600,7 +649,7 @@ public class RegistrationServiceImpl implements RegistrationService {
         }
 
         // US-43: Enforce max capacity on direct update if configured
-        Event event = eventRepository.findByEventIdAndClanId(registration.getEventId(), TenantContext.getClanId())
+        Event event = eventRepository.findForRegistrationUpdate(registration.getEventId(), TenantContext.getClanId())
                 .orElse(null);
         if (event != null && event.getMaxCapacity() != null) {
             long currentAttendees = eventRepository.sumActiveAttendeesByEventIdAndClanId(
@@ -626,6 +675,7 @@ public class RegistrationServiceImpl implements RegistrationService {
                 registration.getTotalAttendees()
         ));
         registration.setStatus(RegistrationStatus.Confirmed);
+        clearPendingRequest(registration);
         registration.setUpdatedAt(Instant.now());
 
         FamilyRegistration saved = familyRegistrationRepository.save(registration);
@@ -648,12 +698,13 @@ public class RegistrationServiceImpl implements RegistrationService {
 
     private FamilyRegistration loadAndAuthorizeOpenRegistration(String registrationId) {
         String clanId = TenantContext.getClanId();
+        String eventId = familyRegistrationRepository.findEventIdForRegistration(registrationId, clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lượt đăng ký: " + registrationId));
+        Event event = eventRepository.findForRegistrationUpdate(eventId, clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
         FamilyRegistration registration = familyRegistrationRepository
                 .findByRegistrationIdAndEvent_ClanId(registrationId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lượt đăng ký: " + registrationId));
-
-        Event event = eventRepository.findByEventIdAndClanId(registration.getEventId(), clanId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + registration.getEventId()));
 
         String callerMemberId = currentUserProvider.currentMemberId().orElse(null);
         if (!canModifyRegistration(registration, callerMemberId, event.getEventId())) {
@@ -670,7 +721,7 @@ public class RegistrationServiceImpl implements RegistrationService {
                     event.getEventName(), event.getStatus()));
         }
 
-        if (event.getRegistrationDeadline() != null && Instant.now().isAfter(event.getRegistrationDeadline())) {
+        if (event.getRegistrationDeadline() != null && !Instant.now().isBefore(event.getRegistrationDeadline())) {
             throw new BusinessRuleException(
                     "Đã hết hạn đăng ký tham dự sự kiện. Vui lòng liên hệ trực tiếp Ban tổ chức sự kiện để được hỗ trợ.");
         }
@@ -679,6 +730,34 @@ public class RegistrationServiceImpl implements RegistrationService {
             throw new BusinessRuleException("Lượt đăng ký này đã bị hủy trước đó");
         }
         return registration;
+    }
+
+    private static void requireRegistrationOpen(Event event) {
+        if (event.getStatus() != EventStatus.RegistrationOpen) {
+            throw new BusinessRuleException("Danh sách tham dự đã đóng. Vui lòng liên hệ Ban tổ chức.");
+        }
+        if (event.getRegistrationDeadline() != null && !Instant.now().isBefore(event.getRegistrationDeadline())) {
+            throw new BusinessRuleException("Đã hết hạn đăng ký. Vui lòng liên hệ Ban tổ chức.");
+        }
+    }
+
+    private void requireCapacity(Event event, int oldCount, int newCount) {
+        if (event.getMaxCapacity() != null && eventRepository.sumActiveAttendeesByEventIdAndClanId(
+                event.getEventId(), event.getClanId()) - oldCount + newCount > event.getMaxCapacity()) {
+            throw new BusinessRuleException("Số lượng cập nhật vượt quá sức chứa tối đa của sự kiện.");
+        }
+    }
+
+    private static void clearPendingRequest(FamilyRegistration registration) {
+        registration.setProposedTotalAttendees(null);
+        registration.setProposedVegetarianMeals(null);
+        registration.setProposedSavoryMeals(null);
+        registration.setProposedDietaryRequirements(null);
+        registration.setProposedTransportationNotes(null);
+        registration.setModificationReason(null);
+        registration.setReviewedByAccountId(null);
+        registration.setReviewedAt(null);
+        registration.setRejectionReason(null);
     }
 
     private static String trimToNull(String value) {

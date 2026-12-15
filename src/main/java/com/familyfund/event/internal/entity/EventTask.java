@@ -59,6 +59,17 @@ public class EventTask {
     @Column(name = "created_by", length = 20, nullable = false, updatable = false)
     private String createdBy;
 
+    @Column(name="assignment_response", length=20) private String assignmentResponse;
+    @Column(name="accepted_at") private Instant acceptedAt;
+    @Column(name="responded_at") private Instant respondedAt;
+    @Column(name="response_member_id", length=20) private String responseMemberId;
+    @Column(name="rejection_reason", length=1000) private String rejectionReason;
+    @Builder.Default
+    @Column(name="progress_percent", nullable=false) private Integer progressPercent = 0;
+    @Column(name="progress_note", length=2000) private String progressNote;
+    @Column(name="progress_updated_at") private Instant progressUpdatedAt;
+    @Column(name="completed_at") private Instant completedAt;
+
     @PrePersist
     public void prePersist() {
         if (this.status == null) {

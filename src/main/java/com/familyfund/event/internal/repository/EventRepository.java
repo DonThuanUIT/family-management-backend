@@ -2,6 +2,8 @@ package com.familyfund.event.internal.repository;
 
 import com.familyfund.event.internal.entity.Event;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -12,6 +14,11 @@ import java.util.Optional;
 
 @Repository
 public interface EventRepository extends JpaRepository<Event, String> {
+
+    /** Serializes registration writes and capacity checks for one event. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM Event e WHERE e.eventId = :eventId AND e.clanId = :clanId")
+    Optional<Event> findForRegistrationUpdate(@Param("eventId") String eventId, @Param("clanId") String clanId);
 
     Optional<Event> findByEventIdAndClanId(String eventId, String clanId);
 

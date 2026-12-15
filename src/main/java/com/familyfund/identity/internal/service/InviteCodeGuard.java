@@ -41,11 +41,19 @@ final class InviteCodeGuard {
 
         InvitationCode active = repository.findByInviteCodeAndIsActiveTrue(code).orElse(null);
         if (active == null) {
-            // A row that exists but is inactive is *revoked*, not missing: say so instead of a generic 404.
-            if (repository.findByInviteCode(code).isPresent()) {
+            InvitationCode anyRow = repository.findByInviteCode(code).orElse(null);
+            if (anyRow != null) {
+                if (anyRow.getInviteType() == InviteType.PositionLinkCode) {
+                    throw new BadRequestException("Mã liên kết vị trí không thể sử dụng cho luồng đăng ký chung");
+                }
+                // A row that exists but is inactive is *revoked*, not missing: say so instead of a generic 404.
                 throw InviteCodeException.revoked(ONBOARDING_LABEL, code);
             }
             throw new ResourceNotFoundException("Mã mời", "inviteCode", code);
+        }
+
+        if (active.getInviteType() == InviteType.PositionLinkCode) {
+            throw new BadRequestException("Mã liên kết vị trí không thể sử dụng cho luồng đăng ký chung");
         }
 
         requireWithinValidity(active, ONBOARDING_LABEL);

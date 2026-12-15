@@ -18,6 +18,9 @@ import java.util.Optional;
 @Repository
 public interface FamilyRegistrationRepository extends JpaRepository<FamilyRegistration, String> {
 
+    @Query("SELECT r.eventId FROM FamilyRegistration r WHERE r.registrationId = :registrationId AND r.event.clanId = :clanId")
+    Optional<String> findEventIdForRegistration(@Param("registrationId") String registrationId, @Param("clanId") String clanId);
+
     Optional<FamilyRegistration> findByRegistrationId(String registrationId);
 
     Optional<FamilyRegistration> findByRegistrationIdAndEvent_ClanId(String registrationId, String clanId);

@@ -30,6 +30,33 @@ public class AccountAccessImpl implements AccountAccess {
                 .map(SystemRole::getRoleId).collect(Collectors.toSet()));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Contact> memberContacts(String clanId, java.util.Collection<String> memberIds) {
+        if (memberIds.isEmpty()) return java.util.Map.of();
+        return accounts.findContactsInClan(clanId, memberIds).stream().collect(Collectors.toMap(
+                com.familyfund.identity.internal.entity.UserAccount::getMemberId,
+                account -> new Contact(account.getPhoneNumber(), account.getEmail())));
+    }
+
+    @Override
+    @Transactional
+    public boolean updateMemberContact(String clanId, String memberId, String phone, String email) {
+        var member = genealogy.findMemberSummary(memberId).orElseThrow(AccountAccessImpl::denied);
+        if (!clanId.equals(member.clanId())) throw denied();
+        var linked = accounts.findByMemberIdForUpdate(memberId);
+        if (linked.isEmpty()) return false;
+        var account = linked.get();
+        if (phone == null) throw new com.familyfund.core.exception.BadRequestException("Số điện thoại tài khoản không được để trống");
+        if (accounts.existsByPhoneNumberAndAccountIdNot(phone, account.getAccountId())
+                || (email != null && accounts.existsByEmailAndAccountIdNot(email, account.getAccountId()))) {
+            throw new com.familyfund.core.exception.DuplicateResourceException("Số điện thoại hoặc email đã được tài khoản khác sử dụng");
+        }
+        account.setPhoneNumber(phone); account.setEmail(email);
+        accounts.saveAndFlush(account);
+        return true;
+    }
+
     private static AccessDeniedException denied() {
         return new AccessDeniedException("Tài khoản không hoạt động hoặc chưa liên kết gia phả");
     }

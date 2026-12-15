@@ -60,8 +60,26 @@ public class TaskController {
         return ResponseEntity.ok(ApiResponse.success(response, "Phân công công việc thành công"));
     }
 
+    @PostMapping("/{taskId}/accept")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<TaskResponse>> accept(@PathVariable String eventId,@PathVariable String taskId) {
+        return ResponseEntity.ok(ApiResponse.success(taskService.acceptTask(eventId,taskId),"Đã nhận công việc"));
+    }
+    @PostMapping("/{taskId}/reject")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<TaskResponse>> reject(@PathVariable String eventId,@PathVariable String taskId,
+            @Valid @RequestBody com.familyfund.event.internal.dto.request.RejectTaskRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(taskService.rejectTask(eventId,taskId,request),"Đã từ chối công việc"));
+    }
+    @PostMapping("/{taskId}/progress")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<TaskResponse>> progress(@PathVariable String eventId,@PathVariable String taskId,
+            @Valid @RequestBody com.familyfund.event.internal.dto.request.UpdateTaskProgressRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(taskService.updateProgress(eventId,taskId,request),"Đã cập nhật tiến độ"));
+    }
+
     @PostMapping("/{taskId}/complete")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<TaskResponse>> completeTask(
             @PathVariable String eventId,
             @PathVariable String taskId

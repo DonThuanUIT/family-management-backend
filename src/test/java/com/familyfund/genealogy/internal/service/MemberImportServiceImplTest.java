@@ -184,7 +184,7 @@ class MemberImportServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_HEAD_1"));
-        when(genealogyQueryService.getBranchIdsManagedByMember(CLAN_ID, "MEM_HEAD_1")).thenReturn(List.of("BR_01"));
+        when(branchRepository.findByClanIdAndRepresentative_MemberId(CLAN_ID, "MEM_HEAD_1")).thenReturn(List.of(branch1));
         when(memberRepository.findByBranch_ClanId(CLAN_ID)).thenReturn(List.of());
 
         String csv = """

@@ -142,7 +142,7 @@ class RegistrationWorkflowIntegrationTest {
                 .status(EventStatus.RegistrationOpen)
                 .build();
 
-        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
+        when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
         when(eventRepository.existsByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(true);
 
         // Genealogy mock data

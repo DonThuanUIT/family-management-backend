@@ -1,5 +1,28 @@
 # CI-01 — PostgreSQL test cô lập
 
+## Vận hành hiện hành — CI thường và qualification riêng
+
+CI PR/main trong `.github/workflows/ci.yml` tiếp tục chạy năm job hiện hữu. CI thường
+kiểm tra hành vi tooling với fixture Git bất biến đã được nghiệm thu; thay đổi source
+ứng dụng hợp lệ không đòi tự động refresh witness lịch sử. CI xanh không có nghĩa
+private contract đã được qualified. Các kiểm tra current-source vẫn giữ đầy đủ ở
+qualification riêng; source/policy/witness stale phải bị từ chối.
+
+Workflow on-demand `.github/workflows/api01b-qualification.yml` chỉ nhận
+`workflow_dispatch` trên main, Ubuntu 24.04 native. Nó tái sử dụng pipeline SDK/helper,
+hai FORM invocation, fixture/witness mới, determinism và safe-artifact hiện hữu;
+không chạy 19 checkpoint trên mỗi PR. Xem [cách duyệt và dispatch](openapi-generation.md#qualification-on-demand-trên-main).
+Việc thêm workflow không tự chứng minh execution thành công; cần receipt của lần
+dispatch thật trên đúng immutable revision. Historical temporary mode vẫn giữ
+source/sole-parent workflow semantics và receipt gốc.
+
+Hiện có 176 reviewed intents, 24 quyết định pending và 305 publication HOLD.
+FORM metadata chưa kích hoạt; official manual Swagger không đổi. Actual Dart/broader
+consumer verification chưa chạy; C1 chỉ report-only, native101 NOT_QUALIFIED.
+Tenant, financial, storage, Admin Backup, VietQR và các giới hạn abnormal cleanup/
+hostile containment giữ nguyên. Không promotion YAML, C2 hoặc đổi required checks.
+
+
 API-01A thêm fixed action `generate-openapi` để chạy duy nhất `openApiGenerationTest` trên cùng disposable lifecycle, image allowlist và safety guard. Không generic command passthrough, không đổi public DB suite choices. Xem [generation-only contract](openapi-generation.md); đây không phải production Springdoc enablement hoặc API parity acceptance.
 
 Chỉ áp dụng test infrastructure. Không đổi production datasource, Flyway, tenant/security hoặc nghiệp vụ. CI-02/R2 bổ sung routing và workflow theo [backend CI](backend-ci.md); runtime GitHub chưa xác minh. CI-03–06 ngoài phạm vi.
@@ -80,3 +103,33 @@ Fresh run evidence chuyển sang `build/reports/ci-runs/run-<runId>-<suite>.json
 Migration, smoke và integration mỗi nhóm là một `run` riêng với DB/container/network/nonce/password độc lập. `run-verified` vẫn là internal execution path của launcher; wrapper `run` sở hữu finally cleanup. Subprocess capture không echo Docker/Compose/Gradle errors hoặc Python exception details; timeout/signal dừng đúng process tree rồi cleanup đúng owned resources, kiểm tra absence. SIGINT/SIGTERM local có cơ chế cleanup có giới hạn; OS hard kill/runner termination hoặc GitHub cancellation chưa được chứng minh.
 
 Artifact status khởi đầu BLOCKED. Chỉ sau credential scan fresh JUnit XML/test HTML/coverage reports, marker mới PASS kèm SHA256 source files; artifact process riêng refuse thiếu/BLOCKED marker hoặc file thay đổi. Không lưu password để truyền giữa steps. Test failure an toàn vẫn giữ exit/counts failure, cleanup success không đổi thành PASS. Giữ reports/coverage riêng từng suite, không ghi đè giữa migration và smoke. Xem [backend CI](backend-ci.md) về SVC-LOG-01 mitigation và giới hạn CP6.
+# API-01B concurrent execution
+
+Run API-01B serially within its own `backend-api01b` worktree. Its project build
+directory is independent from API-01A. Keep the launcher's random run/database
+identities, loopback dynamic ports, tmpfs PostgreSQL data, labeled Compose project
+and guarded ID-based cleanup. Never use global Docker prune, process-name kills,
+network cleanup or shared fixed database identities. Existing backup/recovery
+regressions allocate unique temporary directories rather than a shared fixture
+folder. Gradle uses its existing cache locking; do not remove cache locks or change
+another conversation's project files. If a mutable resource is not isolated,
+serialize the affected operation or report the blocker.
+
+### Lịch sử API-01B R2 private verification boundary
+
+`API01B_CONTRACT_PARITY_R2` uses the existing fixed contract launcher and per-run credential audit.
+At historical R2, the private candidate ledger had 172 applied target-specific records and 28 deferred candidates.
+Raw generation remains independent. All 200 original candidate IDs, 305 publication HOLD rows,
+and 557 historical warning dispositions must remain traceable; these counts do not grant acceptance.
+Bearer records prove authentication requirements only. Role, tenant and publication policy are separate.
+R2 synthetic two-clan fixtures observed client-selected clan context on invitation/export routes;
+production fixes require separate scope. JSON/multipart requiredness has an OAS3 single-operation
+representation decision still open. Linux, actual Dart and external-consumer acceptance remain open.
+Evidence and immutable receipts are isolated under `build/api01b/contract-parity-r2/`.
+Final BootJar verification must preserve the historical accepted pair and review any new pair separately.
+
+## API-01B final fixture boundaries
+
+The final wire fixture keeps the fixed loopback/ephemeral-port launcher policy. Sixteen independent DB-free negative bind cases vary exactly one effective/factory/connector condition. All 25 original HTTP cases have exact expected status/handler/envelope checks. Positive cases verify settlement PK, exact decimal persistence, notes/URL, advance state and notification reference; rejected cases require all public-table rows unchanged. Other public-table snapshots are compared in memory; exported summaries contain only counts/hashes. Sequence state and external storage are outside that guarantee.
+
+Full context/Hikari/listener closure is checked after Spring DirtiesContext, using held references without loading or prematurely closing the context. Test-JVM exit requires outer launcher evidence. All resources, Gradle user cache, build outputs and temp directories must belong to this isolated worktree/run. An unavailable Docker socket is a prerequisite failure; never substitute a development database or change launcher guards.

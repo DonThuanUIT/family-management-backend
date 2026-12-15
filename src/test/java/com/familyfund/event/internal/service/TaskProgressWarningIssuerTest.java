@@ -110,7 +110,7 @@ class TaskProgressWarningIssuerTest {
     }
 
     private void stubHappyPath(EventTask task, EventStatus eventStatus) {
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(eventStatus)));
         when(taskProgressAlertRepository.existsByTaskIdAndAlertLevel(TASK_ID, TaskAlertLevel.Reminder24H))
                 .thenReturn(false);
@@ -171,7 +171,7 @@ class TaskProgressWarningIssuerTest {
     @Test
     @DisplayName("Skips tasks that are already completed")
     void skipsCompletedTask() {
-        when(eventTaskRepository.findById(TASK_ID))
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID))
                 .thenReturn(Optional.of(task("Đã xong", NOW.plus(Duration.ofHours(2)), TaskStatus.Completed, MEMBER_ID)));
 
         assertFalse(issuer.issueProgressWarning(TASK_ID, NOW));
@@ -183,7 +183,7 @@ class TaskProgressWarningIssuerTest {
     @Test
     @DisplayName("Skips tasks whose deadline is more than 24 hours away")
     void skipsTaskOutsideWindow() {
-        when(eventTaskRepository.findById(TASK_ID))
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID))
                 .thenReturn(Optional.of(task("Còn xa", NOW.plus(Duration.ofHours(25)), TaskStatus.Unassigned, MEMBER_ID)));
 
         assertFalse(issuer.issueProgressWarning(TASK_ID, NOW));
@@ -195,7 +195,7 @@ class TaskProgressWarningIssuerTest {
     @Test
     @DisplayName("Skips tasks without an assigned member")
     void skipsTaskWithoutAssignee() {
-        when(eventTaskRepository.findById(TASK_ID))
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID))
                 .thenReturn(Optional.of(task("Chưa phân công", NOW.plus(Duration.ofHours(3)), TaskStatus.Unassigned, null)));
 
         assertFalse(issuer.issueProgressWarning(TASK_ID, NOW));
@@ -208,7 +208,7 @@ class TaskProgressWarningIssuerTest {
     @DisplayName("Is idempotent: a task that already received a Reminder24H warning is skipped")
     void skipsAlreadyWarnedTask() {
         EventTask task = task("Đã cảnh báo", NOW.plus(Duration.ofHours(4)), TaskStatus.InProgress, MEMBER_ID);
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
         when(taskProgressAlertRepository.existsByTaskIdAndAlertLevel(TASK_ID, TaskAlertLevel.Reminder24H))
                 .thenReturn(true);
 
@@ -234,7 +234,7 @@ class TaskProgressWarningIssuerTest {
     @DisplayName("Skips when the assigned member has no linked user account (no delivery channel)")
     void skipsWhenMemberHasNoAccount() {
         EventTask task = task("Hồ sơ ảo", NOW.plus(Duration.ofHours(4)), TaskStatus.InProgress, MEMBER_ID);
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EventStatus.Ongoing)));
         when(taskProgressAlertRepository.existsByTaskIdAndAlertLevel(TASK_ID, TaskAlertLevel.Reminder24H))
                 .thenReturn(false);
@@ -249,7 +249,7 @@ class TaskProgressWarningIssuerTest {
     @Test
     @DisplayName("Skips unknown task IDs and blank input safely")
     void skipsUnknownOrBlankTaskId() {
-        when(eventTaskRepository.findById(any(String.class))).thenReturn(Optional.empty());
+        when(eventTaskRepository.findByIdForUpdate(any(String.class))).thenReturn(Optional.empty());
 
         assertFalse(issuer.issueProgressWarning("TSK_UNKNOWN", NOW));
         assertFalse(issuer.issueProgressWarning("  ", NOW));

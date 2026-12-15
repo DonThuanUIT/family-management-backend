@@ -7,7 +7,6 @@ import com.familyfund.event.internal.util.NotificationIdGenerator;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
@@ -36,7 +35,7 @@ public class TaskNotificationListener {
     private final GenealogyQueryService genealogyQueryService;
 
     @Async
-    @EventListener
+    @org.springframework.transaction.event.TransactionalEventListener(fallbackExecution=true)
     public void onTaskAssigned(TaskAssignedDomainEvent event) {
         log.info("Handling TaskAssignedDomainEvent for task [{}] in event [{}]", event.taskId(), event.eventId());
 
@@ -47,6 +46,9 @@ public class TaskNotificationListener {
         }
         if (event.assignedBranchId() != null && !event.assignedBranchId().isBlank()) {
             List<String> branchMemberIds = genealogyQueryService.getMemberIdsByBranch(event.clanId(), event.assignedBranchId().trim());
+            genealogyQueryService.findBranchByIdAndClanId(event.assignedBranchId().trim(),event.clanId())
+                .map(com.familyfund.genealogy.api.dto.BranchSummaryDto::representativeMemberId)
+                .filter(id -> !id.isBlank()).ifPresent(recipientSet::add);
             if (branchMemberIds != null) {
                 for (String memberId : branchMemberIds) {
                     if (memberId != null && !memberId.isBlank()) {

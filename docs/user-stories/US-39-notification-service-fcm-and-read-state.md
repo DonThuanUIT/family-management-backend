@@ -32,7 +32,7 @@ Trước US-39, hệ thống chỉ có hai bảng ghi vết rời rạc (`event_
 | **AC-07** | Có API đánh dấu đã đọc tất cả: `PATCH /api/v1/notifications/read-all?category=` → trả `markedCount`; không đụng tới thông báo của tài khoản khác. | `markAllAsReadIsScopedToCaller`, `markAllAsReadByCategory` |
 | **AC-08** | Đọc/ghi chéo tài khoản trả **404** (không phải 403) để không thể dò id thông báo của người khác. | `markAsReadForeignNotificationIsNotFound` (unit + integration) |
 | **AC-09** | Tích hợp **Firebase Cloud Messaging (HTTP v1)**: mỗi thông báo được push tới **mọi device token đang hoạt động** của người nhận. | `FcmPushNotificationSenderTest` (15 test), `ServiceAccountAccessTokenProviderTest` (9 test) |
-| **AC-10** | Client đăng ký/huỷ đăng ký thiết bị: `POST /api/v1/notifications/device-tokens`, `DELETE /api/v1/notifications/device-tokens?fcmToken=`. `fcm_token` là **UNIQUE** — đăng ký lại sẽ chuyển quyền sở hữu token sang tài khoản đăng nhập sau. | `NotificationControllerIntegrationTest#registerDeviceTokenPersistsRow`, `#unregisterDeviceTokenDeactivates` |
+| **AC-10** | Client đăng ký/huỷ đăng ký thiết bị: `POST /api/v1/notifications/device-tokens`, `DELETE /api/v1/notifications/device-tokens` với JSON body `{"fcmToken":"…"}` (không đưa token lên query string). `fcm_token` là **UNIQUE** — đăng ký lại sẽ chuyển quyền sở hữu token sang tài khoản đăng nhập sau. | `NotificationControllerIntegrationTest#registerDeviceTokenPersistsRow`, `#unregisterDeviceTokenDeactivates` |
 | **AC-11** | Push là **best effort**: lỗi push (mất mạng, 5xx, thiếu credential) **không** làm mất thông báo trong hộp thư và **không** làm fail request nghiệp vụ đã sinh ra nó. | `NotificationServiceImplTest#pushFailureIsSwallowed`, `FcmPushNotificationSenderTest#tokenProviderFailureSkipsPush` |
 | **AC-12** | Token bị FCM báo `UNREGISTERED` / `INVALID_ARGUMENT` được **tự động vô hiệu hoá** (`is_active = false`) để không push lại. | `NotificationServiceImplTest#deactivatesInvalidTokens` |
 | **AC-13** | Nguồn thông báo nghiệp vụ được nối vào hộp thư: mở đăng ký sự kiện, đổi lịch trình, phân công việc, cảnh báo tiến độ 24h (US-08), leo thang 12h (US-47), thay đổi vai trò, ghi nhận đóng góp tiền mặt. | `NotificationInboxListenerTest` (13 test), `CashContributionServiceImplTest` (+2 test) |
@@ -265,19 +265,25 @@ Bulk update dùng `@Modifying` thay vì load entity: hộp thư có thể vài n
 | :--- | :--- |
 | Client lấy FCM registration token từ SDK | — |
 | `POST /api/v1/notifications/device-tokens` | `fcm_token` UNIQUE → nếu đã tồn tại thì **chuyển chủ** sang tài khoản đang đăng nhập, set `is_active = true`, cập nhật `platform` + `last_seen_at`; nếu chưa có thì tạo mới. |
-| Logout | `DELETE /api/v1/notifications/device-tokens?fcmToken=…` → `is_active = false`. Token của tài khoản khác bị **bỏ qua** (chỉ log WARN), không cho phép vô hiệu hoá thiết bị người khác. |
+| Logout | `DELETE /api/v1/notifications/device-tokens` với JSON body `{"fcmToken":"…"}` (`@NotBlank`, tối đa 255 ký tự) → `is_active = false`. Token của tài khoản khác bị **bỏ qua** (chỉ log WARN), không cho phép vô hiệu hoá thiết bị người khác. |
 | FCM báo token chết | Service tự set `is_active = false` sau lần push đầu tiên thất bại với `UNREGISTERED`/`INVALID_ARGUMENT`. |
 
 ### 4.5. Nguồn phát sinh thông báo (ai ghi gì vào nhóm nào)
+
+Tất cả listener trong `NotificationInboxListener` dùng `@Async` + `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` để tránh phát sinh thông báo ma khi transaction chính bị rollback (issue #289).
 
 | Domain event / lời gọi | Nhóm | Người nhận |
 | :--- | :--- | :--- |
 | `EventOpenedDomainEvent` | `Event` | **Toàn bộ tài khoản đang hoạt động của dòng họ** (`findActiveAccountsByClan`) |
 | `EventScheduleChangedDomainEvent` | `Event` | Như trên, nội dung là `contentChanges` |
 | `TaskAssignedDomainEvent` | `Task` | Tài khoản của `assigned_member_id` + tài khoản của mọi thành viên `assigned_branch_id` (khử trùng lặp) |
+| `TaskRejectedDomainEvent` | `Task` | Người tạo công việc và nhân sự BTC sự kiện (US-44) |
 | `TaskProgressAlertIssuedDomainEvent` (`Reminder24H`) | `Task` | Tài khoản đã nhận cảnh báo US-08 |
 | `TaskProgressAlertIssuedDomainEvent` (`OverdueAlert12H`) | `Task` | Trưởng chi đại diện nhánh (US-47) |
 | `RoleChangedDomainEvent` | `Event` | `target_account_id`, fallback tra theo `target_member_id` |
+| `JoinRequestSubmittedDomainEvent` | `Event` | Trưởng tộc (`ROLE_CLAN_HEAD`), Quản trị viên (`ROLE_ADMIN`) và Trưởng chi của nhánh mục tiêu (khử trùng lặp, US-17) |
+| `JoinRequestReviewedDomainEvent` | `Event` | Tài khoản của người nộp đơn gia nhập (`accountId`, US-17) |
+| `RegistrationReviewedDomainEvent` | `Event` | Tài khoản của `representativeMemberId` (US-06) |
 | `CashContributionServiceImpl#recordCashContribution` | `Finance` | Tài khoản của người nộp (bỏ qua nếu thành viên chưa có tài khoản) |
 
 Mỗi thông báo được ghi **độc lập**: một người nhận lỗi không chặn những người còn lại (`notifyQuietly`).
@@ -344,7 +350,7 @@ Nếu `provider=fcm` nhưng thiếu `project-id` hoặc file không đọc đư�
 | 10 | `POST /api/v1/notifications/device-tokens` `{fcmToken, platform}` | **201** `{tokenId, platform}` |
 | 11 | `POST /api/v1/notifications/device-tokens` `{fcmToken:"   "}` | **400** (Bean Validation) |
 | 12 | `POST /api/v1/notifications/device-tokens` `platform:"Symbian"` | **400** |
-| 13 | `DELETE /api/v1/notifications/device-tokens?fcmToken=…` | **200**, `is_active = false` |
+| 13 | `DELETE /api/v1/notifications/device-tokens` `{"fcmToken":"…"}` | **200**, `is_active = false` |
 | 14 | `POST /api/v1/notifications` (sai verb) | **405** |
 
 ### 5.3. Kịch bản kiểm thử E2E bằng cURL
@@ -380,8 +386,9 @@ curl -s -X PATCH "$BASE/notifications/read-all" -H "Authorization: Bearer $TOKEN
 curl -s -X PATCH "$BASE/notifications/read-all?category=Finance" -H "Authorization: Bearer $TOKEN"
 
 # 8) Huỷ đăng ký thiết bị (logout)
-curl -s -X DELETE "$BASE/notifications/device-tokens?fcmToken=fcm-demo-token-001" \
-  -H "Authorization: Bearer $TOKEN"
+curl -s -X DELETE "$BASE/notifications/device-tokens" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"fcmToken":"fcm-demo-token-001"}'
 ```
 
 **Ghi chú kiểm thử trên DB dev dùng chung:** các lời gọi `POST`/`PATCH` ở trên **có ghi dữ liệu thật**. Để kiểm chứng luồng thành công mà không để lại rác, dùng các test integration (`@Transactional` + rollback) trong §5.4; chỉ dùng cURL cho các nhánh lỗi (`401`, `400`, `404`) hoặc sau khi đã chấp nhận dữ liệu demo.

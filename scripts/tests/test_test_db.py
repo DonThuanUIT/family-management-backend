@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import importlib.util
 import json
 import io
@@ -542,7 +543,98 @@ class ArtifactIdentityTests(unittest.TestCase):
                     launcher.prepare_artifacts("regression")
 
 
+    def test_contract_fixture_credentials_are_audited_even_with_old_mtime(self):
+        relative = "build/api01b/fixtures/" + self.manifest["runId"] + "/facts.json"
+        def child(*args):
+            self.result(suite="openapi-contract")
+            self.write(relative, self.password.encode("utf-16-be"), timestamp=1)
+            return 0
+        with self.assertRaises(launcher.SafetyError):
+            self.run_child(child, "openapi-contract")
+        self.assertEqual("BLOCKED", self.status("openapi-contract")["status"])
+
+    def test_contract_fixture_token_pattern_is_audited_with_old_mtime(self):
+        def child(*args):
+            self.result(suite="openapi-contract")
+            self.write("build/api01b/fixtures/" + self.manifest["runId"] + "/facts.json", b"ghp_" + b"x" * 24, timestamp=1)
+            return 0
+        with self.assertRaises(launcher.SafetyError):
+            self.run_child(child, "openapi-contract")
+        self.assertEqual("BLOCKED", self.status("openapi-contract")["status"])
+
+    def test_contract_private_and_fixture_directories_are_not_reused(self):
+        for relative in ["build/openapi/", "build/api01b/fixtures/"]:
+            with self.subTest(root=relative):
+                old = self.write(relative + self.manifest["runId"] + "/old.json", b"{}")
+                with patch.object(launcher, "run_gradle") as child:
+                    with self.assertRaises(launcher.SafetyError):
+                        launcher.run_verified(self.manifest_path, "docker", self.password, "openapi-contract")
+                    child.assert_not_called()
+                self.assertEqual("BLOCKED", self.status("openapi-contract")["status"])
+                old.unlink()
+                old.parent.rmdir()
+
+    def test_clean_contract_receipt_covers_both_private_output_roots(self):
+        private = "build/openapi/" + self.manifest["runId"] + "/openapi.json"
+        fixture = "build/api01b/fixtures/" + self.manifest["runId"] + "/facts.json"
+        def child(*args):
+            self.result(suite="openapi-contract")
+            self.write(private, b"{}", timestamp=1)
+            self.write(fixture, b"{}", timestamp=1)
+            return 0
+        self.assertEqual(0, self.run_child(child, "openapi-contract"))
+        receipt = self.status("openapi-contract")
+        self.assertEqual("isolated-current-invocation", receipt["provenance"])
+        self.assertIn(private, receipt["files"])
+        self.assertIn(fixture, receipt["files"])
+
+
+    def test_wire_credential_and_token_patterns_fail_closed_in_own_root(self):
+        suite="openapi-settlement-wire";relative="build/api01b/diagnostic-verification-r4/form/runtime/"+self.manifest["runId"]+"/case.json"
+        for payload in [self.password.encode("utf-16-be"), b"ghp_"+b"x"*24]:
+            def child(*args):
+                self.result(suite=suite);self.write(relative,payload,timestamp=1);return 0
+            with self.assertRaises(launcher.SafetyError):self.run_child(child,suite)
+            self.assertEqual("BLOCKED",self.status(suite)["status"])
+            (self.root/relative).unlink();(self.root/relative).parent.rmdir()
+
+    def test_wire_current_provenance_and_failed_child_audit(self):
+        suite="openapi-settlement-wire";relative="build/api01b/diagnostic-verification-r4/form/runtime/"+self.manifest["runId"]+"/case.json"
+        def child(*args):
+            self.result(suite=suite);self.write(relative,b"{}",timestamp=1);return 7
+        self.assertEqual(7,self.run_child(child,suite));receipt=self.status(suite)
+        self.assertEqual("PASS",receipt["status"]);self.assertEqual("isolated-current-invocation",receipt["provenance"])
+        self.assertIn(relative,receipt["files"])
+        # Audit PASS does not mean fixture success; child failure is retained separately.
+        (self.root/relative).write_bytes(b"changed")
+        self.assertNotEqual(receipt["files"][relative],launcher.hashlib.sha256((self.root/relative).read_bytes()).hexdigest())
+
+    def test_wire_stale_own_root_rejected_before_child(self):
+        suite="openapi-settlement-wire";relative="build/api01b/diagnostic-verification-r4/form/runtime/"+self.manifest["runId"]+"/old.json"
+        self.write(relative,b"{}")
+        with patch.object(launcher,"run_gradle") as child:
+            with self.assertRaises(launcher.SafetyError):launcher.run_verified(self.manifest_path,"docker",self.password,suite)
+            child.assert_not_called()
+
+
 class OpenApiLauncherTests(unittest.TestCase):
+    def test_contract_verification_is_fixed_private_action(self):
+        image = next(iter(launcher.APPROVED_IMAGES))
+        with patch.object(sys, "argv", ["test-db.py", "verify-openapi-contract", "--image", image]), patch.object(launcher, "run_local", return_value=7) as run:
+            self.assertEqual(7, launcher.main())
+            run.assert_called_once_with("openapi-contract", image)
+        with patch.object(launcher, "capture", return_value=subprocess.CompletedProcess([], 0, "", "")) as call, patch("builtins.print"):
+            launcher.run_gradle(Path("run.json"), "docker", "a"*64, "openapi-contract")
+            self.assertIn("openApiContractParityTest", call.call_args.args[0])
+            self.assertNotIn("test", call.call_args.args[0])
+
+
+    def test_contract_action_rejects_arbitrary_task_and_public_suite(self):
+        for args in (["verify-openapi-contract", "--task", "bootRun"], ["run", "--suite", "openapi-contract"]):
+            with self.subTest(args=args), patch.object(sys, "argv", ["test-db.py", *args]), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                launcher.main()
+
+
     def test_private_candidate_is_credential_audited_before_password_disposal(self):
         fixture = DisposablePolicyTest()
         fixture.setUp()
@@ -579,6 +671,281 @@ class OpenApiLauncherTests(unittest.TestCase):
     def test_generation_is_not_a_public_ci_suite(self):
         with patch.object(sys, "argv", ["test-db.py", "run", "--suite", "openapi"]), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             launcher.main()
+
+
+class SettlementWireLauncherTests(unittest.TestCase):
+    def test_fixed_wire_action_and_offline_task_only(self):
+        image=next(iter(launcher.APPROVED_IMAGES))
+        with patch.object(sys,"argv",["test-db.py","verify-openapi-settlement-wire","--image",image]), patch.object(launcher,"run_local",return_value=7) as run:
+            self.assertEqual(7,launcher.main());run.assert_called_once_with("openapi-settlement-wire",image)
+        with patch.object(launcher,"capture",return_value=subprocess.CompletedProcess([],0,"","")) as call, patch("builtins.print"):
+            launcher.run_gradle(Path("run.json"),"docker","a"*64,"openapi-settlement-wire")
+            args=call.call_args.args[0]
+            self.assertIn("openApiSettlementWireTest",args);self.assertIn("--offline",args)
+            for forbidden in ["bootRun","test","openApiContractParityTest"]:self.assertNotIn(forbidden,args)
+
+    def test_wire_rejects_all_arbitrary_targets_and_public_suite(self):
+        for args in [["verify-openapi-settlement-wire","--image",next(iter(launcher.APPROVED_IMAGES)),flag,"anything"] for flag in ["--task","--command","--tests","--suite"]]+[["run","--suite","openapi-settlement-wire"],["verify-openapi-settlement-wire"]]:
+            with self.subTest(args=args),patch.object(sys,"argv",["test-db.py",*args]),redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):launcher.main()
+
+    def test_wire_local_image_missing_never_downloads(self):
+        calls=[]
+        def command(args,**kwargs):
+            calls.append(args)
+            if "image" in args and "inspect" in args:raise launcher.SafetyError("Synthetic local image unavailable")
+            return ""
+        with patch.object(launcher.shutil,"which",return_value="docker"),patch.object(launcher,"validate_local_context"),patch.object(launcher,"command",side_effect=command),patch.object(launcher,"block_artifacts"):
+            with self.assertRaises(launcher.SafetyError):launcher.run_local("openapi-settlement-wire",next(iter(launcher.APPROVED_IMAGES)))
+        self.assertFalse(any("pull" in c for c in calls))
+
+    def test_wire_evidence_uses_new_root_and_same_credential_kernel(self):
+        suite="openapi-settlement-wire";run="a"*16
+        roots=launcher.report_directories(suite,run)
+        self.assertEqual(launcher.ROOT/"build/api01b/diagnostic-verification-r4/form/runtime"/run,roots[-1])
+        self.assertFalse(any("build/openapi" in str(r).replace(chr(92),"/") for r in roots))
+
+
+class FormDiagnosticProtocolTests(unittest.TestCase):
+    def test_timeout_failure_survives_successful_cleanup_without_private_exception(self):
+        trace=launcher.new_form_evidence()
+        with patch.object(launcher,'FORM_TRACE',trace):
+            with self.assertRaises(subprocess.TimeoutExpired):launcher.form_call('run_gradle','CHILD_EXECUTION',lambda:(_ for _ in ()).throw(subprocess.TimeoutExpired(['private-command-canary'],1)))
+            launcher.form_call('run_local','CONTAINER_CLEANUP',lambda:None);launcher.form_note(containerAbsence='PASS')
+            with self.assertRaises(launcher.SafetyError):launcher.form_call('run_local','NETWORK_CLEANUP',lambda:(_ for _ in ()).throw(launcher.SafetyError('private-detail-canary')))
+        self.assertEqual('CHILD_TIMEOUT',trace['guard']);self.assertEqual('FAIL',trace['state']);self.assertEqual('PASS',trace['containerAbsence']);self.assertEqual('FAIL',trace['networkAbsence']);self.assertNotIn('canary',json.dumps(trace));launcher.validate_form_evidence(trace)
+    def test_junit_failure_classification_exports_only_fixed_ids_and_counts(self):
+        import xml.etree.ElementTree as ET
+        suite=ET.fromstring('<testsuite tests="1" failures="1" errors="0" skipped="0"><testcase><failure message="Failed to load ApplicationContext private-response-canary">private body</failure></testcase></testsuite>')
+        trace=launcher.new_form_evidence()
+        with patch.object(launcher,'FORM_TRACE',trace):launcher.form_junit_observations([suite])
+        self.assertEqual(1,trace['tests']);self.assertEqual(1,trace['failures']);self.assertEqual(['JUNIT_CONTEXT_FAILURE'],trace['assertionIds']);self.assertNotIn('private',json.dumps(trace))
+    def test_launcher_failure_emits_one_safe_record_and_keeps_failure_nonzero(self):
+        def fail(*args):launcher.form_note(function='run_verified',guard='REPORT_AUDIT',state='FAIL',artifactAudit='FAIL');raise launcher.SafetyError('private-canary')
+        stdout=io.StringIO()
+        with patch.object(launcher,'_run_local',side_effect=fail),redirect_stdout(stdout):
+            with self.assertRaises(launcher.SafetyError):launcher.run_local('openapi-settlement-wire','pinned')
+        lines=[line for line in stdout.getvalue().splitlines() if line.startswith('CI03_FORM_DIAGNOSTIC ')]
+        self.assertEqual(1,len(lines));value=json.loads(lines[0][len('CI03_FORM_DIAGNOSTIC '):]);self.assertEqual('REPORT_AUDIT',value['guard']);self.assertEqual('FAIL',value['artifactAudit']);self.assertNotIn('private-canary',stdout.getvalue());self.assertIsNone(launcher.FORM_TRACE)
+    def test_reported_java_fixture_locations_are_bounded_source_lines_only(self):
+        import xml.etree.ElementTree as ET
+        suite=ET.fromstring('<testsuite tests="1" failures="1" errors="0" skipped="0"><testcase><failure>at com.familyfund.openapi.OpenApiSettlementWireTest.verifyState(OpenApiContractParityTest.java:1055) private-body-canary</failure></testcase></testsuite>')
+        trace=launcher.new_form_evidence()
+        with patch.object(launcher,'FORM_TRACE',trace):launcher.form_junit_observations([suite])
+        self.assertEqual([1055],trace['javaFixtureLines']);self.assertNotIn('private-body',json.dumps(trace))
+    def test_offline_cache_refusal_has_a_fixed_category_without_dependency_names(self):
+        trace=launcher.new_form_evidence();output=io.StringIO()
+        result=subprocess.CompletedProcess([],1,stdout='No cached version of private-dependency-canary available for offline mode',stderr='')
+        with patch.object(launcher,'FORM_TRACE',trace),patch.object(launcher,'capture',return_value=result),redirect_stdout(output):
+            self.assertEqual(1,launcher.run_gradle(Path('manifest'),'docker','synthetic-password','openapi-settlement-wire'))
+        self.assertEqual('CHILD_NONZERO',trace['guard']);self.assertIn('GRADLE_OFFLINE_CACHE_MISS',trace['assertionIds']);self.assertNotIn('private-dependency',json.dumps(trace))
+    def test_strict_schema_cannot_relabel_missing_receipt_or_unknown_cleanup_as_success(self):
+        import copy
+        original=launcher.new_form_evidence()
+        for key,value in [('privatePath','unreviewed'),('processExit',True),('tests',100001),('assertionIds',['raw message']),('state','PASS')]:
+            record=copy.deepcopy(original);record[key]=value
+            with self.subTest(key=key),self.assertRaises(launcher.SafetyError):launcher.validate_form_evidence(record)
+
+
+class NestedContextDiagnosticTests(unittest.TestCase):
+    def test_nested_chain_classifies_deepest_available_without_messages_or_paths(self):
+        text='java.lang.IllegalStateException: Failed to load ApplicationContext private-canary\nCaused by: org.springframework.beans.factory.BeanCreationException: private-url-canary\nCaused by: org.springframework.beans.factory.UnsatisfiedDependencyException: private-path-canary\nCaused by: org.postgresql.util.PSQLException: private-db-canary'
+        value=launcher.nested_exception_observations(text)
+        self.assertEqual(4,value['depth']);self.assertEqual('DATABASE_CONNECTIVITY',value['deepestCategory']);self.assertFalse(value['truncated'])
+        self.assertNotIn('canary',json.dumps(value));self.assertNotIn('PSQLException',json.dumps(value));launcher.validate_nested_evidence(value)
+        self.assertEqual(value,launcher.nested_exception_observations(text.replace('private-db-canary','different-private-body')))
+    def test_each_requested_category_and_fixed_source_guard_is_bounded(self):
+        cases=[('BeanDefinitionStoreException','TEST_CONFIGURATION'),('BeanCreationException','BEAN_CREATION'),('UnsatisfiedDependencyException','DEPENDENCY_INJECTION'),('MockitoInitializationException','MOCKITO_INITIALIZATION'),('PSQLException','DATABASE_CONNECTIVITY'),('FlywayMigrateException','MIGRATION'),('WebServerException','TOMCAT_STARTUP'),('BindException','LOOPBACK_BIND'),('AccessDeniedException','FILESYSTEM'),('UnsatisfiedLinkError','NATIVE_JVM'),('PrivateUnknownException','UNKNOWN_STARTUP')]
+        for cls,expected in cases:
+            with self.subTest(cls=cls):self.assertEqual(expected,launcher.nested_exception_observations('synthetic.'+cls+': private-canary')['deepestCategory'])
+        for phrase,guard,expected in launcher.NESTED_SOURCE_GUARDS:
+            value=launcher.nested_exception_observations('java.lang.IllegalStateException: '+phrase)
+            self.assertEqual(guard,value['chain'][0]['guard']);self.assertEqual(expected,value['deepestCategory'])
+    def test_deepest_unknown_is_not_replaced_by_outer_known_category(self):
+        value=launcher.nested_exception_observations('org.springframework.beans.factory.BeanCreationException: outer\nCaused by: private.UnclassifiedException: canary')
+        self.assertEqual('UNKNOWN_STARTUP',value['deepestCategory']);self.assertEqual('BEAN_CREATION',value['chain'][0]['category'])
+    def test_chain_depth_byte_bounds_and_hash_are_strict(self):
+        value=launcher.nested_exception_observations('\nCaused by: java.lang.IllegalStateException: x'*30)
+        self.assertEqual(16,value['depth']);self.assertTrue(value['truncated'])
+        self.assertTrue(launcher.nested_exception_observations('x'*262145)['truncated'])
+        import copy
+        for key,bad in [('depth',True),('truncated',1),('privateMessage','canary'),('chainSha256','a'*64),('deepestCategory','INVENTED')]:
+            item=copy.deepcopy(value);item[key]=bad
+            with self.subTest(key=key),self.assertRaises(launcher.SafetyError):launcher.validate_nested_evidence(item)
+    def test_audited_junit_records_nested_category_and_preserves_failure(self):
+        import xml.etree.ElementTree as ET
+        suite=ET.fromstring('<testsuite tests="1" failures="1" errors="0" skipped="0"><testcase><failure message="Failed to load ApplicationContext">java.lang.IllegalStateException: context\nCaused by: java.lang.IllegalStateException: CI-01: verified disposable database required; use scripts/test-db.py</failure></testcase></testsuite>')
+        trace=launcher.new_form_evidence()
+        with patch.object(launcher,'FORM_TRACE',trace):launcher.form_junit_observations([suite])
+        self.assertEqual('ISOLATED_DATABASE_POLICY',trace['nestedCause']['deepestCategory']);self.assertEqual(1,trace['failures']);self.assertEqual('UNKNOWN',trace['contextStarted'])
+    def test_lifecycle_requires_exact_audited_phase_receipts_and_never_guesses(self):
+        trace=launcher.new_form_evidence();run='a'*16;prefix='build/api01b/diagnostic-verification-r4/form/runtime/'+run+'/'
+        with patch.object(launcher,'FORM_TRACE',trace):
+            launcher.form_report_observations({prefix+'phase-context-started.json':b'{"phase":"WRONG"}'},run)
+            self.assertEqual('UNKNOWN',trace['contextStarted'])
+            launcher.form_report_observations({prefix+'phase-context-started.json':b'{"phase":"CONTEXT_STARTED"}',prefix+'phase-test-entered.json':b'{"phase":"TEST_METHOD_ENTERED"}',prefix+'phase-http-executed.json':b'{"phase":"HTTP_RESPONSE_OBSERVED"}'},run)
+        self.assertTrue(all(trace[k]=='OBSERVED' for k in ('contextStarted','testMethodEntered','httpFixtureExecuted')))
+
+
+class PrivateHelperConfigurationTests(unittest.TestCase):
+    def fixture(self,root):
+        sdk=root/'build/api01b/ci-toolchains/python';(sdk/'bin').mkdir(parents=True);(sdk/'lib').mkdir()
+        exe=sdk/'bin/python3.14';lib=sdk/'lib/libpython3.14.so.1.0';exe.write_bytes(b'synthetic-executable');lib.write_bytes(b'synthetic-library')
+        values={'FM_TEST_HELPER_MODE':'PINNED_PRIVATE_V1','FM_TEST_HELPER_ROOT':str(sdk),'FM_TEST_HELPER_EXECUTABLE':str(exe),'FM_TEST_HELPER_LIBRARY':str(lib),'FM_TEST_HELPER_INVOCATION':'123-1'}
+        return values,exe,lib
+    def test_helper_metadata_requires_exact_containment_and_both_pins(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);values,exe,lib=self.fixture(root);eh=hashlib.sha256(exe.read_bytes()).hexdigest();lh=hashlib.sha256(lib.read_bytes()).hexdigest()
+            self.assertEqual(values,launcher.helper_configuration(values,root,eh,lh));self.assertEqual({},launcher.helper_configuration({},root))
+            for key in values:
+                bad=dict(values);bad.pop(key)
+                with self.subTest(key=key),self.assertRaises(launcher.HelperRefusal):launcher.helper_configuration(bad,root,eh,lh)
+            for first,second,reason in [('0'*64,lh,'HELPER_EXECUTABLE_IDENTITY'),(eh,'0'*64,'HELPER_LIBRARY_IDENTITY')]:
+                with self.assertRaises(launcher.HelperRefusal) as error:launcher.helper_configuration(values,root,first,second)
+                self.assertEqual(reason,error.exception.reason)
+            for key in ('FM_TEST_HELPER_ROOT','FM_TEST_HELPER_EXECUTABLE','FM_TEST_HELPER_LIBRARY','FM_TEST_HELPER_INVOCATION'):
+                bad=dict(values);bad[key]='private-canary:arbitrary'
+                with self.subTest(key=key),self.assertRaises(launcher.HelperRefusal):launcher.helper_configuration(bad,root,eh,lh)
+    @unittest.skipUnless(os.name=='posix','POSIX symlink metadata refusal')
+    def test_redirected_executable_and_ancestor_are_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);values,exe,lib=self.fixture(root);saved=exe.with_name('saved');exe.rename(saved);exe.symlink_to(saved)
+            with self.assertRaises(launcher.HelperRefusal) as error:launcher.helper_configuration(values,root,'a'*64,'b'*64)
+            self.assertEqual('HELPER_REDIRECTED',error.exception.reason)
+            exe.unlink();saved.rename(exe);directory=exe.parent;real=directory.with_name('real');directory.rename(real);directory.symlink_to(real,target_is_directory=True)
+            with self.assertRaises(launcher.HelperRefusal) as error:launcher.helper_configuration(values,root,'a'*64,'b'*64)
+            self.assertEqual('HELPER_REDIRECTED',error.exception.reason)
+    def test_all_java_policy_identifiers_survive_without_unrestricted_text(self):
+        import xml.etree.ElementTree as ET
+        for reason in launcher.POLICY_REASONS:
+            trace=launcher.new_form_evidence();suite=ET.fromstring('<testsuite tests="1" failures="1" errors="0" skipped="0"><testcase><failure>java.lang.IllegalStateException: CI05_POLICY '+reason+' EXIT 127 private-canary</failure></testcase></testsuite>')
+            with patch.object(launcher,'FORM_TRACE',trace):launcher.form_junit_observations([suite])
+            self.assertEqual([reason],trace['policyReasons']);self.assertEqual(127,trace['policyExit']);self.assertNotIn('canary',json.dumps(trace));launcher.validate_form_evidence(trace)
+        bad=launcher.new_form_evidence();bad['policyReasons']=['private-canary']
+        with self.assertRaises(launcher.SafetyError):launcher.validate_form_evidence(bad)
+    def test_child_forwarding_is_metadata_only_and_keeps_loader_guard(self):
+        values={'FM_TEST_HELPER_MODE':'invalid-private-canary'}
+        with patch.dict(os.environ,values,clear=True),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+        with patch.dict(os.environ,{'LD_PRELOAD':'private-canary','DB_PASSWORD':'private-canary'},clear=True), PythonEnvironmentProfileTests().standard_identity():
+            self.assertEqual({},launcher.child_environment())
+
+
+
+
+class PythonEnvironmentProfileTests(unittest.TestCase):
+    """Synthetic profile boundaries are separate from actual interpreter-startup checks."""
+    def standard_identity(self):
+        from contextlib import ExitStack
+        stack=ExitStack()
+        for name in ('executable','prefix','exec_prefix'):
+            stack.enter_context(patch.object(launcher.sys,name,'/synthetic-standard-python/'+name))
+        return stack
+
+    def test_standard_drops_setup_python_loader_and_all_unreviewed_loader_values(self):
+        for value in ('/opt/hostedtoolcache/Python/3.12.16/x64/lib','/unreviewed','/one:/two','relative','synthetic\nINJECT=value',''):
+            with self.subTest(value=value),self.standard_identity(),patch.dict(os.environ,{'PATH':'standard-path','LD_LIBRARY_PATH':value,'LD_PRELOAD':'private-canary','DB_PASSWORD':'private-canary'},clear=True):
+                env=launcher.child_environment()
+                self.assertEqual({'PATH':'standard-path'},env)
+
+    def test_actual_standard_child_python_starts_without_ambient_loader(self):
+        if launcher.interpreter_uses_private_root(launcher.private_python_root()):
+            self.skipTest('Actual standard startup belongs to permanent CI; this process is private qualification')
+        with patch.dict(os.environ,{'LD_LIBRARY_PATH':'/opt/hostedtoolcache/Python/3.12.16/x64/lib','DB_PASSWORD':'private-canary'}):
+            env=launcher.child_environment()
+        result=launcher.capture([sys.executable,'-I','-c','import os,json,platform;print(json.dumps({"version":platform.python_version(),"loader":os.getenv("LD_LIBRARY_PATH"),"secret":os.getenv("DB_PASSWORD")}))'],env=env,timeout=20)
+        self.assertEqual(0,result.returncode)
+        observed=json.loads(result.stdout);self.assertEqual(None,observed['loader']);self.assertEqual(None,observed['secret'])
+
+    def test_bootstrap_is_explicit_before_activation_not_an_already_private_interpreter(self):
+        source=Path(launcher.__file__).resolve().parents[1];q=json.loads((source/'ci/api01b-inputs.json').read_text('utf-8'))['qualification']
+        env={launcher.PYTHON_PROFILE_KEY:launcher.PYTHON_BOOTSTRAP,'LD_LIBRARY_PATH':'/opt/hostedtoolcache/Python/3.12.16/x64/lib','GITHUB_ACTIONS':'true','RUNNER_ENVIRONMENT':'github-hosted','GITHUB_EVENT_NAME':'push','GITHUB_REPOSITORY':q['repository'],'GITHUB_REF':q['ref'],'GITHUB_SHA':'a'*40,'API01B_SOURCE_COMMIT':'b'*40,'API01B_SOURCE_TREE':'c'*40,'API01B_SOURCE':'d'*64,'API01B_POLICY':'e'*64}
+        with self.standard_identity(),patch.dict(os.environ,env,clear=True):
+            child=launcher.child_environment();self.assertEqual(launcher.PYTHON_BOOTSTRAP,child[launcher.PYTHON_PROFILE_KEY]);self.assertNotIn('LD_LIBRARY_PATH',child)
+            for key,value in [('GITHUB_EVENT_NAME','pull_request'),('API01B_SOURCE','bad'),('GITHUB_REF','refs/heads/main'),('FM_TEST_HELPER_MODE','PINNED_PRIVATE_V1')]:
+                with self.subTest(key=key),patch.dict(os.environ,{key:value}),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+
+    def fixture(self,root):
+        return PrivateHelperConfigurationTests.fixture(self,root)
+
+    def private_model(self,root,values,exe,lib):
+        from contextlib import ExitStack
+        stack=ExitStack();stack.enter_context(patch.object(launcher,'__file__',str(root/'scripts/test-db.py')))
+        stack.enter_context(patch.object(launcher,'HELPER_EXE_SHA',hashlib.sha256(exe.read_bytes()).hexdigest()))
+        stack.enter_context(patch.object(launcher,'HELPER_LIB_SHA',hashlib.sha256(lib.read_bytes()).hexdigest()))
+        stack.enter_context(patch.object(launcher.sys,'executable',str(exe)))
+        for name in ('prefix','exec_prefix'):stack.enter_context(patch.object(launcher.sys,name,values['FM_TEST_HELPER_ROOT']))
+        stack.enter_context(patch.object(launcher,'private_python_runtime_identity'))
+        stack.enter_context(patch.dict(os.environ,{**values,launcher.PYTHON_PROFILE_KEY:launcher.PYTHON_ACTIVE,'LD_LIBRARY_PATH':str(lib.parent)},clear=True))
+        return stack
+
+    def test_private_active_and_helper_propagate_only_reviewed_library_and_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp).resolve();values,exe,lib=self.fixture(root)
+            with self.private_model(root,values,exe,lib):
+                child=launcher.child_environment();self.assertEqual(str(lib.parent),child['LD_LIBRARY_PATH']);self.assertEqual(launcher.PYTHON_ACTIVE,child[launcher.PYTHON_PROFILE_KEY])
+                for key,value in values.items():self.assertEqual(value,child[key])
+                os.environ.pop(launcher.PYTHON_PROFILE_KEY)
+                self.assertEqual(launcher.PYTHON_ACTIVE,launcher.child_environment()[launcher.PYTHON_PROFILE_KEY]) # Complete Java helper metadata is explicit helper identity evidence.
+
+    def test_private_missing_partial_mixed_and_downgraded_configuration_is_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp).resolve();values,exe,lib=self.fixture(root)
+            with self.private_model(root,values,exe,lib):
+                original=dict(os.environ)
+                for key in values:
+                    bad=dict(original);bad.pop(key)
+                    with self.subTest(missing=key),patch.dict(os.environ,bad,clear=True),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+                for marker in ('STANDARD','',launcher.PYTHON_BOOTSTRAP):
+                    with patch.dict(os.environ,{launcher.PYTHON_PROFILE_KEY:marker}),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+                with patch.dict(os.environ,{'GITHUB_RUN_ID':'999','GITHUB_RUN_ATTEMPT':'1'}),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+                for key in (*launcher.HELPER_KEYS,launcher.PYTHON_PROFILE_KEY):os.environ.pop(key,None)
+                with self.assertRaises(launcher.HelperRefusal):launcher.child_environment() # Interpreter remains private, even if every marker is deleted.
+
+    def test_private_loader_search_lists_identity_changes_and_mutation_are_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp).resolve();values,exe,lib=self.fixture(root)
+            with self.private_model(root,values,exe,lib):
+                for value in ('',str(lib.parent)+os.pathsep+'/unreviewed','/unreviewed',str(lib.parent)+'\nINJECT=canary'):
+                    with self.subTest(value=value),patch.dict(os.environ,{'LD_LIBRARY_PATH':value}),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+                for key,value in [('FM_TEST_HELPER_EXECUTABLE',str(exe)+'-other'),('FM_TEST_HELPER_LIBRARY',str(lib)+'-other')]:
+                    with patch.dict(os.environ,{key:value}),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+                original=lib.read_bytes();lib.write_bytes(original+b'changed')
+                with self.assertRaises(launcher.HelperRefusal) as error:launcher.child_environment()
+                self.assertEqual('HELPER_LIBRARY_IDENTITY',error.exception.reason);lib.write_bytes(original)
+                exe.write_bytes(exe.read_bytes()+b'changed')
+                with self.assertRaises(launcher.HelperRefusal) as error:launcher.child_environment()
+                self.assertEqual('HELPER_EXECUTABLE_IDENTITY',error.exception.reason)
+
+
+    def test_synthetic_private_runtime_proof_rejects_wrong_interpreter_prefix_version_and_maps(self):
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        import platform
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp).resolve();values,exe,lib=self.fixture(root)
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(launcher,'os',SimpleNamespace(name='posix')))
+                for name,value in [('system','Linux'),('machine','x86_64'),('python_implementation','CPython'),('python_version','3.14.8')]:stack.enter_context(patch.object(platform,name,return_value=value))
+                stack.enter_context(patch.object(launcher.sys,'executable',str(exe)))
+                stack.enter_context(patch.object(launcher.sys,'prefix',str(exe.parent.parent)))
+                stack.enter_context(patch.object(launcher.sys,'exec_prefix',str(exe.parent.parent)))
+                maps=stack.enter_context(patch.object(Path,'read_text',return_value='mapped '+str(lib)))
+                launcher.private_python_runtime_identity(values)
+                for name in ('executable','prefix','exec_prefix'):
+                    with self.subTest(identity=name),patch.object(launcher.sys,name,'/synthetic-wrong-runtime'),self.assertRaises(launcher.HelperRefusal):launcher.private_python_runtime_identity(values)
+                for name,value in [('system','Windows'),('machine','aarch64'),('python_implementation','Other'),('python_version','3.12.16')]:
+                    with self.subTest(identity=name),patch.object(platform,name,return_value=value),self.assertRaises(launcher.HelperRefusal):launcher.private_python_runtime_identity(values)
+                maps.return_value='mapped /synthetic-other/libpython3.14.so.1.0'
+                with self.assertRaises(launcher.HelperRefusal):launcher.private_python_runtime_identity(values)
+
+    def test_actual_private_interpreter_cannot_downgrade_or_start_without_identity(self):
+        if not launcher.interpreter_uses_private_root(launcher.private_python_root()):
+            self.skipTest('Requires actual approved native private interpreter; synthetic guards covered separately')
+        current=dict(os.environ)
+        for key in (*launcher.HELPER_KEYS,launcher.PYTHON_PROFILE_KEY):current.pop(key,None)
+        with patch.dict(os.environ,current,clear=True),self.assertRaises(launcher.HelperRefusal):launcher.child_environment()
+        env=launcher.child_environment()
+        result=launcher.capture([sys.executable,'-I','-c','import platform;print(platform.python_version())'],env=env,timeout=20)
+        self.assertEqual(0,result.returncode);self.assertEqual('3.14.8',result.stdout.strip())
 
 
 if __name__ == "__main__":

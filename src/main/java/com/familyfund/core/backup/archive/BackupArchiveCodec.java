@@ -31,6 +31,8 @@ import java.util.zip.GZIPOutputStream;
 @Component
 public final class BackupArchiveCodec {
 
+    public static final long DEFAULT_MAX_UNCOMPRESSED_BYTES = 512L * 1024 * 1024;
+
     private final ObjectMapper mapper;
 
     public BackupArchiveCodec(ObjectMapper mapper) {
@@ -62,8 +64,24 @@ public final class BackupArchiveCodec {
     }
 
     public byte[] gunzip(byte[] compressed) {
-        try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
-            return in.readAllBytes();
+        return gunzip(compressed, DEFAULT_MAX_UNCOMPRESSED_BYTES);
+    }
+
+    public byte[] gunzip(byte[] compressed, long maxUncompressedBytes) {
+        try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(compressed));
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            long totalRead = 0L;
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                totalRead += read;
+                if (totalRead > maxUncompressedBytes) {
+                    throw new AesGcmArchiveCipher.BackupException(
+                            "Nội dung sau giải nén vượt quá giới hạn cho phép (" + maxUncompressedBytes + " byte)");
+                }
+                out.write(buffer, 0, read);
+            }
+            return out.toByteArray();
         } catch (IOException e) {
             throw new AesGcmArchiveCipher.BackupException("Tệp sao lưu không phải gzip hợp lệ hoặc đã bị hỏng", e);
         }

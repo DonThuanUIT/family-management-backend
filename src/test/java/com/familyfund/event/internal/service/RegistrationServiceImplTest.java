@@ -131,7 +131,7 @@ class RegistrationServiceImplTest {
         attendee1Summary = new MemberSummaryDto(ATTENDEE_1_ID, "Nguyễn Văn Con Cả", CLAN_ID, null);
         attendee2Summary = new MemberSummaryDto(ATTENDEE_2_ID, "Nguyễn Thị Con Gái", CLAN_ID, null);
 
-        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
+        when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
         when(eventRepository.existsByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(true);
         when(genealogyQueryService.findMemberSummary(REP_MEMBER_ID)).thenReturn(Optional.of(repSummary));
         when(genealogyQueryService.findMemberSummary(ATTENDEE_1_ID)).thenReturn(Optional.of(attendee1Summary));
@@ -228,7 +228,7 @@ class RegistrationServiceImplTest {
         @Test
         @DisplayName("Should throw ResourceNotFoundException when event does not exist")
         void registerAttendees_eventNotFound() {
-            when(eventRepository.findByEventIdAndClanId("UNKNOWN_EVT", CLAN_ID)).thenReturn(Optional.empty());
+            when(eventRepository.findForRegistrationUpdate("UNKNOWN_EVT", CLAN_ID)).thenReturn(Optional.empty());
 
             RegisterAttendeesRequest request = new RegisterAttendeesRequest(null, 2, 0, 2, null, null, null);
 

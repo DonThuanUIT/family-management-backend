@@ -5,6 +5,7 @@ import com.familyfund.genealogy.internal.dto.request.AssignMemberRequest;
 import com.familyfund.genealogy.internal.dto.request.CreateMemberRequest;
 import com.familyfund.genealogy.internal.dto.request.MemberSearchCriteria;
 import com.familyfund.genealogy.internal.dto.request.UpdateLifeStatusRequest;
+import com.familyfund.genealogy.internal.dto.request.UpdateMemberDemographicsRequest;
 import com.familyfund.genealogy.internal.dto.response.MemberResponse;
 import com.familyfund.genealogy.internal.service.GenealogyService;
 import com.familyfund.genealogy.internal.service.MemberService;
@@ -31,6 +32,22 @@ public class MemberController {
 
     private final GenealogyService genealogyService;
     private final MemberService memberService;
+
+    @PutMapping("/api/v1/members/{memberId}/contact")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD')")
+    public ResponseEntity<ApiResponse<MemberResponse>> updateContact(@PathVariable String memberId,
+            @Valid @RequestBody com.familyfund.genealogy.internal.dto.request.UpdateMemberContactRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(memberService.updateContact(memberId, request), "Đã cập nhật liên lạc"));
+    }
+
+    @PutMapping("/api/v1/members/{memberId}/demographics")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD')")
+    public ResponseEntity<ApiResponse<MemberResponse>> updateDemographics(
+            @PathVariable String memberId,
+            @Valid @RequestBody UpdateMemberDemographicsRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(memberService.updateDemographics(memberId, request),
+                "Cập nhật nhân khẩu thành công"));
+    }
 
     /**
      * Creates a placeholder member profile inside the given branch of the current clan.

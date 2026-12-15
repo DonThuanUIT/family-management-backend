@@ -93,6 +93,8 @@ class MemberServiceImplLifeStatusTest {
     @BeforeEach
     void setUp() {
         TenantContext.setClanId(CLAN_ID);
+        lenient().when(clanRepository.findByIdForUpdate(CLAN_ID)).thenReturn(Optional.of(
+                com.familyfund.genealogy.internal.entity.Clan.builder().clanId(CLAN_ID).clanName("Synthetic clan").build()));
 
         testBranch = FamilyBranch.builder()
                 .branchId(BRANCH_ID)
@@ -111,7 +113,7 @@ class MemberServiceImplLifeStatusTest {
                 .branch(testBranch)
                 .build();
 
-        memberService = new MemberServiceImpl(
+        memberService = new MemberServiceImpl(org.mockito.Mockito.mock(com.familyfund.core.security.AccountAccess.class),
                 memberRepository,
                 branchRepository,
                 clanRepository,
@@ -122,7 +124,8 @@ class MemberServiceImplLifeStatusTest {
                 memberPrivacyPolicy,
                 genealogyQueryService,
                 lunarCalendarConverter,
-                eventPublisher
+                eventPublisher,
+                org.mockito.Mockito.mock(com.familyfund.genealogy.internal.security.MemberDemographicsAuthorization.class)
         );
     }
 

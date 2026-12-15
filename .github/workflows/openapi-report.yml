@@ -1,0 +1,355 @@
+name: OpenAPI manual governance report
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openapi-report-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  manual-contract-report:
+    if: github.repository == 'DonThuanUIT/family-management-backend'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+          check-latest: false
+      - name: Create private current-invocation storage
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/api01c-c1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 "$root"
+          mkdir -m 700 "$root/tools" "$root/home" "$root/private"
+          printf 'C1_ROOT=%s\nC1_REPO=%s\n' "$root" "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+      - name: Acquire qualified immutable runtime
+        id: acquire
+        run: |
+          set -euo pipefail
+          phase=C1_ACQUISITION_FAILED
+          trap 'rc=$?; printf "::error::%s\n" "$phase"; exit "$rc"' ERR
+          [[ "$(python -c 'import platform; print(platform.python_version())')" == '3.12.12' ]]
+          [[ "$(uname -m)" == 'x86_64' ]]
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 180 --max-filesize 67108864 \
+            'https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_amd64.tar.gz' \
+            -o "$C1_ROOT/tools/oasdiff_1.42.0_linux_amd64.tar.gz" > "$C1_ROOT/private/tool-acquisition.log" 2>&1
+          printf '38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462  %s\n' "$C1_ROOT/tools/oasdiff_1.42.0_linux_amd64.tar.gz" | sha256sum --check > "$C1_ROOT/private/tool-integrity.log" 2>&1
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 60 --max-filesize 2097152 \
+            'https://registry.npmjs.org/yaml/-/yaml-2.8.2.tgz' -o "$C1_ROOT/tools/yaml-2.8.2.tgz" > "$C1_ROOT/private/parser-acquisition.log" 2>&1
+          printf 'bf99551503fa80b353bab949227e18bd05f28b4f3117b593614f478e37c443b2  %s\n' "$C1_ROOT/tools/yaml-2.8.2.tgz" | sha256sum --check > "$C1_ROOT/private/parser-integrity.log" 2>&1
+          docker --context default pull 'redocly/cli@sha256:912aba196b6879cf69b872946c89db937ea4ef663670cfae5a1dc87f743978fc' > "$C1_ROOT/private/image-acquisition.log" 2>&1
+      - name: Compare immutable official manual contracts offline and audit C1 reports
+        id: compare
+        if: ${{ always() && env.C1_ROOT != '' }}
+        env:
+          C1_ACQUISITION: ${{ steps.acquire.outcome }}
+        run: |
+          set -euo pipefail
+          cat > "$C1_ROOT/adapter.py" <<'C1_ADAPTER_BODY'
+          """C1 immutable manual reporting adapter; no enforcement or generated inputs."""
+          import hashlib
+          import importlib.util
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import stat
+          import subprocess
+          import sys
+
+          TRUSTED = "01a0a19bbc853a0a4ec4ced310d889fbe31ed460"
+          HELPER = "71b8065c45ab15b4e02f84e40e4a2a779e6a48827df5172b49a8b1ac7af582d3"
+          POLICY = "e9d1a23e6cc8e49dcef8a36d61410f9265890e7d540583b2e1a1824eb85a4795"
+          ARCHIVE = "38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462"
+          BINARY = "72c03c2a10423f9f897d4eb68b60e21752da0bf92e3c211f4f54e2834e5cbe0c"
+          PARSER = "bf99551503fa80b353bab949227e18bd05f28b4f3117b593614f478e37c443b2"
+          REPO = "DonThuanUIT/family-management-backend"
+          FILES = {"result.json", "changes.json", "summary.md"}
+          SHA = re.compile(r"[a-f0-9]{40}\Z")
+          HEX = re.compile(r"[a-f0-9]{64}\Z")
+          SAFE_FAILURES = {"EVENT_REJECTED", "HISTORY_UNAVAILABLE", "HELPER_IDENTITY_FAILED", "ACQUISITION_FAILED", "RUNTIME_REJECTED", "INTERNAL_FAILURE"}
+          OUTCOMES = {"NON_BREAKING_DECLARED_CONTRACT", "BREAKING", "UNKNOWN", "VALIDATION_FAILED", "PROVENANCE_FAILED", "TOOL_FAILED", "AUDIT_FAILED"}
+
+          class Refused(Exception):
+              pass
+
+          def require(condition, code="EVENT_REJECTED"):
+              if not condition:
+                  raise Refused(code)
+
+          def digest(data):
+              return hashlib.sha256(data).hexdigest()
+
+          def canonical(value):
+              return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False) + "\n").encode()
+
+          def unique(pairs):
+              result = {}
+              for key, value in pairs:
+                  require(key not in result, "INTERNAL_FAILURE")
+                  result[key] = value
+              return result
+
+          def strict(data):
+              return json.loads(data, object_pairs_hook=unique, parse_constant=lambda value: require(False, "INTERNAL_FAILURE"))
+
+          def git(repo, *args):
+              env = {key: os.environ[key] for key in ("PATH", "SystemRoot", "WINDIR") if key in os.environ}
+              result = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(repo), *args], env=env, capture_output=True, timeout=15)
+              require(result.returncode == 0 and len(result.stdout) <= 8388608, "HISTORY_UNAVAILABLE")
+              return result.stdout
+
+          def blob(repo, revision, path):
+              require(isinstance(revision, str) and SHA.fullmatch(revision))
+              return git(repo, "show", revision + ":" + path)
+
+          def identity(event, env, repo):
+              require(env.get("GITHUB_REPOSITORY") == REPO and event.get("repository", {}).get("full_name") == REPO)
+              invocation = env.get("GITHUB_RUN_ID", "") + "-" + env.get("GITHUB_RUN_ATTEMPT", "")
+              require(re.fullmatch(r"[1-9][0-9]{0,19}-[1-9][0-9]{0,5}", invocation))
+              execution = env.get("GITHUB_SHA", "")
+              require(SHA.fullmatch(execution))
+              if env.get("GITHUB_EVENT_NAME") == "pull_request":
+                  pr = event.get("pull_request", {})
+                  number = event.get("number")
+                  require(type(number) is int and 0 < number < 100000000 and pr.get("number") == number)
+                  require(event.get("action") in {"opened", "synchronize", "reopened", "ready_for_review"})
+                  require(pr.get("base", {}).get("ref") == "main" and pr.get("base", {}).get("repo", {}).get("full_name") == REPO)
+                  base, candidate = pr.get("base", {}).get("sha", ""), pr.get("head", {}).get("sha", "")
+                  require(env.get("GITHUB_REF") == "refs/pull/" + str(number) + "/merge")
+                  mode = "PULL_REQUEST"
+                  require(isinstance(base, str) and isinstance(candidate, str) and SHA.fullmatch(base) and SHA.fullmatch(candidate))
+                  require(git(repo, "rev-list", "--parents", "-n", "1", execution).decode().split() == [execution, base, candidate])
+              else:
+                  # Only the separately authorized workflow-only qualification child supports push.
+                  require(env.get("GITHUB_EVENT_NAME") == "push" and env.get("GITHUB_REF") == "refs/heads/qualification/api01c-c1-reporting-r1")
+                  require(event.get("ref") == env["GITHUB_REF"] and event.get("after") == execution and event.get("deleted") is False)
+                  base, candidate = TRUSTED, env.get("C1_QUALIFICATION_SOURCE", "")
+                  require(SHA.fullmatch(candidate) and git(repo, "rev-list", "--parents", "-n", "1", execution).decode().split() == [execution, candidate])
+                  require(git(repo, "diff", "--name-only", candidate, execution).decode().splitlines() == [".github/workflows/openapi-c1-qualification.yml"])
+                  require(git(repo, "rev-list", "--parents", "-n", "1", candidate).decode().split() == [candidate, base])
+                  mode = "QUALIFICATION_PUSH"
+              for revision in (TRUSTED, base, candidate):
+                  git(repo, "cat-file", "-e", revision + "^{commit}")
+                  git(repo, "merge-base", "--is-ancestor", TRUSTED, revision)
+              git(repo, "merge-base", base, candidate)
+              return {"invocation": invocation, "repository": REPO, "event": mode, "baseRevision": base, "candidateRevision": candidate,
+                      "executionRevision": execution, "trustedRevision": TRUSTED, "helperSha256": HELPER, "policySha256": POLICY,
+                      "toolArchiveSha256": ARCHIVE, "toolBinarySha256": BINARY, "parserArchiveSha256": PARSER}
+
+          def load_helper(repo, root):
+              source = blob(repo, TRUSTED, "scripts/contract-governance.py")
+              require(digest(source) == HELPER, "HELPER_IDENTITY_FAILED")
+              require(digest(blob(repo, TRUSTED, "ci/openapi-governance.json")) == POLICY, "HELPER_IDENTITY_FAILED")
+              path = root / "trusted-helper.py"
+              with path.open("xb") as stream:
+                  stream.write(source)
+              spec = importlib.util.spec_from_file_location("trusted_c0", path)
+              module = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(module)
+              return module
+
+          def validate_identity(value):
+              require(type(value) is dict and set(value) == {"invocation", "repository", "event", "baseRevision", "candidateRevision", "executionRevision", "trustedRevision", "helperSha256", "policySha256", "toolArchiveSha256", "toolBinarySha256", "parserArchiveSha256"})
+              require(value["repository"] == REPO and value["event"] in {"PULL_REQUEST", "QUALIFICATION_PUSH"})
+              require(re.fullmatch(r"[1-9][0-9]{0,19}-[1-9][0-9]{0,5}", value["invocation"]))
+              require(all(isinstance(value[k], str) and SHA.fullmatch(value[k]) for k in ("baseRevision", "candidateRevision", "executionRevision")))
+              require(value["trustedRevision"] == TRUSTED and value["helperSha256"] == HELPER and value["policySha256"] == POLICY)
+              require(value["toolArchiveSha256"] == ARCHIVE and value["toolBinarySha256"] == BINARY and value["parserArchiveSha256"] == PARSER)
+
+          def render(g, bound, receipt=None, failure=None):
+              validate_identity(bound)
+              require((receipt is None) != (failure is None))
+              if failure is not None:
+                  require(failure in SAFE_FAILURES or failure in g.SAFE_CODES)
+                  outcome, code, changes, comparison = "UNKNOWN", failure, [], None
+              else:
+                  # The independent C1 auditor additionally enforces cross-field semantics.
+                  g.report_bytes(receipt)
+                  outcome, code, changes = receipt["outcome"], receipt["code"], receipt["changes"]
+                  require(receipt["policySha256"] == POLICY)
+                  comparison = {key: value for key, value in receipt.items() if key != "changes"}
+                  if outcome in {"NON_BREAKING_DECLARED_CONTRACT", "BREAKING"}:
+                      require(code == "DECLARED_DOCUMENTS_ONLY" and "diffEmpty" in receipt)
+                      require(receipt["childExits"] == [0, 0, 0, int(outcome == "BREAKING"), 0])
+                      require(receipt["tool"] == {"archiveSha256": ARCHIVE, "binarySha256": BINARY})
+                      require((outcome == "BREAKING") == bool(changes))
+                      require(outcome != "BREAKING" or any(row["severity"] == "ERR" for row in changes))
+                      require(outcome != "NON_BREAKING_DECLARED_CONTRACT" or not changes)
+                      require("manualInputs" in receipt and len(receipt["manualInputs"]) == 2)
+                  else:
+                      require(code != "DECLARED_DOCUMENTS_ONLY" or outcome == "UNKNOWN")
+                      require(not changes or (outcome == "UNKNOWN" and code == "DECLARED_DOCUMENTS_ONLY" and all(row["severity"] == "WARN" for row in changes)))
+                  if "manualInputs" in receipt:
+                      for item, revision, hash_key in zip(receipt["manualInputs"], (bound["baseRevision"], bound["candidateRevision"]), ("baseSha256", "candidateSha256")):
+                          require(item["sourceRevision"] == revision and item["bundleSha256"] == receipt[hash_key])
+                          require(item["configRevision"] == g.MANUAL_ADAPTER["trustedConfigRevision"])
+                  if receipt["tool"]:
+                      require(receipt["tool"] == {"archiveSha256": ARCHIVE, "binarySha256": BINARY})
+              require(outcome in OUTCOMES)
+              status = int(outcome != "NON_BREAKING_DECLARED_CONTRACT")
+              result = {"schemaVersion": 1, "scope": "C1_MANUAL_REPORT_ONLY", "identity": bound, "outcome": outcome, "code": code,
+                        "exit": status, "comparison": comparison}
+              reports = {"result.json": canonical(result), "changes.json": canonical({"schemaVersion": 1, "changes": changes}),
+                         "summary.md": ("C1 manual contract reporting only\n\nOutcome: " + outcome + "\nCode: " + code + "\nChanges: " + str(len(changes)) +
+                                        "\n\nNo runtime, consumer or security acceptance; no enforcement.\n").encode()}
+              # All free-form input/tool text is excluded by exact schemas or hashes.
+              for data in reports.values():
+                  require(len(data) <= 4194304 and not re.search(rb"(?i)(authorization:|bearer |gh[pousr]_[a-z0-9]{20}|AKIA[A-Z0-9]{16}|-----BEGIN |https?://|password[=:])", data), "INTERNAL_FAILURE")
+              return reports
+
+          def safe_path(path, directory=False):
+              # Check each component, including junction/reparse points on Windows.
+              for item in (path, *path.parents):
+                  info = item.lstat()
+                  require(not stat.S_ISLNK(info.st_mode) and not (getattr(info, "st_file_attributes", 0) & 1024), "INTERNAL_FAILURE")
+                  if item != path or directory:
+                      require(stat.S_ISDIR(info.st_mode), "INTERNAL_FAILURE")
+                  else:
+                      require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 4194304, "INTERNAL_FAILURE")
+
+          def write_fresh(path, reports):
+              require(not path.exists() and not path.is_symlink(), "INTERNAL_FAILURE")
+              safe_path(path.parent, directory=True)
+              path.mkdir(mode=0o700)
+              for name, data in reports.items():
+                  require(name in FILES)
+                  with (path / name).open("xb") as stream:
+                      stream.write(data)
+
+          def audit(g, path, bound, expected=None):
+              safe_path(path, directory=True)
+              require({item.name for item in path.iterdir()} == FILES, "INTERNAL_FAILURE")
+              actual = {}
+              for name in sorted(FILES):
+                  safe_path(path / name)
+                  actual[name] = (path / name).read_bytes()
+              result, change = strict(actual["result.json"]), strict(actual["changes.json"])
+              require(type(result) is dict and set(result) == {"schemaVersion", "scope", "identity", "outcome", "code", "exit", "comparison"})
+              require(type(result["schemaVersion"]) is int and result["schemaVersion"] == 1 and result["scope"] == "C1_MANUAL_REPORT_ONLY")
+              require(type(result["exit"]) is int and result["exit"] in (0, 1) and result["identity"] == bound)
+              require(type(change) is dict and set(change) == {"schemaVersion", "changes"} and type(change["schemaVersion"]) is int and change["schemaVersion"] == 1)
+              receipt = result["comparison"]
+              if receipt is not None:
+                  require(type(receipt) is dict and "changes" not in receipt)
+                  receipt = dict(receipt, changes=change["changes"])
+              else:
+                  require(change["changes"] == [])
+              rebuilt = render(g, bound, receipt, result["code"] if receipt is None else None)
+              require(actual == rebuilt and (expected is None or actual == expected), "INTERNAL_FAILURE")
+              # Re-read after schema/canonical checks. Only identical audited bytes are eligible.
+              for name in FILES:
+                  safe_path(path / name)
+                  require((path / name).read_bytes() == actual[name], "INTERNAL_FAILURE")
+              return actual
+
+          def execute_comparison(g, repo, bound, archive, parser, acquisition):
+              if acquisition != "success":
+                  return None, "ACQUISITION_FAILED"
+              try:
+                  require(digest(Path(archive).read_bytes()) == ARCHIVE, "ACQUISITION_FAILED")
+                  require(digest(Path(parser).read_bytes()) == PARSER, "ACQUISITION_FAILED")
+                  return g.compare_immutable(repo, bound["baseRevision"], bound["candidateRevision"], POLICY, archive, "linux-amd64", parser_archive=parser), None
+              except g.Rejected as error:
+                  require(error.code in g.SAFE_CODES)
+                  return None, error.code
+              except Refused as error:
+                  return None, str(error)
+              except (OSError, ValueError, subprocess.SubprocessError):
+                  return None, "INTERNAL_FAILURE"
+
+          def main():
+              try:
+                  repo = Path(os.environ["C1_REPO"])
+                  root = Path(os.environ["C1_ROOT"])
+                  safe_path(root, directory=True)
+                  bound = identity(strict(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()), os.environ, repo)
+                  if sys.argv[1:] == ["--verify-export"]:
+                      (root / "verification").mkdir(mode=0o700)
+                      g = load_helper(repo, root / "verification")
+                      audited = audit(g, root / "export", bound)
+                      safe_path(root / "export-hashes.json")
+                      require(strict((root / "export-hashes.json").read_bytes()) == {name: digest(data) for name, data in audited.items()})
+                      print("C1_EXPORT_BYTES_REVERIFIED")
+                      return 0
+                  require(not sys.argv[1:])
+                  g = load_helper(repo, root)
+                  require(root.stat().st_uid == os.getuid() and root.stat().st_gid == os.getgid() and stat.S_IMODE(root.stat().st_mode) == 0o700, "RUNTIME_REJECTED")
+                  require(sys.version_info[:3] == (3, 12, 12) and sys.platform == "linux" and os.getuid() != 0, "RUNTIME_REJECTED")
+                  require(os.readlink("/proc/self/ns/net") != os.environ["C1_HOST_NETNS"], "RUNTIME_REJECTED")
+                  receipt, failure = execute_comparison(g, repo, bound, root / "tools/oasdiff_1.42.0_linux_amd64.tar.gz", root / "tools/yaml-2.8.2.tgz", os.environ["C1_ACQUISITION"])
+                  reports = render(g, bound, receipt, failure)
+                  write_fresh(root / "derived", reports)
+                  audited = audit(g, root / "derived", bound, reports)
+                  write_fresh(root / "export", audited)
+                  audit(g, root / "export", bound, reports)
+                  hashes = {name: digest(data) for name, data in audited.items()}
+                  with (root / "export-hashes.json").open("xb") as stream:
+                      stream.write(canonical(hashes))
+                  print("C1_AUDIT_PASS " + canonical({"identity": bound, "hashes": hashes, "outcome": strict(reports["result.json"])["outcome"]}).decode().strip())
+                  return strict(reports["result.json"])["exit"]
+              except Exception:
+                  # Never export fallback bytes when provenance or auditing did not complete.
+                  print("::error::C1_PROVENANCE_OR_AUDIT_REFUSED")
+                  return 2
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          C1_ADAPTER_BODY
+          python_bin="$(command -v python)"
+          python_dir="$(dirname "$python_bin")"
+          host_netns="$(readlink /proc/self/ns/net)"
+          set +e
+          sudo -n unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
+            env -i PATH="$python_dir:/usr/bin:/bin" LD_LIBRARY_PATH="$python_dir/../lib" HOME="$C1_ROOT/home" PYTHONDONTWRITEBYTECODE=1 \
+            C1_ROOT="$C1_ROOT" C1_REPO="$C1_REPO" C1_HOST_NETNS="$host_netns" C1_ACQUISITION="$C1_ACQUISITION" \
+            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \
+            GITHUB_SHA="$GITHUB_SHA" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            C1_QUALIFICATION_SOURCE="${C1_QUALIFICATION_SOURCE:-}" \
+            "$python_bin" -B "$C1_ROOT/adapter.py" > "$C1_ROOT/private/comparison.log" 2>&1
+          status=$?
+          set -e
+          # Only fixed diagnostics and hashes can reach the console; raw tool logs stay private.
+          if [[ "$status" -eq 0 ]]; then
+            printf 'C1_COMPARISON_NON_BREAKING_AND_AUDITED\n'
+          else
+            printf '::error::C1_COMPARISON_OR_AUDIT_FAILED\n'
+          fi
+          exit "$status"
+      - name: Re-audit stable exact export bytes
+        id: export
+        if: ${{ always() && steps.compare.outcome != 'skipped' && env.C1_ROOT != '' }}
+        run: |
+          set -euo pipefail
+          # Same event identity reconstructed; no fallback report is manufactured.
+          python -B "$C1_ROOT/adapter.py" --verify-export
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.export.outcome == 'success' }}
+        with:
+          name: openapi-manual-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.C1_ROOT }}/export/result.json
+            ${{ env.C1_ROOT }}/export/changes.json
+            ${{ env.C1_ROOT }}/export/summary.md
+          if-no-files-found: error
+          include-hidden-files: false
+          retention-days: 7

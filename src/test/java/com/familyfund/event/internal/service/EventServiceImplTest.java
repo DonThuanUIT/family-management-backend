@@ -229,7 +229,7 @@ class EventServiceImplTest {
                     .estimatedBudget(BigDecimal.valueOf(50_000_000))
                     .status(EventStatus.Draft)
                     .build();
-            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
 
             Instant newTime = Instant.parse("2099-04-27T08:00:00Z");
             UpdateEventRequest request = new UpdateEventRequest(
@@ -301,7 +301,7 @@ class EventServiceImplTest {
                     .estimatedBudget(BigDecimal.valueOf(50_000_000))
                     .status(EventStatus.Draft)
                     .build();
-            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
 
             UpdateEventRequest request = new UpdateEventRequest(
                     "Giỗ Tổ 2026",
@@ -325,7 +325,7 @@ class EventServiceImplTest {
                     .clanId(CLAN_ID)
                     .status(EventStatus.Closed)
                     .build();
-            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
 
             UpdateEventRequest request = new UpdateEventRequest(
                     "Tên mới", Instant.now(), null, "Địa điểm", BigDecimal.ZERO, null

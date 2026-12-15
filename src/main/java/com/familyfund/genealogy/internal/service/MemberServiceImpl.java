@@ -12,6 +12,8 @@ import com.familyfund.genealogy.api.event.MemberLifeStatusChangedEvent;
 import com.familyfund.genealogy.internal.dto.request.CreateMemberRequest;
 import com.familyfund.genealogy.internal.dto.request.MemberSearchCriteria;
 import com.familyfund.genealogy.internal.dto.request.UpdateLifeStatusRequest;
+import com.familyfund.genealogy.internal.dto.request.UpdateMemberDemographicsRequest;
+import com.familyfund.genealogy.internal.security.MemberDemographicsAuthorization;
 import com.familyfund.genealogy.internal.dto.response.MemberResponse;
 import com.familyfund.genealogy.internal.entity.FamilyBranch;
 import com.familyfund.genealogy.internal.entity.Member;
@@ -50,6 +52,7 @@ public class MemberServiceImpl implements MemberService {
     /** family_branches.branch_id / members.branch_id are VARCHAR(20). */
     static final int BRANCH_ID_MAX_LENGTH = 20;
 
+    private final com.familyfund.core.security.AccountAccess accountAccess;
     private final MemberRepository memberRepository;
     private final FamilyBranchRepository branchRepository;
     private final ClanRepository clanRepository;
@@ -61,6 +64,55 @@ public class MemberServiceImpl implements MemberService {
     private final GenealogyQueryService genealogyQueryService;
     private final VietnameseLunarCalendarConverter lunarCalendarConverter;
     private final ApplicationEventPublisher eventPublisher;
+    private final MemberDemographicsAuthorization demographicsAuthorization;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MemberResponse updateContact(String memberId,
+            com.familyfund.genealogy.internal.dto.request.UpdateMemberContactRequest request) {
+        String clanId = demographicsAuthorization.requireAuthenticatedTenant();
+        clanRepository.findByIdForUpdate(clanId).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy dòng họ"));
+        Member member = memberRepository.findByBranch_ClanIdAndMemberId(clanId, memberId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thành viên"));
+        demographicsAuthorization.requireBranchScope(clanId, member.getBranch().getBranchId());
+        if (!accountAccess.updateMemberContact(clanId, memberId, request.phoneNumber(), request.email())) {
+            member.setPhoneNumber(request.phoneNumber()); member.setEmail(request.email());
+            memberRepository.saveAndFlush(member);
+        }
+        return toFilteredResponses(List.of(member), clanId).getFirst();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MemberResponse updateDemographics(String memberId, UpdateMemberDemographicsRequest request) {
+        String clanId = demographicsAuthorization.requireAuthenticatedTenant();
+        // Same lock order as create/import: clan first, then read/check/write the member.
+        clanRepository.findByIdForUpdate(clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy dòng họ"));
+        Member member = memberRepository.findByBranch_ClanIdAndMemberId(clanId, memberId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thành viên"));
+        String branchId = member.getBranch().getBranchId();
+        demographicsAuthorization.requireBranchScope(clanId, branchId);
+        if (request.generation() < member.getBranch().getGenerationLevel()) {
+            throw new InvalidGenerationException("Đời thành viên không được nhỏ hơn đời của nhánh");
+        }
+        if (request.dateOfBirth() != null && member.getDeathDate() != null
+                && request.dateOfBirth().isAfter(member.getDeathDate())) {
+            throw new BadRequestException("Ngày sinh không được sau ngày mất");
+        }
+        String name = request.fullName().trim();
+        if (memberRepository.existsDuplicateDemographics(clanId, memberId, name,
+                request.gender(), request.generation(), request.dateOfBirth())) {
+            throw new DuplicateResourceException("Thông tin nhân khẩu trùng với thành viên khác");
+        }
+        if (memberRepository.updateDemographics(clanId, memberId, branchId, name,
+                request.dateOfBirth(), request.gender(), request.generation()) != 1) {
+            throw new DuplicateResourceException("Thông tin thành viên đã thay đổi, vui lòng tải lại");
+        }
+        Member updated = memberRepository.findByBranch_ClanIdAndMemberId(clanId, memberId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thành viên"));
+        return toFilteredResponses(List.of(updated), clanId).getFirst();
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -119,6 +171,7 @@ public class MemberServiceImpl implements MemberService {
                 .deathDateLunar(deathDateLunar)
                 .branch(branch)
                 .isPlaceholder(true)
+                .phoneNumber(request.phoneNumber()).email(request.email())
                 .build();
 
         // saveAndFlush surfaces PK/FK/CHECK violations inside this transaction instead of at commit
@@ -176,11 +229,22 @@ public class MemberServiceImpl implements MemberService {
             description = "Cập nhật tình trạng sống/đã mất và ngày giỗ âm lịch thành viên")
     public MemberResponse updateLifeStatus(String rawMemberId, UpdateLifeStatusRequest request) {
         String clanId = TenantContext.getClanId();
+        currentUserProvider.currentJwtPrincipal().ifPresent(principal -> {
+            if (!java.util.Objects.equals(clanId, principal.clanId())) {
+                throw new AccessDeniedException("Không có quyền cập nhật thành viên ngoài dòng họ đăng nhập");
+            }
+        });
+        if (request == null || !("Living".equalsIgnoreCase(request.status()) || "Deceased".equalsIgnoreCase(request.status()))) {
+            throw new BadRequestException("Trạng thái thành viên phải là Living hoặc Deceased");
+        }
         String memberId = rawMemberId != null ? rawMemberId.trim() : "";
         if (memberId.isEmpty()) {
             throw new BadRequestException("Member ID must not be blank");
         }
 
+        // Serialize with existing demographic/import writes before validating dates.
+        clanRepository.findByIdForUpdate(clanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy dòng họ"));
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(() -> new ResourceNotFoundException("Member not found with ID: " + memberId));
 
@@ -236,11 +300,16 @@ public class MemberServiceImpl implements MemberService {
     }
 
     private PrivacyEvaluationContext buildPrivacyContext(String clanId) {
+        currentUserProvider.currentJwtPrincipal().ifPresent(principal -> {
+            if (!java.util.Objects.equals(clanId, principal.clanId())) {
+                throw new org.springframework.security.access.AccessDeniedException("Không có quyền xem hồ sơ ngoài dòng họ đăng nhập");
+            }
+        });
         String callerMemberId = currentUserProvider.currentMemberId().orElse(null);
         boolean isClanHead = currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD);
 
         Set<String> managedBranchIds = Collections.emptySet();
-        if (callerMemberId != null && !isClanHead) {
+        if (callerMemberId != null && !isClanHead && currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)) {
             managedBranchIds = new HashSet<>(genealogyQueryService.getBranchIdsManagedByMember(clanId, callerMemberId));
         }
 
@@ -249,6 +318,8 @@ public class MemberServiceImpl implements MemberService {
                 .isClanHead(isClanHead)
                 .managedBranchIds(managedBranchIds)
                 .isAuthorizedOrganizer(false)
+                .organizerContactMemberIds(callerMemberId == null ? Set.of() :
+                        memberRepository.organizerContactMemberIds(clanId, callerMemberId))
                 .build();
     }
 
@@ -265,9 +336,14 @@ public class MemberServiceImpl implements MemberService {
                 .stream()
                 .collect(Collectors.toMap(MemberPrivacySetting::getMemberId, s -> s));
 
+        Map<String, com.familyfund.core.security.AccountAccess.Contact> contacts = accountAccess.memberContacts(clanId, memberIds);
         return members.stream()
                 .map(m -> {
                     MemberResponse raw = memberMapper.toResponse(m);
+                    if (contacts.containsKey(m.getMemberId())) {
+                        var contact = contacts.get(m.getMemberId());
+                        raw = raw.toBuilder().phoneNumber(contact.phoneNumber()).email(contact.email()).build();
+                    }
                     MemberPrivacySetting setting = settingsByMemberId.get(m.getMemberId());
                     return memberPrivacyPolicy.applyPrivacy(raw, setting, ctx);
                 })

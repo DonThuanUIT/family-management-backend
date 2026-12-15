@@ -14,9 +14,16 @@ public record PrivacyEvaluationContext(
         String callerMemberId,
         boolean isClanHead,
         Set<String> managedBranchIds,
-        boolean isAuthorizedOrganizer
+        boolean isAuthorizedOrganizer,
+        Set<String> organizerContactMemberIds
 ) {
+    public PrivacyEvaluationContext(String callerMemberId, boolean isClanHead,
+            Set<String> managedBranchIds, boolean isAuthorizedOrganizer) {
+        this(callerMemberId, isClanHead, managedBranchIds, isAuthorizedOrganizer, Set.of());
+    }
+
     public PrivacyEvaluationContext {
+        organizerContactMemberIds = organizerContactMemberIds == null ? Set.of() : Set.copyOf(organizerContactMemberIds);
         if (managedBranchIds == null) {
             managedBranchIds = Collections.emptySet();
         }

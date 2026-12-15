@@ -42,7 +42,19 @@ public record EventLogisticsSummaryResponse(
             String dietaryRequirements,
             String transportationNotes,
             RegistrationStatus status,
-            Instant registrationDate
+            Instant registrationDate,
+            List<AttendeeLogisticsItem> attendingMembers,
+            int unnamedAttendees
     ) {
+        public HouseholdLogisticsItem(String registrationId, String representativeMemberId,
+                String representativeName, String branchId, String branchName, int totalAttendees,
+                int savoryMeals, int vegetarianMeals, int shuttleSeats, String dietaryRequirements,
+                String transportationNotes, RegistrationStatus status, Instant registrationDate) {
+            this(registrationId, representativeMemberId, representativeName, branchId, branchName,
+                    totalAttendees, savoryMeals, vegetarianMeals, shuttleSeats, dietaryRequirements,
+                    transportationNotes, status, registrationDate, List.of(), totalAttendees);
+        }
     }
+
+    public record AttendeeLogisticsItem(String memberId, String fullName) {}
 }

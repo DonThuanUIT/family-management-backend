@@ -125,7 +125,7 @@ class TaskOverdueEscalationIssuerTest {
     }
 
     private void stubHappyPath(EventTask task, EventStatus eventStatus) {
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(eventStatus)));
         when(taskProgressAlertRepository.existsByTaskIdAndAlertLevel(TASK_ID, TaskAlertLevel.OverdueAlert12H))
                 .thenReturn(false);
@@ -194,7 +194,7 @@ class TaskOverdueEscalationIssuerTest {
     void skipsTaskNotOverdueLongEnough() {
         EventTask task = overdueTask(Duration.ofHours(11).plusMinutes(59), TaskStatus.InProgress,
                 BRANCH_ID, ASSIGNEE_MEMBER_ID);
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
 
         assertFalse(issuer.issueOverdueEscalation(TASK_ID, NOW));
 
@@ -205,7 +205,7 @@ class TaskOverdueEscalationIssuerTest {
     @Test
     @DisplayName("Skips completed tasks even when they are long overdue")
     void skipsCompletedTask() {
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(
                 overdueTask(Duration.ofDays(3), TaskStatus.Completed, BRANCH_ID, ASSIGNEE_MEMBER_ID)));
 
         assertFalse(issuer.issueOverdueEscalation(TASK_ID, NOW));
@@ -217,7 +217,7 @@ class TaskOverdueEscalationIssuerTest {
     @Test
     @DisplayName("Is idempotent: a task that already has an OverdueAlert12H log is skipped")
     void skipsAlreadyEscalatedTask() {
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(
                 overdueTask(Duration.ofHours(20), TaskStatus.InProgress, BRANCH_ID, ASSIGNEE_MEMBER_ID)));
         when(taskProgressAlertRepository.existsByTaskIdAndAlertLevel(TASK_ID, TaskAlertLevel.OverdueAlert12H))
                 .thenReturn(true);
@@ -243,7 +243,7 @@ class TaskOverdueEscalationIssuerTest {
     @Test
     @DisplayName("Skips tasks with neither an assigned branch nor an assigned member")
     void skipsTaskWithoutResponsibleParty() {
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(
                 overdueTask(Duration.ofHours(30), TaskStatus.Unassigned, null, null)));
 
         assertFalse(issuer.issueOverdueEscalation(TASK_ID, NOW));
@@ -256,7 +256,7 @@ class TaskOverdueEscalationIssuerTest {
     @DisplayName("Skips when the branch is not part of the event's clan")
     void skipsBranchOutsideClan() {
         EventTask task = overdueTask(Duration.ofHours(20), TaskStatus.InProgress, BRANCH_ID, ASSIGNEE_MEMBER_ID);
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EventStatus.Ongoing)));
         when(taskProgressAlertRepository.existsByTaskIdAndAlertLevel(TASK_ID, TaskAlertLevel.OverdueAlert12H))
                 .thenReturn(false);
@@ -272,7 +272,7 @@ class TaskOverdueEscalationIssuerTest {
     @DisplayName("Skips when the branch has no representative (nobody to escalate to)")
     void skipsBranchWithoutRepresentative() {
         EventTask task = overdueTask(Duration.ofHours(20), TaskStatus.InProgress, BRANCH_ID, ASSIGNEE_MEMBER_ID);
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EventStatus.Ongoing)));
         when(taskProgressAlertRepository.existsByTaskIdAndAlertLevel(TASK_ID, TaskAlertLevel.OverdueAlert12H))
                 .thenReturn(false);
@@ -302,7 +302,7 @@ class TaskOverdueEscalationIssuerTest {
     @DisplayName("Falls back to the assignee's home branch when the task has no assigned_branch_id")
     void fallsBackToAssigneeHomeBranch() {
         EventTask task = overdueTask(Duration.ofHours(18), TaskStatus.InProgress, null, ASSIGNEE_MEMBER_ID);
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EventStatus.Ongoing)));
         when(taskProgressAlertRepository.existsByTaskIdAndAlertLevel(TASK_ID, TaskAlertLevel.OverdueAlert12H))
                 .thenReturn(false);
@@ -327,7 +327,7 @@ class TaskOverdueEscalationIssuerTest {
     @DisplayName("Still escalates a branch-only task and states that no individual is in charge")
     void escalatesBranchOnlyTask() {
         EventTask task = overdueTask(Duration.ofHours(13), TaskStatus.InProgress, BRANCH_ID, null);
-        when(eventTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(eventTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EventStatus.Ongoing)));
         when(taskProgressAlertRepository.existsByTaskIdAndAlertLevel(TASK_ID, TaskAlertLevel.OverdueAlert12H))
                 .thenReturn(false);
@@ -348,7 +348,7 @@ class TaskOverdueEscalationIssuerTest {
     @Test
     @DisplayName("Skips unknown task ids and blank input safely")
     void skipsUnknownOrBlankTaskId() {
-        when(eventTaskRepository.findById(anyString())).thenReturn(Optional.empty());
+        when(eventTaskRepository.findByIdForUpdate(anyString())).thenReturn(Optional.empty());
 
         assertFalse(issuer.issueOverdueEscalation("TSK_UNKNOWN", NOW));
         assertFalse(issuer.issueOverdueEscalation("  ", NOW));

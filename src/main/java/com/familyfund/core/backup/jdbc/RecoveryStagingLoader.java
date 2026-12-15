@@ -104,6 +104,8 @@ public class RecoveryStagingLoader {
 
             long stagingEntryCount = countStagingLedger(schema);
             long stagingBrokenLinks = countStagingBrokenLinks(schema);
+            long invalidHashes = countStagingInvalidHashes(schema);
+            long balanceMismatches = countStagingBalanceMismatches(schema);
             long expectedEntries = archive.manifest().ledger() == null
                     ? 0L
                     : archive.manifest().ledger().entryCount();
@@ -114,9 +116,18 @@ public class RecoveryStagingLoader {
             if (stagingBrokenLinks > 0) {
                 mismatches.add("immutable_ledgers: " + stagingBrokenLinks + " liên kết hash bị gãy trong bản sao lưu");
             }
+            if (invalidHashes > 0) {
+                mismatches.add("immutable_ledgers: " + invalidHashes
+                        + " bút toán không khớp mã băm SHA-256 trong bản sao lưu");
+            }
+            if (balanceMismatches > 0) {
+                mismatches.add("immutable_ledgers: " + balanceMismatches
+                        + " bút toán lệch số dư lũy kế (running_balance) trong bản sao lưu");
+            }
 
+            long totalBroken = stagingBrokenLinks + invalidHashes + balanceMismatches;
             return new StagingResult(schema, tablesLoaded, rowsLoaded, stagingEntryCount,
-                    stagingBrokenLinks, List.copyOf(mismatches));
+                    totalBroken, List.copyOf(mismatches));
         } catch (org.springframework.dao.DataAccessException ex) {
             throw new AesGcmArchiveCipher.BackupException(
                     "Không thể nạp bản sao lưu vào schema tạm " + schema + ": " + rootMessage(ex), ex);
@@ -157,6 +168,57 @@ public class RecoveryStagingLoader {
                    OR (rn > 1 AND previous_hash IS DISTINCT FROM previous_record_hash)
                 """.formatted(schema), Long.class);
         return broken == null ? 0L : broken;
+    }
+
+    private long countStagingInvalidHashes(String schema) {
+        Long invalid = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM (
+                    SELECT record_hash,
+                           encode(public.digest(convert_to(array_to_string(ARRAY[
+                               previous_hash,
+                               transaction_id,
+                               clan_id,
+                               COALESCE(event_id, ''),
+                               COALESCE(adjustment_request_id, ''),
+                               COALESCE(disbursement_request_id, ''),
+                               COALESCE(original_transaction_id, ''),
+                               transaction_type,
+                               trim(to_char(round(amount, 2), 'FM9999999999999990.00')),
+                               trim(to_char(round(running_balance, 2), 'FM9999999999999990.00')),
+                               COALESCE(description, ''),
+                               created_by_account_id,
+                               approved_by_account_id,
+                               CASE
+                                   WHEN to_char(created_at AT TIME ZONE 'UTC', 'US')::integer = 0
+                                       THEN to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') || 'Z'
+                                   WHEN to_char(created_at AT TIME ZONE 'UTC', 'US')::integer %% 1000 = 0
+                                       THEN to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') || '.'
+                                            || lpad((to_char(created_at AT TIME ZONE 'UTC', 'US')::integer / 1000)::text, 3, '0') || 'Z'
+                                   ELSE to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') || '.'
+                                        || lpad((to_char(created_at AT TIME ZONE 'UTC', 'US')::integer)::text, 6, '0') || 'Z'
+                               END
+                           ], '|'), 'UTF8'), 'sha256'), 'hex') AS expected_hash
+                    FROM %s.immutable_ledgers
+                ) checked
+                WHERE record_hash IS DISTINCT FROM expected_hash
+                """.formatted(schema), Long.class);
+        return invalid == null ? 0L : invalid;
+    }
+
+    private long countStagingBalanceMismatches(String schema) {
+        Long mismatches = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM (
+                    SELECT amount,
+                           running_balance,
+                           ROW_NUMBER() OVER (PARTITION BY clan_id ORDER BY created_at, transaction_id) AS rn,
+                           LAG(running_balance) OVER (PARTITION BY clan_id ORDER BY created_at, transaction_id)
+                               AS prev_running_balance
+                    FROM %s.immutable_ledgers
+                ) ordered
+                WHERE rn > 1
+                  AND round(running_balance, 2) IS DISTINCT FROM round(prev_running_balance + amount, 2)
+                """.formatted(schema), Long.class);
+        return mismatches == null ? 0L : mismatches;
     }
 
     private String toJson(List<Map<String, Object>> rows) {

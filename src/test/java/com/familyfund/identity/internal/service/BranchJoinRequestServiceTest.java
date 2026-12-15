@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Tag;
 
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.BusinessRuleException;
+import com.familyfund.core.exception.InviteCodeException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.api.CreateOnboardingBranchCommand;
@@ -15,6 +16,7 @@ import com.familyfund.identity.api.dto.JoinRequestResponse;
 import com.familyfund.identity.api.dto.RejectJoinRequest;
 import com.familyfund.identity.api.dto.SubmitJoinRequest;
 import com.familyfund.identity.api.event.JoinRequestReviewedDomainEvent;
+import com.familyfund.identity.api.event.JoinRequestSubmittedDomainEvent;
 import com.familyfund.identity.internal.entity.AccountRole;
 import com.familyfund.identity.internal.entity.AccountStatus;
 import com.familyfund.identity.internal.entity.BranchJoinRequest;
@@ -187,6 +189,19 @@ class BranchJoinRequestServiceTest {
         assertEquals(INVITE_CODE, savedRequest.getInviteCode());
         assertEquals(JoinRequestApprovalStatus.Pending, savedRequest.getApprovalStatus());
         assertEquals(savedAccount, savedRequest.getUserAccount());
+
+        ArgumentCaptor<JoinRequestSubmittedDomainEvent> eventCaptor =
+                ArgumentCaptor.forClass(JoinRequestSubmittedDomainEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        JoinRequestSubmittedDomainEvent published = eventCaptor.getValue();
+        assertEquals(savedRequest.getRequestId(), published.requestId());
+        assertEquals(savedAccount.getAccountId(), published.accountId());
+        assertEquals("Nguyễn Văn An", published.fullName());
+        assertEquals("0912345678", published.phoneNumber());
+        assertEquals(CLAN_ID, published.clanId());
+        assertEquals("BR_ROOT", published.targetBranchId());
+        assertEquals("Chi Gốc", published.targetBranchName());
+        assertEquals("ExistingBranchLeaf", published.proposalType());
     }
 
     @Test
@@ -406,7 +421,7 @@ class BranchJoinRequestServiceTest {
                 .thenReturn("MEM_NEW_01");
         when(userAccountRepository.save(any(UserAccount.class))).thenAnswer(inv -> inv.getArgument(0));
         when(accountRoleRepository.save(any(AccountRole.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(invitationCodeRepository.findByInviteCodeAndIsActiveTrue(INVITE_CODE)).thenReturn(Optional.of(mockInvitation));
+        when(invitationCodeRepository.findByInviteCodeForUpdate(INVITE_CODE)).thenReturn(Optional.of(mockInvitation));
         when(branchJoinRequestRepository.save(any(BranchJoinRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(genealogyQueryService.getBranchName(CLAN_ID, "BR_ROOT")).thenReturn(Optional.of("Chi Gốc"));
 
@@ -465,7 +480,7 @@ class BranchJoinRequestServiceTest {
                 .thenReturn("MEM_NEW_02");
         when(userAccountRepository.save(any(UserAccount.class))).thenAnswer(inv -> inv.getArgument(0));
         when(accountRoleRepository.save(any(AccountRole.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(invitationCodeRepository.findByInviteCodeAndIsActiveTrue(INVITE_CODE)).thenReturn(Optional.of(mockInvitation));
+        when(invitationCodeRepository.findByInviteCodeForUpdate(INVITE_CODE)).thenReturn(Optional.of(mockInvitation));
         when(branchJoinRequestRepository.save(any(BranchJoinRequest.class))).thenAnswer(inv -> inv.getArgument(0));
 
         JoinRequestResponse response = branchJoinRequestService.approveJoinRequest("REQ_APP_02", null, auth);
@@ -473,6 +488,14 @@ class BranchJoinRequestServiceTest {
         assertNotNull(response);
         assertEquals(JoinRequestApprovalStatus.Approved, response.approvalStatus());
         verify(genealogyMemberCommandService).createChildBranchAndMember(any(CreateOnboardingBranchCommand.class));
+
+        ArgumentCaptor<AccountRole> roleCaptor = ArgumentCaptor.forClass(AccountRole.class);
+        verify(accountRoleRepository, org.mockito.Mockito.times(2)).save(roleCaptor.capture());
+        List<String> assignedRoles = roleCaptor.getAllValues().stream()
+                .map(role -> role.getId().getRoleId())
+                .toList();
+        assertTrue(assignedRoles.contains("ROLE_MEMBER"));
+        assertTrue(assignedRoles.contains("ROLE_BRANCH_HEAD"));
     }
 
     @Test
@@ -598,7 +621,7 @@ class BranchJoinRequestServiceTest {
                 .thenReturn("MEM_OVR_01");
         when(userAccountRepository.save(any(UserAccount.class))).thenAnswer(inv -> inv.getArgument(0));
         when(accountRoleRepository.save(any(AccountRole.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(invitationCodeRepository.findByInviteCodeAndIsActiveTrue(INVITE_CODE)).thenReturn(Optional.of(mockInvitation));
+        when(invitationCodeRepository.findByInviteCodeForUpdate(INVITE_CODE)).thenReturn(Optional.of(mockInvitation));
         when(branchJoinRequestRepository.save(any(BranchJoinRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(genealogyQueryService.getBranchName(CLAN_ID, "BR_CHI_2")).thenReturn(Optional.of("Chi 2"));
 
@@ -750,5 +773,82 @@ class BranchJoinRequestServiceTest {
         assertEquals("REQ_REJ_01", event.requestId());
         assertEquals("0987000222", event.phoneNumber());
         assertEquals("Thông tin không khớp", event.rejectionReason());
+    }
+
+    @Test
+    @DisplayName("Branch head of Chi B cannot hijack Chi A's join request by overriding targetBranchId to Chi B")
+    @SuppressWarnings("unchecked")
+    void approveJoinRequest_OverrideFromForeignBranchToOwnBranch_ThrowsBadRequest() {
+        Authentication auth = mock(Authentication.class);
+        when(auth.getName()).thenReturn("ACC_BRANCH_HEAD_B");
+        when(auth.getAuthorities()).thenReturn((Collection) List.of(new SimpleGrantedAuthority("ROLE_BRANCH_HEAD")));
+
+        BranchJoinRequest request = BranchJoinRequest.builder()
+                .requestId("REQ_HIJACK_01")
+                .clanId(CLAN_ID)
+                .userAccount(UserAccount.builder().accountId("ACC_USER_H1").build())
+                .inviteCode(INVITE_CODE)
+                .fullName("Nguyễn Văn A")
+                .gender("Male")
+                .proposalType(ProposalType.ExistingBranchLeaf)
+                .targetBranchId("BR_CHI_A")
+                .proposedGeneration(3)
+                .approvalStatus(JoinRequestApprovalStatus.Pending)
+                .build();
+
+        UserAccount branchHeadB = UserAccount.builder()
+                .accountId("ACC_BRANCH_HEAD_B")
+                .memberId("MEM_HEAD_B")
+                .build();
+
+        when(branchJoinRequestRepository.findWithAccountByRequestIdAndClanId("REQ_HIJACK_01", CLAN_ID))
+                .thenReturn(Optional.of(request));
+        when(genealogyQueryService.existsBranch(CLAN_ID, "BR_CHI_B")).thenReturn(true);
+        when(userAccountRepository.findById("ACC_BRANCH_HEAD_B")).thenReturn(Optional.of(branchHeadB));
+        when(genealogyQueryService.getBranchIdsManagedByMember(CLAN_ID, "MEM_HEAD_B"))
+                .thenReturn(List.of("BR_CHI_B"));
+
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> branchJoinRequestService
+                .approveJoinRequest("REQ_HIJACK_01", new ApproveJoinRequest("BR_CHI_B", null), auth));
+        assertTrue(ex.getMessage().contains("không có quyền phê duyệt"));
+        verify(genealogyMemberCommandService, never()).createMemberForExistingBranch(any());
+        verify(branchJoinRequestRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("approveJoinRequest refuses exhausted invite code under pessimistic lock and writes nothing")
+    @SuppressWarnings("unchecked")
+    void approveJoinRequest_ExhaustedInviteUnderLock_ThrowsInviteCodeException() {
+        Authentication auth = mock(Authentication.class);
+        when(auth.getName()).thenReturn("ACC_CLAN_HEAD");
+        when(auth.getAuthorities()).thenReturn((Collection) List.of(new SimpleGrantedAuthority("ROLE_CLAN_HEAD")));
+
+        mockInvitation.setMaxUses(5);
+        mockInvitation.setUsedCount(5);
+
+        BranchJoinRequest request = BranchJoinRequest.builder()
+                .requestId("REQ_EXHAUSTED_01")
+                .clanId(CLAN_ID)
+                .userAccount(UserAccount.builder().accountId("ACC_USER_EX").build())
+                .inviteCode(INVITE_CODE)
+                .fullName("Nguyễn Văn Hết Lượt")
+                .gender("Male")
+                .proposalType(ProposalType.ExistingBranchLeaf)
+                .targetBranchId("BR_ROOT")
+                .proposedGeneration(3)
+                .approvalStatus(JoinRequestApprovalStatus.Pending)
+                .build();
+
+        when(branchJoinRequestRepository.findWithAccountByRequestIdAndClanId("REQ_EXHAUSTED_01", CLAN_ID))
+                .thenReturn(Optional.of(request));
+        when(invitationCodeRepository.findByInviteCodeForUpdate(INVITE_CODE))
+                .thenReturn(Optional.of(mockInvitation));
+
+        InviteCodeException ex = assertThrows(InviteCodeException.class,
+                () -> branchJoinRequestService.approveJoinRequest("REQ_EXHAUSTED_01", null, auth));
+        assertEquals(InviteCodeException.EXHAUSTED, ex.getCode());
+        verify(genealogyMemberCommandService, never()).createMemberForExistingBranch(any());
+        verify(userAccountRepository, never()).save(any());
+        verify(branchJoinRequestRepository, never()).save(any());
     }
 }

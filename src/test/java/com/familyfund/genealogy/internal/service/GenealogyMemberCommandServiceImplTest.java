@@ -146,6 +146,31 @@ class GenealogyMemberCommandServiceImplTest {
     }
 
     @Test
+    @DisplayName("createMemberForExistingBranch rejects generation below branch generationLevel")
+    void createMemberForExistingBranch_GenerationBelowBranchLevel_ThrowsBadRequest() {
+        FamilyBranch level3Branch = FamilyBranch.builder()
+                .branchId("BR_LVL3")
+                .clanId(CLAN_ID)
+                .branchName("Chi 3")
+                .generationLevel(3)
+                .build();
+        CreateOnboardingMemberCommand command = CreateOnboardingMemberCommand.builder()
+                .clanId(CLAN_ID)
+                .branchId("BR_LVL3")
+                .fullName("Nguyễn Văn A")
+                .gender("Male")
+                .generation(2)
+                .build();
+
+        when(familyBranchRepository.findByClanIdAndBranchId(CLAN_ID, "BR_LVL3"))
+                .thenReturn(Optional.of(level3Branch));
+
+        assertThrows(BadRequestException.class,
+                () -> commandService.createMemberForExistingBranch(command));
+        verify(memberRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("createChildBranchAndMember should create child branch, member, and set representative")
     void createChildBranchAndMember_Success() {
         CreateOnboardingBranchCommand command = CreateOnboardingBranchCommand.builder()
@@ -205,6 +230,28 @@ class GenealogyMemberCommandServiceImplTest {
                 .thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
+                () -> commandService.createChildBranchAndMember(command));
+        verify(familyBranchRepository, never()).save(any());
+        verify(memberRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("createChildBranchAndMember rejects memberGeneration below child branch generationLevel")
+    void createChildBranchAndMember_GenerationBelowChildBranchLevel_ThrowsBadRequest() {
+        CreateOnboardingBranchCommand command = CreateOnboardingBranchCommand.builder()
+                .clanId(CLAN_ID)
+                .parentBranchId(ROOT_BRANCH_ID)
+                .newBranchName("Chi Đệ Nhị")
+                .memberFullName("Nguyễn Văn Trưởng Chi")
+                .memberGender("Male")
+                .memberGeneration(1)
+                .build();
+
+        when(familyBranchRepository.findByClanIdAndBranchId(CLAN_ID, ROOT_BRANCH_ID))
+                .thenReturn(Optional.of(mockRootBranch));
+        doNothing().when(genealogyValidator).validateNoCycles(CLAN_ID, null, ROOT_BRANCH_ID);
+
+        assertThrows(BadRequestException.class,
                 () -> commandService.createChildBranchAndMember(command));
         verify(familyBranchRepository, never()).save(any());
         verify(memberRepository, never()).save(any());

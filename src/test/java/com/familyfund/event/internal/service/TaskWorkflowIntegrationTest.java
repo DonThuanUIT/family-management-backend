@@ -117,7 +117,11 @@ class TaskWorkflowIntegrationTest {
             }
         };
 
+        var access=org.mockito.Mockito.mock(com.familyfund.event.internal.security.TaskAccess.class);
+        when(access.clan()).thenReturn(CLAN_ID);
         taskService = new TaskServiceImpl(
+                access,
+                org.mockito.Mockito.mock(com.familyfund.event.internal.repository.EventPersonnelRepository.class),
                 eventRepository,
                 eventTaskRepository,
                 taskIdGenerator,

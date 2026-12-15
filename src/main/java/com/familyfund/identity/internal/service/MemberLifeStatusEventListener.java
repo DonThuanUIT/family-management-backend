@@ -25,7 +25,7 @@ public class MemberLifeStatusEventListener {
     private final UserAccountRepository userAccountRepository;
 
     @EventListener
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public void onMemberLifeStatusChanged(MemberLifeStatusChangedEvent event) {
         if (event == null || event.memberId() == null || event.memberId().isBlank()) {
             return;
