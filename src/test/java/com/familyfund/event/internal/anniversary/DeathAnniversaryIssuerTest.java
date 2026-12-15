@@ -333,7 +333,27 @@ class DeathAnniversaryIssuerTest {
 
         ArgumentCaptor<DeathAnniversaryReminder> ledger = ArgumentCaptor.forClass(DeathAnniversaryReminder.class);
         verify(reminderRepository).save(ledger.capture());
+        verify(reminderRepository).existsByMemberIdAndLunarYearAndMilestoneDays(MEMBER, 2025, 14);
         assertThat(ledger.getValue().getAnniversaryYear()).isEqualTo(2026);
         assertThat(ledger.getValue().getLunarYear()).isEqualTo(2025);
+    }
+
+    @Test
+    @DisplayName("idempotency skips re-issuing when reminder already exists for the lunar year (even if solar year differs)")
+    void skipsDuplicateUsingLunarYear() {
+        wireIssuer(properties());
+        when(calculator.compute(any(), any(), any(), any(), any(Boolean.class)))
+                .thenReturn(Optional.of(anniversary(14)));
+        lenient().when(lunarCalendarService.convertSolarToLunar(any())).thenReturn(
+                com.familyfund.genealogy.api.dto.LunarDateDto.builder()
+                        .day(15).month(12).year(2025).leap(false).canChi("Ất Tỵ").build());
+        when(reminderRepository.existsByMemberIdAndLunarYearAndMilestoneDays(MEMBER, 2025, 14))
+                .thenReturn(true);
+
+        assertThat(issuer.issueReminder(member(), TODAY)).isFalse();
+
+        verify(reminderRepository).existsByMemberIdAndLunarYearAndMilestoneDays(MEMBER, 2025, 14);
+        verify(reminderRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
     }
 }

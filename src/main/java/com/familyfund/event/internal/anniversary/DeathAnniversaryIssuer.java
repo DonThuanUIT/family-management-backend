@@ -81,10 +81,15 @@ public class DeathAnniversaryIssuer {
                     member.memberId(), anniversary.daysRemaining());
             return false;
         }
+        // Idempotency key is (member_id, lunar_year, milestone_days) — see V24. The lunar year is the year the
+        // anniversary belongs to in the lunar calendar, NOT the solar year of the resolved date: a giỗ in lunar
+        // month 11–12 falls in the following solar year, so keying on the solar year would let the same anniversary
+        // be reminded twice (once per solar year) and would also let two different anniversaries collide.
+        int lunarYear = lunarYearOf(anniversary);
         if (reminderRepository.existsByMemberIdAndLunarYearAndMilestoneDays(
-                member.memberId(), anniversary.anniversaryYear(), milestone)) {
-            log.debug("US-40: reminder {}d for member [{}] in {} already sent; skipped",
-                    milestone, member.memberId(), anniversary.anniversaryYear());
+                member.memberId(), lunarYear, milestone)) {
+            log.debug("US-40: reminder {}d for member [{}] in lunar year {} already sent; skipped",
+                    milestone, member.memberId(), lunarYear);
             return false;
         }
 
@@ -92,12 +97,6 @@ public class DeathAnniversaryIssuer {
         String lunarLabel = anniversary.deathDateLunar();
         String title = buildTitle(anniversary, milestone);
         String content = buildContent(anniversary, milestone, recipientAccountIds.isEmpty());
-
-        // Idempotency key is (member_id, lunar_year, milestone_days) — see V24. The lunar year is the year the
-        // anniversary belongs to in the lunar calendar, NOT the solar year of the resolved date: a giỗ in lunar
-        // month 11–12 falls in the following solar year, so keying on the solar year would let the same anniversary
-        // be reminded twice (once per solar year) and would also let two different anniversaries collide.
-        int lunarYear = lunarYearOf(anniversary);
 
         DeathAnniversaryReminder ledger = DeathAnniversaryReminder.builder()
                 .reminderId(keyGenerator.generateReminderId())
