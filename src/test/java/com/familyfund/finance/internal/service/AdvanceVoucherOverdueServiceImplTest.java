@@ -132,4 +132,22 @@ class AdvanceVoucherOverdueServiceImplTest {
         assertThat(summary.overdueTransitionedCount()).isEqualTo(1);
         assertThat(summary.notificationsSentCount()).isEqualTo(3);
     }
+
+    @Test
+    @DisplayName("US-48/#283: bản quét theo dòng họ từ chối tenant rỗng thay vì quét mọi dòng họ")
+    void scanAndProcessOverdueVouchersForClan_rejectsMissingTenant() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.scanAndProcessOverdueVouchersForClan(null, now))
+                .isInstanceOf(com.familyfund.core.exception.BusinessRuleException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.scanAndProcessOverdueVouchersForClan("   ", now))
+                .isInstanceOf(com.familyfund.core.exception.BusinessRuleException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.scanAndProcessOverdueVouchersForClan(
+                                com.familyfund.core.tenant.TenantContext.DEFAULT_CLAN_ID, now))
+                .isInstanceOf(com.familyfund.core.exception.BusinessRuleException.class);
+
+        // the cross-clan pass must never be reached from the clan-scoped entry point
+        verify(advanceVoucherRepository, org.mockito.Mockito.never()).findOverdueVouchers(any());
+    }
 }

@@ -5,7 +5,7 @@
 > **Bounded Context:** `com.familyfund.event`, `com.familyfund.genealogy`, `com.familyfund.finance`
 > **Migration:** **không có** — không đổi lược đồ
 > **Nhánh:** `fix/US-40-death-anniversary-placeholders-and-scan-scope`
-> **Số test tự động:** **19 unit test mới/sửa** — unit suite **1497/0**, integration suite **1133/0**, migration **2/2**, smoke **1/1**
+> **Số test tự động:** **20 unit test mới/sửa** — unit suite **1498/0**, integration suite **1133/0**, migration **2/2**, smoke **1/1**
 
 ---
 
@@ -149,6 +149,7 @@ if (clanId == null || clanId.isBlank() || TenantContext.DEFAULT_CLAN_ID.equals(c
 | 17 | Lượt nhắc hỏi matcher thay vì hard-code `covered = false` | matcher được gọi với clan + nhãn âm lịch | `consultsTheEventMatcher` |
 | 18 | Sự kiện đã tồn tại | calculator nhận `covered = true` | `passesCoveredFlag` |
 | 19 | Ghi sổ nhắc cho giỗ tháng 11–12 âm | `lunarYear` = năm âm lịch, không phải năm dương | `recordsLunarYear` |
+| 20 | `scanAndProcessOverdueVouchersForClan` với clanId rỗng/`CLAN_DEFAULT` | ném lỗi, **không** rơi về bản xuyên dòng họ | `scanAndProcessOverdueVouchersForClan_rejectsMissingTenant` |
 
 ### Chạy test
 
