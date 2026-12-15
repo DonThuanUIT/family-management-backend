@@ -11,6 +11,9 @@ import com.familyfund.contribution.internal.repository.ClanAssetAuditRepository;
 import com.familyfund.contribution.internal.repository.ClanAssetRepository;
 import com.familyfund.contribution.internal.util.AssetAuditIdGenerator;
 import com.familyfund.core.exception.ResourceNotFoundException;
+import com.familyfund.core.audit.annotation.Audited;
+import com.familyfund.core.audit.model.AuditAction;
+import com.familyfund.core.audit.model.AuditEntityType;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -82,18 +85,14 @@ public class ClanAssetServiceImpl implements ClanAssetService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @com.familyfund.core.audit.annotation.Audited(
-            action = com.familyfund.core.audit.model.AuditAction.UPDATE,
-            entityType = com.familyfund.core.audit.model.AuditEntityType.CLAN_ASSET,
-            entityId = "#assetId",
-            description = "Kiểm kê tài sản chung của dòng họ")
+    @Audited(action = AuditAction.UPDATE, entityType = AuditEntityType.CLAN_ASSET, entityId = "#assetId", description = "Kiểm kê tài sản chung của dòng họ")
     public AuditClanAssetResultResponse auditAsset(String assetId, AuditClanAssetRequest request) {
         String clanId = TenantContext.getClanId();
         if (clanId == null || clanId.isBlank()) {
-            clanId = "CLAN_DEFAULT";
+            throw new ResourceNotFoundException("Clan asset not found with ID: " + assetId);
         }
 
-        ClanAsset asset = clanAssetRepository.findByAssetIdAndClanId(assetId, clanId)
+        ClanAsset asset = clanAssetRepository.findForAudit(assetId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Clan asset not found with ID: " + assetId));
 
         int prevQty = asset.getQuantity();
@@ -154,11 +153,8 @@ public class ClanAssetServiceImpl implements ClanAssetService {
     @Transactional(readOnly = true)
     public List<ClanAssetAuditResponse> getAssetAuditHistory(String assetId) {
         String clanId = TenantContext.getClanId();
-        if (clanId == null || clanId.isBlank()) {
-            clanId = "CLAN_DEFAULT";
-        }
-
-        if (!clanAssetRepository.existsById(assetId)) {
+        if (clanId == null || clanId.isBlank()
+                || clanAssetRepository.findByAssetIdAndClanId(assetId, clanId).isEmpty()) {
             throw new ResourceNotFoundException("Clan asset not found with ID: " + assetId);
         }
 

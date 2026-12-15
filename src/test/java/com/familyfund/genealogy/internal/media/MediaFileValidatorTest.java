@@ -1,5 +1,7 @@
 package com.familyfund.genealogy.internal.media;
 
+import com.familyfund.core.storage.MediaFileValidator;
+
 import org.junit.jupiter.api.Tag;
 
 import com.familyfund.core.storage.MediaException;

@@ -14,6 +14,20 @@ public interface AccountAccess {
     default boolean updateMemberContact(String clanId, String memberId, String phone, String email) {
         throw new UnsupportedOperationException("Member contact writes are not available");
     }
+
+    /** Returns true when the member has an active linked user account. */
+    default boolean hasActiveAccount(String clanId, String memberId) {
+        return true;
+    }
+
+    /**
+     * Atomically transfers a leadership system role (e.g. ROLE_CLAN_HEAD or ROLE_BRANCH_HEAD)
+     * from {@code previousMemberId} (if non-null) to {@code newMemberId} (if non-null).
+     */
+    default void syncLeadershipRole(String clanId, String previousMemberId, String newMemberId, String roleId) {
+        // Default no-op for unit tests that do not wire the identity module.
+    }
+
     record Contact(String phoneNumber, String email) {
         @Override public String toString() { return "Contact[redacted]"; }
     }

@@ -748,6 +748,13 @@ public class EventServiceImpl implements EventService {
             blockers.add(String.format("Còn %d công việc chưa hoàn thành", uncompletedTaskCount));
         }
 
+        if (eventTaskRepository != null && eventTaskRepository.hasPendingInKind(normalizedEventId)) {
+            blockers.add("Còn hiện vật chưa xử lý");
+        }
+        if (eventTaskRepository != null && eventTaskRepository.hasUnreconciledBankTransfers(normalizedEventId)) {
+            blockers.add("Còn chuyển khoản chưa đối soát");
+        }
+
         boolean canClose = blockers.isEmpty();
         String summaryMessage = canClose
                 ? "Tất cả điều kiện đã thỏa mãn, sự kiện đủ điều kiện khóa sổ."

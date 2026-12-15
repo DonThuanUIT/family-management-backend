@@ -8,6 +8,8 @@ import com.familyfund.contribution.internal.dto.request.VietQrWebhookPayload;
 import com.familyfund.contribution.internal.repository.CashContributionRepository;
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.storage.MediaFileValidator;
+import com.familyfund.core.storage.StorageRegistry;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.EventQueryService;
 import com.familyfund.event.api.dto.EventStatus;
@@ -44,13 +46,16 @@ class VietQrServiceImplTest {
     @Mock private CurrentUserProvider user;
     @Mock private JdbcClient jdbc;
     @Mock private JdbcClient.StatementSpec statement;
+    @Mock private MediaFileValidator mediaFileValidator;
+    @Mock private StorageRegistry storageRegistry;
 
     private VietQrServiceImpl service;
 
     @BeforeEach
     void setup() {
         TenantContext.setClanId("CLAN");
-        service = new VietQrServiceImpl(cash, receipts, events, genealogy, user, jdbc, new ObjectMapper());
+        service = new VietQrServiceImpl(
+                cash, receipts, events, genealogy, user, jdbc, new ObjectMapper(), mediaFileValidator, storageRegistry);
     }
 
     @AfterEach

@@ -8,6 +8,7 @@ import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.storage.FileStorage;
 import com.familyfund.core.storage.MediaException;
+import com.familyfund.core.storage.MediaFileValidator;
 import com.familyfund.core.storage.StorageRegistry;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.EventQueryService;
@@ -98,6 +99,9 @@ class SettlementServiceImplTest {
     @Mock
     private FileStorage storage;
 
+    @Mock
+    private MediaFileValidator mediaFileValidator;
+
     @InjectMocks
     private SettlementServiceImpl service;
 
@@ -161,6 +165,7 @@ class SettlementServiceImplTest {
                 .settlementVoucherId(SETTLEMENT_ID)
                 .advanceVoucherId(VOUCHER_ID)
                 .status(ExpenseSettlementStatus.ChoDoiSoat)
+                .invoiceAttachmentUrl("https://example.com/receipts/actual.pdf")
                 .build();
         when(advanceVoucherRepository.findForSettlementUpdate(VOUCHER_ID)).thenReturn(Optional.of(voucher));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(createTaskSummary()));
@@ -260,6 +265,8 @@ class SettlementServiceImplTest {
         byte[] receiptBytes = {1, 2, 3};
         MockMultipartFile receiptFile = new MockMultipartFile(
                 "files", "receipt_invoice.jpg", "image/jpeg", receiptBytes);
+        when(mediaFileValidator.validate(receiptFile, false)).thenReturn(
+                new MediaFileValidator.Validated(receiptBytes, "image/jpeg", "jpg", "receipt_invoice.jpg", "checksum"));
         when(storageRegistry.isConfigured()).thenReturn(true);
         when(storageRegistry.current()).thenReturn(storage);
 
@@ -324,6 +331,7 @@ class SettlementServiceImplTest {
         when(storageRegistry.current()).thenReturn(storage);
         when(storage.open("CHUNG_TU_CHI", objectKey)).thenReturn(new ByteArrayInputStream(new byte[]{1, 2}));
 
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
         var receipt = service.downloadReceipt(SETTLEMENT_ID, fileName);
         assertThat(receipt.mimeType()).isEqualTo("image/png");
         assertThat(receipt.stream().readAllBytes()).containsExactly(1, 2);
@@ -396,7 +404,7 @@ class SettlementServiceImplTest {
                 VOUCHER_ID,
                 new BigDecimal("10000000.00"),
                 "Nộp bù chứng từ sau khi quá hạn",
-                "CHUNG_TU_CHI/receipt.jpg"
+                "https://example.com/receipts/receipt.jpg"
         );
 
         SettlementResponse response = service.submitReceipts(request);
@@ -438,7 +446,7 @@ class SettlementServiceImplTest {
                 VOUCHER_ID,
                 new BigDecimal("10500000.00"), // Cập nhật lại số tiền
                 "Bổ sung hóa đơn nước ngọt",
-                "CHUNG_TU_CHI/new_receipt.jpg"
+                "https://example.com/receipts/new_receipt.jpg"
         );
 
         SettlementResponse response = service.submitReceipts(request);

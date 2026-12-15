@@ -65,7 +65,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleResourceNotFoundException(ResourceNotFoundException ex) {
         log.warn("Resource not found: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(ApiResponse.error(ex.getMessage()));
+                .body(ex.getErrorCode() == null ? ApiResponse.error(ex.getMessage())
+                        : ApiResponse.errorWithCode(ex.getErrorCode(), ex.getMessage()));
     }
 
     @ExceptionHandler(BusinessRuleException.class)

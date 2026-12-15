@@ -1,6 +1,4 @@
-package com.familyfund.genealogy.internal.media;
-
-import com.familyfund.core.storage.MediaException;
+package com.familyfund.core.storage;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.*;
 import org.springframework.stereotype.Component;

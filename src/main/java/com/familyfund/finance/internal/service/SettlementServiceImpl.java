@@ -5,6 +5,7 @@ import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.storage.MediaException;
+import com.familyfund.core.storage.MediaFileValidator;
 import com.familyfund.core.storage.StorageRegistry;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.EventQueryService;
@@ -37,7 +38,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.text.DecimalFormat;
@@ -73,10 +73,14 @@ public class SettlementServiceImpl implements SettlementService {
     private final NotificationService notificationService;
     private final CurrentUserProvider currentUserProvider;
     private final StorageRegistry storageRegistry;
+    private final MediaFileValidator mediaFileValidator;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public SettlementResponse submitReceipts(SubmitReceiptsRequest request) {
+        if (request.actualExpenseAmount() == null || request.actualExpenseAmount().signum() < 0) {
+            throw new BusinessRuleException("Số tiền thực chi phải lớn hơn hoặc bằng 0");
+        }
         String clanId = TenantContext.getClanId();
 
         // 1. Kiểm tra sự tồn tại của phiếu tạm ứng
@@ -187,7 +191,7 @@ public class SettlementServiceImpl implements SettlementService {
         ExpenseSettlementVoucher settlement = expenseSettlementVoucherRepository.findById(settlementVoucherId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phiếu quyết toán", "settlementVoucherId", settlementVoucherId));
 
-        if (clanId != null && !clanId.isBlank() && settlement.getClanId() != null && !clanId.equals(settlement.getClanId())) {
+        if (clanId == null || clanId.isBlank() || !clanId.equals(settlement.getClanId())) {
             throw new ResourceNotFoundException("Phiếu quyết toán", "settlementVoucherId", settlementVoucherId);
         }
 
@@ -195,6 +199,7 @@ public class SettlementServiceImpl implements SettlementService {
                 .orElse(null);
         EventTaskSummaryDto task = voucher != null ? eventQueryService.findTaskSummary(voucher.getTaskId()).orElse(null) : null;
 
+        validateReadAuthorization(voucher, task);
         return toResponse(settlement, voucher, task);
     }
 
@@ -207,6 +212,9 @@ public class SettlementServiceImpl implements SettlementService {
         ExpenseSettlementVoucher settlement = expenseSettlementVoucherRepository
                 .findBySettlementVoucherIdAndClanId(settlementVoucherId, TenantContext.getClanId())
                 .orElseThrow(MediaException::missing);
+        AdvanceVoucher voucher = advanceVoucherRepository.findById(settlement.getAdvanceVoucherId()).orElse(null);
+        EventTaskSummaryDto task = voucher != null ? eventQueryService.findTaskSummary(voucher.getTaskId()).orElse(null) : null;
+        validateReadAuthorization(voucher, task);
         String objectKey = receiptDirectory(settlement.getClanId(), settlement.getAdvanceVoucherId()) + "/" + fileName;
         String reference = RECEIPT_BUCKET + "/" + objectKey;
         if (!receiptReferences(settlement.getInvoiceAttachmentUrl()).contains(reference)) {
@@ -224,15 +232,16 @@ public class SettlementServiceImpl implements SettlementService {
     public SettlementResponse getSettlementByAdvanceVoucherId(String advanceVoucherId) {
         String clanId = TenantContext.getClanId();
         ExpenseSettlementVoucher settlement = expenseSettlementVoucherRepository.findByAdvanceVoucherId(advanceVoucherId)
-                .orElseThrow(() -> new ResourceNotFoundException("Phiếu quyết toán của tạm ứng", "advanceVoucherId", advanceVoucherId));
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu quyết toán của khoản tạm ứng", "SETTLEMENT_NOT_FOUND"));
 
-        if (clanId != null && !clanId.isBlank() && settlement.getClanId() != null && !clanId.equals(settlement.getClanId())) {
-            throw new ResourceNotFoundException("Phiếu quyết toán của tạm ứng", "advanceVoucherId", advanceVoucherId);
+        if (clanId == null || clanId.isBlank() || !clanId.equals(settlement.getClanId())) {
+            throw new ResourceNotFoundException("Không tìm thấy phiếu quyết toán của khoản tạm ứng", "SETTLEMENT_NOT_FOUND");
         }
 
         AdvanceVoucher voucher = advanceVoucherRepository.findById(advanceVoucherId).orElse(null);
         EventTaskSummaryDto task = voucher != null ? eventQueryService.findTaskSummary(voucher.getTaskId()).orElse(null) : null;
 
+        validateReadAuthorization(voucher, task);
         return toResponse(settlement, voucher, task);
     }
 
@@ -263,6 +272,10 @@ public class SettlementServiceImpl implements SettlementService {
 
         // 3. Phân quyền: Chỉ Thủ quỹ sự kiện (EventTreasurer) hoặc Trưởng tộc / Admin
         validateTreasurerAuthorization(task.eventId());
+
+        if (currentUserProvider.currentMemberId().filter(id -> id.equals(voucher.getRecipientMemberId())).isPresent()) {
+            throw new AccessDeniedException("Không thể tự duyệt quyết toán khoản tạm ứng của mình");
+        }
 
         // 4. Kiểm tra trạng thái phiếu tạm ứng
         if (voucher.getStatus() == AdvanceVoucherStatus.ChoGiaoTien) {
@@ -297,6 +310,16 @@ public class SettlementServiceImpl implements SettlementService {
 
         if (actualExpenseAmount.compareTo(BigDecimal.ZERO) < 0) {
             throw new BusinessRuleException("Số tiền thực chi không thể âm");
+        }
+
+        boolean hasReceipt = existingSettlementOpt.map(ExpenseSettlementVoucher::getInvoiceAttachmentUrl)
+                .stream().flatMap(value -> receiptReferences(value).stream())
+                .anyMatch(reference -> reference.startsWith(RECEIPT_BUCKET + "/") || isWebReceiptLink(reference));
+        boolean fullRefund = actualExpenseAmount.signum() == 0
+                && ((request.expenseNotes() != null && !request.expenseNotes().isBlank())
+                || existingSettlementOpt.map(ExpenseSettlementVoucher::getExpenseNotes).filter(notes -> !notes.isBlank()).isPresent());
+        if (!hasReceipt && !fullRefund) {
+            throw new BusinessRuleException("Cần chứng từ hợp lệ hoặc lý do hoàn ứng toàn bộ trước khi duyệt");
         }
 
         // 6. Tính số tiền chênh lệch (thực chi - tạm ứng)
@@ -379,6 +402,10 @@ public class SettlementServiceImpl implements SettlementService {
 
         // 3. Phân quyền: Chỉ Thủ quỹ sự kiện (EventTreasurer) hoặc Trưởng tộc / Admin
         validateTreasurerAuthorization(task.eventId());
+
+        if (currentUserProvider.currentMemberId().filter(id -> id.equals(voucher.getRecipientMemberId())).isPresent()) {
+            throw new AccessDeniedException("Không thể tự duyệt quyết toán khoản tạm ứng của mình");
+        }
 
         // 4. Kiểm tra trạng thái phiếu tạm ứng
         if (voucher.getStatus() == AdvanceVoucherStatus.ChoGiaoTien) {
@@ -472,7 +499,11 @@ public class SettlementServiceImpl implements SettlementService {
 
         String currentAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
         BigDecimal diff = settlement.getDifferenceAmount();
-        BigDecimal confirmAmount = request.amount() != null ? request.amount() : (diff != null ? diff.abs() : BigDecimal.ZERO);
+        BigDecimal expectedAmount = diff != null ? diff.abs() : BigDecimal.ZERO;
+        BigDecimal confirmAmount = request.amount() != null ? request.amount() : expectedAmount;
+        if (confirmAmount.compareTo(expectedAmount) != 0) {
+            throw new BusinessRuleException("Số tiền xác nhận phải bằng khoản chênh lệch");
+        }
 
         // 5. Cập nhật ghi chú nếu có
         StringBuilder notesBuilder = new StringBuilder();
@@ -517,6 +548,23 @@ public class SettlementServiceImpl implements SettlementService {
     }
 
     // ------------------------------------------------------------------------- Helpers
+
+    private void validateReadAuthorization(AdvanceVoucher voucher, EventTaskSummaryDto task) {
+        if (currentUserProvider.hasAuthority(SystemRoles.ADMIN) || currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) {
+            return;
+        }
+        String memberId = currentUserProvider.currentMemberId().orElse(null);
+        if (memberId != null && voucher != null) {
+            if (memberId.equals(voucher.getRecipientMemberId())) {
+                return;
+            }
+            if (task != null) {
+                validateSubmitAuthorization(voucher, task.eventId());
+                return;
+            }
+        }
+        throw new AccessDeniedException("Bạn không có quyền truy cập phiếu quyết toán này");
+    }
 
     private void validateSubmitAuthorization(AdvanceVoucher voucher, String eventId) {
         if (currentUserProvider.hasAuthority(SystemRoles.ADMIN)
@@ -592,21 +640,21 @@ public class SettlementServiceImpl implements SettlementService {
     private String processReceiptUploads(List<MultipartFile> files, String attachmentLinks, String clanId, String advanceVoucherId) {
         List<String> uploadedUrls = new ArrayList<>();
 
-        if (files != null) {
-            for (MultipartFile file : files) {
-                if (file == null || file.isEmpty()) {
-                    continue;
-                }
-                String uploadedUrl = uploadSingleReceipt(file, clanId, advanceVoucherId);
-                if (uploadedUrl != null && !uploadedUrl.isBlank()) {
-                    uploadedUrls.add(uploadedUrl);
-                }
+        List<String> links = receiptReferences(attachmentLinks);
+        if (links.stream().anyMatch(link -> !isWebReceiptLink(link))) {
+            throw new BusinessRuleException("Đường dẫn chứng từ phải dùng HTTP hoặc HTTPS");
+        }
+        if (files != null && files.stream().anyMatch(file -> file != null && !file.isEmpty())) {
+            if (!storageRegistry.isConfigured()) {
+                throw MediaException.unavailable();
+            }
+            var validatedFiles = files.stream().filter(file -> file != null && !file.isEmpty())
+                    .map(file -> mediaFileValidator.validate(file, false)).toList();
+            for (var file : validatedFiles) {
+                uploadedUrls.add(uploadSingleReceipt(file, clanId, advanceVoucherId));
             }
         }
-
-        if (attachmentLinks != null && !attachmentLinks.isBlank()) {
-            uploadedUrls.add(attachmentLinks.trim());
-        }
+        uploadedUrls.addAll(links);
 
         if (uploadedUrls.isEmpty()) {
             return null;
@@ -615,43 +663,17 @@ public class SettlementServiceImpl implements SettlementService {
         return String.join(", ", uploadedUrls);
     }
 
-    private String uploadSingleReceipt(MultipartFile file, String clanId, String advanceVoucherId) {
-        String originalFilename = file.getOriginalFilename();
-        String extension = resolveExtension(originalFilename, file.getContentType());
-        String mimeType = resolveMimeType(extension);
-
-        String fileSegment = UUID.randomUUID() + "." + extension;
+    private String uploadSingleReceipt(MediaFileValidator.Validated file, String clanId, String advanceVoucherId) {
+        String fileSegment = UUID.randomUUID() + "." + file.extension();
         String objectKey = receiptDirectory(clanId, advanceVoucherId) + "/" + fileSegment;
 
-        if (!storageRegistry.isConfigured()) {
-            throw MediaException.unavailable();
-        }
-        try {
-            storageRegistry.current().put(RECEIPT_BUCKET, objectKey, file.getBytes(), mimeType);
-        } catch (IOException ex) {
-            log.warn("US-54: Không thể đọc tệp chứng từ tải lên", ex);
-            throw new BusinessRuleException("Không thể đọc tệp chứng từ tải lên");
-        }
+        storageRegistry.current().put(RECEIPT_BUCKET, objectKey, file.bytes(), file.mimeType());
 
         return RECEIPT_BUCKET + "/" + objectKey;
     }
 
     private String receiptDirectory(String clanId, String advanceVoucherId) {
         return sanitizeSegment(clanId != null ? clanId : "CLAN") + "/" + sanitizeSegment(advanceVoucherId);
-    }
-
-    private String resolveExtension(String filename, String contentType) {
-        if (filename != null) {
-            String lower = filename.toLowerCase(Locale.ROOT);
-            if (lower.endsWith(".png")) return "png";
-            if (lower.endsWith(".pdf")) return "pdf";
-            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "jpg";
-        }
-        if (contentType != null) {
-            if (contentType.equalsIgnoreCase("image/png")) return "png";
-            if (contentType.equalsIgnoreCase("application/pdf")) return "pdf";
-        }
-        return "jpg";
     }
 
     private String resolveMimeType(String extension) {

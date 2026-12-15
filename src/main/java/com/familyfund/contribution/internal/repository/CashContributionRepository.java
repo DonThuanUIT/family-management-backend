@@ -20,9 +20,10 @@ public interface CashContributionRepository extends JpaRepository<CashContributi
            "WHERE c.contributionId = cc.contributionId " +
            "AND cc.paymentMethod = com.familyfund.contribution.api.dto.PaymentMethod.BankTransfer " +
            "AND (cc.isReconciled IS NULL OR cc.isReconciled = false) " +
+           "AND c.eventId IN (SELECT e.eventId FROM Event e WHERE e.clanId = :clanId) " +
            "AND (:eventId IS NULL OR c.eventId = :eventId) " +
            "ORDER BY c.contributionDate DESC")
-    List<Object[]> findUnreconciledBankTransfers(@Param("eventId") String eventId);
+    List<Object[]> findUnreconciledBankTransfers(@Param("clanId") String clanId, @Param("eventId") String eventId);
 
     Optional<CashContribution> findByBankTransactionCode(String bankTransactionCode);
 

@@ -46,6 +46,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -208,7 +211,7 @@ class SettlementIntegrationTest {
                     "advanceVoucherId": "ADV_US54_01",
                     "actualExpenseAmount": 12000000.00,
                     "expenseNotes": "Chi thêm 2 triệu do mua thêm hoa quả",
-                    "invoiceAttachmentUrl": "CHUNG_TU_CHI/CLN_US54_IT/ADV_US54_01/receipt.jpg"
+                    "invoiceAttachmentUrl": "https://receipts.example.invalid/CHUNG_TU_CHI/CLN_US54_IT/ADV_US54_01/receipt.jpg"
                 }
                 """;
 
@@ -243,11 +246,13 @@ class SettlementIntegrationTest {
     void shouldSubmitReceiptsMultipartSuccessfully() throws Exception {
         Authentication recipientAuth = createAuth(ACCOUNT_RECIPIENT, MEMBER_RECIPIENT, "MEMBER");
 
+        ByteArrayOutputStream jpegOut = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), "jpg", jpegOut);
         MockMultipartFile file = new MockMultipartFile(
                 "files",
                 "hoa_don_thuc_chi.jpg",
                 MediaType.IMAGE_JPEG_VALUE,
-                "fake receipt image bytes".getBytes()
+                jpegOut.toByteArray()
         );
 
         mockMvc.perform(multipart("/api/v1/settlements/submit-receipts")

@@ -8,7 +8,10 @@ import com.familyfund.contribution.internal.dto.response.WebhookPaymentResultRes
 import com.familyfund.contribution.internal.dto.response.ElectronicReceiptResponse;
 import com.familyfund.contribution.internal.dto.response.UnreconciledContributionResponse;
 
+import org.springframework.web.multipart.MultipartFile;
+
 import java.util.List;
+import java.util.Map;
 
 /**
  * Service for generating dynamic VietQR codes and handling payment gateway webhooks (US-53 Task #186).
@@ -28,6 +31,8 @@ public interface VietQrService {
     List<UnreconciledContributionResponse> getPendingPayments(String eventId);
 
     ElectronicReceiptResponse confirmPayment(String paymentId, ReconcileContributionRequest request);
+
+    Map<String, String> uploadTransferProof(String paymentId, MultipartFile file);
 
     /**
      * Processes inbound webhook from bank/gateway, verifies transaction, records contribution,

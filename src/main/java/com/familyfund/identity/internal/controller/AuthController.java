@@ -5,12 +5,16 @@ import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.identity.internal.dto.request.LoginRequest;
 import com.familyfund.identity.internal.dto.request.RefreshTokenRequest;
 import com.familyfund.identity.internal.dto.request.RegisterCreatorRequest;
+import com.familyfund.identity.internal.dto.request.SendEmailOtpRequest;
 import com.familyfund.identity.internal.dto.request.SendRegistrationOtpRequest;
+import com.familyfund.identity.internal.dto.request.VerifyEmailOtpRequest;
 import com.familyfund.identity.internal.dto.response.AuthTokenResponse;
 import com.familyfund.identity.internal.dto.response.CreatorRegistrationResponse;
+import com.familyfund.identity.internal.dto.response.SendEmailOtpResponse;
 import com.familyfund.identity.internal.dto.response.SendRegistrationOtpResponse;
 import com.familyfund.identity.internal.service.AuthService;
 import com.familyfund.identity.internal.service.CreatorRegistrationService;
+import com.familyfund.identity.internal.service.EmailOtpService;
 import com.familyfund.identity.internal.service.RegistrationOtpService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,20 +35,55 @@ public class AuthController {
 
     private final CreatorRegistrationService creatorRegistrationService;
     private final AuthService authService;
+    private final EmailOtpService emailOtpService;
     private final RegistrationOtpService registrationOtpService;
 
     public AuthController(CreatorRegistrationService creatorRegistrationService, AuthService authService) {
-        this(creatorRegistrationService, authService, null);
+        this(creatorRegistrationService, authService, null, null);
+    }
+
+    public AuthController(
+            CreatorRegistrationService creatorRegistrationService,
+            AuthService authService,
+            RegistrationOtpService registrationOtpService) {
+        this(creatorRegistrationService, authService, null, registrationOtpService);
     }
 
     @Autowired
     public AuthController(
             CreatorRegistrationService creatorRegistrationService,
             AuthService authService,
+            EmailOtpService emailOtpService,
             RegistrationOtpService registrationOtpService) {
         this.creatorRegistrationService = creatorRegistrationService;
         this.authService = authService;
+        this.emailOtpService = emailOtpService;
         this.registrationOtpService = registrationOtpService;
+    }
+
+    /**
+     * Sends a 6-digit registration verification OTP to the provided email address.
+     */
+    @PostMapping("/register-otp/send")
+    public ResponseEntity<ApiResponse<SendEmailOtpResponse>> sendRegisterOtp(
+            @Valid @RequestBody SendEmailOtpRequest request
+    ) {
+        SendEmailOtpResponse response = emailOtpService.sendRegistrationOtp(request.email(), request.purpose());
+        String msg = ("RESEND".equals(response.deliveryMode()) || "SMTP".equals(response.deliveryMode()))
+                ? "Mã OTP 6 số đã được gửi tới email " + response.email() + ". Vui lòng kiểm tra hộp thư (kể cả mục Spam)."
+                : "Đã tạo mã OTP xác thực cho " + response.email() + " (chế độ dev: xem mã trong log máy chủ)";
+        return ResponseEntity.ok(ApiResponse.success(response, msg));
+    }
+
+    /**
+     * Verifies a 6-digit registration OTP code prior to submitting registration.
+     */
+    @PostMapping("/register-otp/verify")
+    public ResponseEntity<ApiResponse<Void>> verifyRegisterOtp(
+            @Valid @RequestBody VerifyEmailOtpRequest request
+    ) {
+        emailOtpService.verifyOtp(request.email(), request.otpCode(), request.purpose());
+        return ResponseEntity.ok(ApiResponse.success(null, "Xác thực mã OTP email thành công"));
     }
 
     /**

@@ -76,7 +76,7 @@ public interface ContributionMemberDetailRepository extends JpaRepository<Contri
                 ON ikc.contribution_id = c.contribution_id
             WHERE e.clan_id = :clanId
               AND (CAST(:eventId AS text) IS NULL OR c.event_id = CAST(:eventId AS text))
-              AND (CAST(:year AS integer) IS NULL OR EXTRACT(YEAR FROM c.contribution_date AT TIME ZONE 'UTC') = CAST(:year AS integer))
+              AND (CAST(:year AS integer) IS NULL OR EXTRACT(YEAR FROM c.contribution_date AT TIME ZONE 'Asia/Ho_Chi_Minh') = CAST(:year AS integer))
               AND (c.contribution_type <> 'InKind' OR ikc.processing_status IS NULL OR ikc.processing_status <> 'Returned')
             GROUP BY mb.branch_id
             """, nativeQuery = true)
@@ -127,7 +127,7 @@ public interface ContributionMemberDetailRepository extends JpaRepository<Contri
                     ON ikc.contribution_id = c.contribution_id
                 WHERE e.clan_id = :clanId
                   AND (CAST(:eventId AS text) IS NULL OR c.event_id = CAST(:eventId AS text))
-                  AND (CAST(:year AS integer) IS NULL OR EXTRACT(YEAR FROM c.contribution_date AT TIME ZONE 'UTC') = CAST(:year AS integer))
+                  AND (CAST(:year AS integer) IS NULL OR EXTRACT(YEAR FROM c.contribution_date AT TIME ZONE 'Asia/Ho_Chi_Minh') = CAST(:year AS integer))
                   AND (c.contribution_type <> 'InKind' OR ikc.processing_status IS NULL OR ikc.processing_status <> 'Returned')
             )
             SELECT 

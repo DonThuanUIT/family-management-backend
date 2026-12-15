@@ -115,7 +115,7 @@ class ReconcileCashContributionServiceImplTest {
 
         Object[] pair = new Object[]{contribution, cashContribution};
         List<Object[]> pairs = java.util.Collections.singletonList(pair);
-        when(cashContributionRepository.findUnreconciledBankTransfers(null)).thenReturn(pairs);
+        when(cashContributionRepository.findUnreconciledBankTransfers(clanId, null)).thenReturn(pairs);
         when(eventQueryService.findEventSummary(eventId)).thenReturn(Optional.of(new EventSummaryDto(eventId, clanId, "Lễ Khánh Thành", EventStatus.Draft, Instant.now())));
         when(genealogyQueryService.findMemberSummary("MEM_01")).thenReturn(Optional.of(new MemberSummaryDto("MEM_01", "Trần Văn B", clanId, "BR_01")));
 

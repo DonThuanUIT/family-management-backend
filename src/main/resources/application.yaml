@@ -40,6 +40,25 @@ spring:
       pgvector:
         initialize-schema: false
 
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    # auto (Resend -> SMTP -> dev log), resend, or smtp
+    provider: ${MAIL_PROVIDER:auto}
+    from: ${MAIL_FROM:Gia Toc Viet Nam <onboarding@resend.dev>}
+    allow-log-fallback: ${MAIL_ALLOW_LOG_FALLBACK:true}
+    resend:
+      api-key: ${RESEND_API_KEY:}
+      endpoint: ${RESEND_API_ENDPOINT:https://api.resend.com/emails}
+    properties:
+      mail:
+        smtp:
+          auth: ${MAIL_SMTP_AUTH:true}
+          starttls:
+            enable: ${MAIL_STARTTLS:true}
+
 server:
   port: 8080
 
@@ -69,6 +88,10 @@ app:
   otp:
     expose-debug-code: ${APP_OTP_EXPOSE_DEBUG_CODE:true}
     require-creator-registration-otp: ${APP_OTP_REQUIRE_CREATOR_REGISTRATION:true}
+    ttl-minutes: ${APP_OTP_TTL_MINUTES:5}
+    resend-cooldown-seconds: ${APP_OTP_RESEND_COOLDOWN_SECONDS:60}
+    max-attempts: ${APP_OTP_MAX_ATTEMPTS:5}
+    cleanup-cron: "${APP_OTP_CLEANUP_CRON:0 0 * * * *}"
   event:
     lifecycle-sync:
       enabled: ${APP_EVENT_LIFECYCLE_SYNC_ENABLED:true}

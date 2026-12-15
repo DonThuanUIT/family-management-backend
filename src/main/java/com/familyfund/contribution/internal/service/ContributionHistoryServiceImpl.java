@@ -188,8 +188,7 @@ public class ContributionHistoryServiceImpl implements ContributionHistoryServic
         String clanId = TenantContext.getClanId();
         String currentMemberId = currentUserProvider.currentMemberId().orElse(null);
         boolean isManager = currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)
-                || currentUserProvider.hasAuthority(SystemRoles.ADMIN)
-                || currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD);
+                || currentUserProvider.hasAuthority(SystemRoles.ADMIN);
 
         String clanName = (clanId != null) ? genealogyQueryService.getClanName(clanId).orElse(null) : null;
 
@@ -213,6 +212,19 @@ public class ContributionHistoryServiceImpl implements ContributionHistoryServic
         }
 
         if (currentMemberId != null) {
+            if (currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)) {
+                String clanId = TenantContext.getClanId();
+                Optional<MemberSummaryDto> branchHead = genealogyQueryService.findMemberSummary(currentMemberId)
+                        .filter(member -> clanId != null && clanId.equals(member.clanId()) && member.branchId() != null);
+                if (branchHead.isPresent()) {
+                    Set<String> branchMembers = new HashSet<>(
+                            genealogyQueryService.getMemberIdsByBranch(clanId, branchHead.get().branchId()));
+                    if (branchMembers.contains(payerMemberId)
+                            || (allocations != null && allocations.stream().anyMatch(a -> branchMembers.contains(a.memberId())))) {
+                        return;
+                    }
+                }
+            }
             if (currentMemberId.equals(payerMemberId)) {
                 return;
             }

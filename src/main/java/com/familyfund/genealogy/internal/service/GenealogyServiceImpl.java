@@ -7,6 +7,10 @@ import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.InvalidGenerationException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.core.security.AccountAccess;
+import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
+import org.springframework.security.access.AccessDeniedException;
 import com.familyfund.genealogy.internal.dto.request.CreateChildBranchRequest;
 import com.familyfund.genealogy.internal.dto.request.UpdateBranchRequest;
 import com.familyfund.genealogy.internal.dto.request.UpdateRootBranchRequest;
@@ -42,6 +46,8 @@ public class GenealogyServiceImpl implements GenealogyService {
     private final GenealogyValidator genealogyValidator;
     private final BranchMapper branchMapper;
     private final BranchIdGenerator branchIdGenerator;
+    private final CurrentUserProvider currentUserProvider;
+    private final AccountAccess accountAccess;
 
     @Override
     @Transactional(readOnly = true)
@@ -85,11 +91,13 @@ public class GenealogyServiceImpl implements GenealogyService {
         }
 
         if (request.representativeId() != null && !request.representativeId().trim().isEmpty()) {
-            Member rep = memberRepository.findByBranch_ClanIdAndMemberId(clanId, request.representativeId().trim())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Representative/ancestor not found with ID: " + request.representativeId() + " in clan: " + clanId
-                    ));
-            rootBranch.setRepresentative(rep);
+            assignBranchRepresentative(
+                    clanId,
+                    rootBranch,
+                    request.representativeId().trim(),
+                    request.transferRepresentative(),
+                    request.previousBranchReplacementRepresentativeId()
+            );
         } else {
             rootBranch.setRepresentative(null);
         }
@@ -125,11 +133,13 @@ public class GenealogyServiceImpl implements GenealogyService {
                 .build();
 
         if (request.representativeId() != null && !request.representativeId().trim().isEmpty()) {
-            Member rep = memberRepository.findByBranch_ClanIdAndMemberId(clanId, request.representativeId().trim())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Representative not found with ID: " + request.representativeId() + " in clan: " + clanId
-                    ));
-            childBranch.setRepresentative(rep);
+            assignBranchRepresentative(
+                    clanId,
+                    childBranch,
+                    request.representativeId().trim(),
+                    false,
+                    null
+            );
         }
 
         FamilyBranch saved = branchRepository.save(childBranch);
@@ -143,6 +153,20 @@ public class GenealogyServiceImpl implements GenealogyService {
         String clanId = TenantContext.getClanId();
         FamilyBranch branch = branchRepository.findByClanIdAndBranchId(clanId, branchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Branch not found with ID: " + branchId + " in clan: " + clanId));
+
+        if (currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)
+                && !currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)
+                && !currentUserProvider.hasAuthority(SystemRoles.ADMIN)) {
+            String parentId = branch.getParentBranch() == null ? null : branch.getParentBranch().getBranchId();
+            String representativeId = branch.getRepresentative() == null ? "" : branch.getRepresentative().getMemberId();
+            boolean reparenting = request.parentBranchId() != null && !request.parentBranchId().isBlank()
+                    && !request.parentBranchId().equals(parentId);
+            boolean changingRepresentative = request.representativeId() != null
+                    && !request.representativeId().trim().equals(representativeId);
+            if (reparenting || changingRepresentative) {
+                throw new AccessDeniedException("Chỉ Trưởng tộc hoặc quản trị viên được đổi nhánh cha và người đại diện");
+            }
+        }
 
         // If reparenting
         if (request.parentBranchId() != null && !request.parentBranchId().trim().isEmpty()) {
@@ -195,13 +219,25 @@ public class GenealogyServiceImpl implements GenealogyService {
         // - If null -> keep current representative unchanged
         if (request.representativeId() != null) {
             if (!request.representativeId().trim().isEmpty()) {
-                Member rep = memberRepository.findByBranch_ClanIdAndMemberId(clanId, request.representativeId().trim())
-                        .orElseThrow(() -> new ResourceNotFoundException(
-                                "Representative not found with ID: " + request.representativeId() + " in clan: " + clanId
-                        ));
-                branch.setRepresentative(rep);
+                assignBranchRepresentative(
+                        clanId,
+                        branch,
+                        request.representativeId().trim(),
+                        request.transferRepresentative(),
+                        request.previousBranchReplacementRepresentativeId()
+                );
             } else {
+                String oldRepId = branch.getRepresentative() != null
+                        ? branch.getRepresentative().getMemberId()
+                        : null;
                 branch.setRepresentative(null);
+                if (oldRepId != null && accountAccess != null) {
+                    boolean isRoot = branch.getParentBranch() == null
+                            && Integer.valueOf(1).equals(branch.getGenerationLevel());
+                    if (!isRoot) {
+                        accountAccess.syncLeadershipRole(clanId, oldRepId, null, SystemRoles.BRANCH_HEAD);
+                    }
+                }
             }
         }
 
@@ -209,6 +245,131 @@ public class GenealogyServiceImpl implements GenealogyService {
         Clan clan = clanRepository.findById(clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Clan not found with ID: " + clanId));
         return branchMapper.toDetailResponse(saved, clan.getClanName());
+    }
+
+    private void assignBranchRepresentative(
+            String clanId,
+            FamilyBranch targetBranch,
+            String representativeId,
+            Boolean transferRepresentative,
+            String replacementRepresentativeId
+    ) {
+        Member rep = memberRepository.findByBranch_ClanIdAndMemberId(clanId, representativeId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy thành viên đại diện với mã: " + representativeId
+                ));
+
+        validateEligibleRepresentative(clanId, rep, "người đại diện");
+
+        String currentBranchId = targetBranch.getBranchId();
+        String oldTargetRepId = targetBranch.getRepresentative() != null
+                ? targetBranch.getRepresentative().getMemberId()
+                : null;
+        boolean targetIsRoot = targetBranch.getParentBranch() == null
+                && Integer.valueOf(1).equals(targetBranch.getGenerationLevel());
+
+        List<FamilyBranch> conflictingBranches = branchRepository
+                .findByClanIdAndRepresentative_MemberId(clanId, rep.getMemberId())
+                .stream()
+                .filter(existing -> currentBranchId == null || !existing.getBranchId().equals(currentBranchId))
+                .toList();
+
+        if (!conflictingBranches.isEmpty()) {
+            FamilyBranch previousBranch = conflictingBranches.get(0);
+            if (!Boolean.TRUE.equals(transferRepresentative)) {
+                throw new BusinessRuleException(String.format(
+                        "Thành viên \"%s\" hiện đang là người đại diện của \"%s\". Vui lòng xác nhận chuyển giao đại diện hoặc chọn người kế nhiệm cho \"%s\" trước khi gán sang \"%s\".",
+                        rep.getFullName(),
+                        previousBranch.getBranchName(),
+                        previousBranch.getBranchName(),
+                        targetBranch.getBranchName()
+                ));
+            }
+
+            Member replacement = null;
+            if (replacementRepresentativeId != null && !replacementRepresentativeId.trim().isEmpty()) {
+                String cleanReplacementId = replacementRepresentativeId.trim();
+                if (cleanReplacementId.equals(rep.getMemberId())) {
+                    throw new BusinessRuleException("Người kế nhiệm không được trùng với người đang được chuyển giao.");
+                }
+                replacement = memberRepository.findByBranch_ClanIdAndMemberId(clanId, cleanReplacementId)
+                        .orElseThrow(() -> new ResourceNotFoundException(
+                                "Không tìm thấy người kế nhiệm với mã: " + cleanReplacementId
+                        ));
+                validateEligibleRepresentative(clanId, replacement, "người kế nhiệm");
+                List<FamilyBranch> replacementConflicts = branchRepository
+                        .findByClanIdAndRepresentative_MemberId(clanId, replacement.getMemberId())
+                        .stream()
+                        .filter(b -> !b.getBranchId().equals(previousBranch.getBranchId()))
+                        .toList();
+                if (!replacementConflicts.isEmpty()) {
+                    throw new BusinessRuleException(String.format(
+                            "Người kế nhiệm \"%s\" hiện đang là người đại diện của \"%s\". Vui lòng chọn thành viên khác.",
+                            replacement.getFullName(),
+                            replacementConflicts.get(0).getBranchName()
+                    ));
+                }
+            }
+
+            for (int i = 0; i < conflictingBranches.size(); i++) {
+                FamilyBranch conflicting = conflictingBranches.get(i);
+                Member assignedReplacement = i == 0 ? replacement : null;
+                conflicting.setRepresentative(assignedReplacement);
+                branchRepository.save(conflicting);
+
+                if (assignedReplacement != null) {
+                    syncMemberBranch(assignedReplacement, conflicting);
+                }
+
+                if (accountAccess != null) {
+                    boolean conflictingIsRoot = conflicting.getParentBranch() == null
+                            && Integer.valueOf(1).equals(conflicting.getGenerationLevel());
+                    String conflictingRole = conflictingIsRoot ? SystemRoles.CLAN_HEAD : SystemRoles.BRANCH_HEAD;
+                    accountAccess.syncLeadershipRole(
+                            clanId,
+                            rep.getMemberId(),
+                            assignedReplacement != null ? assignedReplacement.getMemberId() : null,
+                            conflictingRole
+                    );
+                }
+            }
+        }
+
+        targetBranch.setRepresentative(rep);
+        syncMemberBranch(rep, targetBranch);
+
+        if (accountAccess != null && !rep.getMemberId().equals(oldTargetRepId)) {
+            String targetRole = targetIsRoot ? SystemRoles.CLAN_HEAD : SystemRoles.BRANCH_HEAD;
+            accountAccess.syncLeadershipRole(clanId, oldTargetRepId, rep.getMemberId(), targetRole);
+        }
+    }
+
+    private void validateEligibleRepresentative(String clanId, Member member, String roleLabel) {
+        if (Member.STATUS_DECEASED.equalsIgnoreCase(member.getStatus())) {
+            throw new BusinessRuleException(String.format(
+                    "Không thể chọn thành viên đã mất \"%s\" làm %s.",
+                    member.getFullName(),
+                    roleLabel
+            ));
+        }
+        if (Boolean.TRUE.equals(member.getIsPlaceholder())
+                || (accountAccess != null && !accountAccess.hasActiveAccount(clanId, member.getMemberId()))) {
+            throw new BusinessRuleException(String.format(
+                    "Thành viên \"%s\" chưa có tài khoản đã kích hoạt. Vui lòng mời thành viên kích hoạt tài khoản trước khi chỉ định làm %s.",
+                    member.getFullName(),
+                    roleLabel
+            ));
+        }
+    }
+
+    private void syncMemberBranch(Member member, FamilyBranch targetBranch) {
+        if (targetBranch == null || targetBranch.getBranchId() == null) {
+            return;
+        }
+        if (member.getBranch() == null || !targetBranch.getBranchId().equals(member.getBranch().getBranchId())) {
+            member.setBranch(targetBranch);
+            memberRepository.save(member);
+        }
     }
 
     private void cascadeUpdateGenerationLevel(String clanId, FamilyBranch current, int delta) {

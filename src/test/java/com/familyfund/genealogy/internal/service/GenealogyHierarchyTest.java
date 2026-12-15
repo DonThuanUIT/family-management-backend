@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Tag;
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.InvalidGenerationException;
 import com.familyfund.core.exception.ResourceNotFoundException;
+import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.internal.dto.request.CreateChildBranchRequest;
 import com.familyfund.genealogy.internal.dto.request.UpdateBranchRequest;
@@ -54,6 +55,9 @@ class GenealogyHierarchyTest {
 
     @Mock
     private GenealogyValidator genealogyValidator;
+
+    @Mock
+    private CurrentUserProvider currentUserProvider;
 
     @Spy
     private BranchMapper branchMapper = Mappers.getMapper(BranchMapper.class);

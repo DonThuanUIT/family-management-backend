@@ -10,6 +10,7 @@ import com.familyfund.identity.internal.dto.response.CreatorRegistrationResponse
 import com.familyfund.identity.internal.dto.response.MemberResponse;
 import com.familyfund.identity.internal.dto.response.UserAccountResponse;
 import com.familyfund.identity.internal.entity.AccountStatus;
+import com.familyfund.identity.internal.entity.EmailOtpVerification;
 import com.familyfund.identity.internal.entity.SystemRole;
 import com.familyfund.identity.internal.entity.UserAccount;
 import com.familyfund.identity.internal.repository.SystemRoleRepository;
@@ -38,6 +39,7 @@ public class CreatorRegistrationServiceImpl implements CreatorRegistrationServic
     private final GenealogyBootstrapService genealogyBootstrapService;
     private final PasswordEncoder passwordEncoder;
     private final AccountIdGenerator accountIdGenerator;
+    private final EmailOtpService emailOtpService;
     private final RegistrationOtpService registrationOtpService;
 
     @Value("${app.otp.require-creator-registration-otp:true}")
@@ -50,7 +52,18 @@ public class CreatorRegistrationServiceImpl implements CreatorRegistrationServic
             PasswordEncoder passwordEncoder,
             AccountIdGenerator accountIdGenerator) {
         this(userAccountRepository, systemRoleRepository, genealogyBootstrapService,
-                passwordEncoder, accountIdGenerator, null);
+                passwordEncoder, accountIdGenerator, null, null);
+    }
+
+    public CreatorRegistrationServiceImpl(
+            UserAccountRepository userAccountRepository,
+            SystemRoleRepository systemRoleRepository,
+            GenealogyBootstrapService genealogyBootstrapService,
+            PasswordEncoder passwordEncoder,
+            AccountIdGenerator accountIdGenerator,
+            RegistrationOtpService registrationOtpService) {
+        this(userAccountRepository, systemRoleRepository, genealogyBootstrapService,
+                passwordEncoder, accountIdGenerator, null, registrationOtpService);
     }
 
     @Autowired
@@ -60,12 +73,14 @@ public class CreatorRegistrationServiceImpl implements CreatorRegistrationServic
             GenealogyBootstrapService genealogyBootstrapService,
             PasswordEncoder passwordEncoder,
             AccountIdGenerator accountIdGenerator,
+            EmailOtpService emailOtpService,
             RegistrationOtpService registrationOtpService) {
         this.userAccountRepository = userAccountRepository;
         this.systemRoleRepository = systemRoleRepository;
         this.genealogyBootstrapService = genealogyBootstrapService;
         this.passwordEncoder = passwordEncoder;
         this.accountIdGenerator = accountIdGenerator;
+        this.emailOtpService = emailOtpService;
         this.registrationOtpService = registrationOtpService;
     }
 
@@ -81,10 +96,23 @@ public class CreatorRegistrationServiceImpl implements CreatorRegistrationServic
         if (cleanEmail != null && userAccountRepository.existsByEmail(cleanEmail)) {
             throw new BadRequestException("Địa chỉ email '" + cleanEmail + "' đã được đăng ký tài khoản");
         }
+        boolean verifiedByEmailOtp = false;
+        String cleanOtp = cleanString(request.emailOtp());
+        if (cleanOtp != null && emailOtpService != null) {
+            if (cleanEmail == null) {
+                throw new BadRequestException("Vui lòng nhập địa chỉ email để xác thực mã OTP");
+            }
+            emailOtpService.verifyAndConsumeOtp(
+                    cleanEmail,
+                    cleanOtp,
+                    EmailOtpVerification.PURPOSE_REGISTER_CREATOR
+            );
+            verifiedByEmailOtp = true;
+        }
 
         boolean hasOtpPayload = (request.otpChallengeId() != null && !request.otpChallengeId().isBlank())
                 || (request.otpCode() != null && !request.otpCode().isBlank());
-        if (registrationOtpService != null && (requireCreatorRegistrationOtp || hasOtpPayload)) {
+        if (!verifiedByEmailOtp && registrationOtpService != null && (requireCreatorRegistrationOtp || hasOtpPayload)) {
             registrationOtpService.verifyAndConsume(
                     request.otpChallengeId(),
                     cleanPhone,

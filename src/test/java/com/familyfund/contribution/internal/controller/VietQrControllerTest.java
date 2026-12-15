@@ -12,7 +12,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
@@ -20,6 +19,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.HexFormat;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -36,11 +41,11 @@ class VietQrControllerTest {
     @Mock
     private VietQrService vietQrService;
 
-    @InjectMocks
     private VietQrController vietQrController;
 
     @BeforeEach
     void setUp() {
+        vietQrController = new VietQrController(vietQrService, JsonMapper.builder().build());
         org.springframework.test.util.ReflectionTestUtils.setField(vietQrController, "webhookSecret", "test-secret");
         mockMvc = MockMvcBuilders
                 .standaloneSetup(vietQrController)
@@ -90,10 +95,17 @@ class VietQrControllerTest {
 
         when(vietQrService.processPaymentWebhook(any(VietQrWebhookPayload.class))).thenReturn(response);
 
+        String payload = "{\"content\": \"FFUND EVT01 MEM01\", \"transferAmount\": 500000, \"referenceCode\": \"FT26110912345\"}";
+        String timestamp = Long.toString(Instant.now().getEpochSecond());
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec("test-secret".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String signature = HexFormat.of().formatHex(mac.doFinal((timestamp + "." + payload).getBytes(StandardCharsets.UTF_8)));
+
         mockMvc.perform(post("/api/v1/contributions/vietqr/webhook")
-                        .header("X-VietQR-Webhook-Secret", "test-secret")
+                        .header("X-VietQR-Timestamp", timestamp)
+                        .header("X-VietQR-Signature", signature)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"content\": \"FFUND EVT01 MEM01\", \"transferAmount\": 500000, \"referenceCode\": \"FT26110912345\"}"))
+                        .content(payload))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.referenceCode").value("FT26110912345"))

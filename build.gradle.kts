@@ -39,6 +39,7 @@ dependencies {
     // US-31: parse and generate Excel (.xlsx) and CSV files for bulk member import.
     implementation("org.apache.poi:poi-ooxml:5.4.0")
     implementation("org.apache.commons:commons-csv:1.13.0")
+    implementation("org.springframework.boot:spring-boot-starter-mail")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
 
     // JWT (io.jsonwebtoken)
