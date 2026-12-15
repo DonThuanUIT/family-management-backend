@@ -273,7 +273,7 @@ class EventServiceImplTest {
                     .location("Nhà thờ tổ Chi 1")
                     .status(EventStatus.Draft)
                     .build();
-            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(eventRepository.findForRegistrationUpdate(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
 
             UpdateEventRequest request = new UpdateEventRequest(
                     "Giỗ Tổ 2026",
