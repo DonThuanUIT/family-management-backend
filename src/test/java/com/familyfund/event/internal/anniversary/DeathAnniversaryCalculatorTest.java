@@ -252,12 +252,20 @@ class DeathAnniversaryCalculatorTest {
     }
 
     @Test
-    @DisplayName("a leap-month anniversary resolves to a solar date in a year that has that leap month")
+    @DisplayName("a leap-month anniversary falls back to the ordinary month in a year without that leap month")
     void leapMonthAnniversary() {
         Optional<DeathAnniversaryDto> dto = calculator.compute(
                 member("15/04 Nhuận Giáp Thìn"), LocalDate.of(2026, 1, 1), ZONE, this::lunarOf, false);
 
-        // 2026 has no leap month 4: the guard must simply find nothing this year or next, not throw.
-        assertThat(dto).isEmpty();
+        // 2026 has no leap month 4. The family still celebrates giỗ on 15/04, so the anniversary must resolve to the
+        // ordinary month instead of disappearing for a whole year (the pre-fix behaviour returned empty here).
+        assertThat(dto).isPresent();
+        assertThat(dto.get().leapMonth()).isTrue();
+        assertThat(dto.get().lunarDay()).isEqualTo(15);
+        assertThat(dto.get().lunarMonth()).isEqualTo(4);
+        var lunar = lunarOf(dto.get().anniversaryDate());
+        assertThat(lunar.day()).isEqualTo(15);
+        assertThat(lunar.month()).isEqualTo(4);
+        assertThat(lunar.leap()).isFalse();
     }
 }
