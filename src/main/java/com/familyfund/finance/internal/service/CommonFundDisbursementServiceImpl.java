@@ -152,6 +152,11 @@ public class CommonFundDisbursementServiceImpl implements CommonFundDisbursement
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @com.familyfund.core.audit.annotation.Audited(
+            action = com.familyfund.core.audit.model.AuditAction.APPROVE,
+            entityType = com.familyfund.core.audit.model.AuditEntityType.FINANCE_DISBURSEMENT,
+            entityId = "#result.disbursementRequest.requestId",
+            description = "Ký duyệt / từ chối đề xuất chi Quỹ chung")
     public ReviewCommonFundDisbursementResponse reviewDisbursement(
             String pathRequestId,
             ReviewCommonFundDisbursementRequest request) {

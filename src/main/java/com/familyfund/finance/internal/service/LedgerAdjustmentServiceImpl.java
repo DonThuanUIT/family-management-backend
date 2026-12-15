@@ -122,6 +122,11 @@ public class LedgerAdjustmentServiceImpl implements LedgerAdjustmentService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @com.familyfund.core.audit.annotation.Audited(
+            action = com.familyfund.core.audit.model.AuditAction.APPROVE,
+            entityType = com.familyfund.core.audit.model.AuditEntityType.LEDGER_ADJUSTMENT,
+            entityId = "#request.requestId",
+            description = "Thẩm định đề xuất bù trừ Sổ cái Quỹ chung")
     public ReviewLedgerAdjustmentResponse reviewAdjustment(ReviewLedgerAdjustmentRequest request) {
         validateReviewerAuthorization();
 

@@ -105,10 +105,10 @@ class SystemAuditLogE2EIntegrationTest {
                         "VALUES ('" + ACCOUNT_ID + "', '" + MEMBER_ID + "', '0999111222', 'audit.e2e@familyfund.vn', 'hash_pw', 'Active')"
         ).executeUpdate();
 
-        // 5. Event
+        // 5. Event (scheduled in the future to satisfy schedule validation)
         entityManager.createNativeQuery(
                 "INSERT INTO events (event_id, clan_id, event_name, location, event_datetime, status, estimated_budget, created_by) " +
-                        "VALUES ('" + EVENT_ID + "', '" + CLAN_ID + "', 'Lễ Giỗ Tổ Audit E2E', 'Từ Đường', '2026-12-01 10:00:00+07', 'Draft', 5000000, '" + ACCOUNT_ID + "')"
+                        "VALUES ('" + EVENT_ID + "', '" + CLAN_ID + "', 'Lễ Giỗ Tổ Audit E2E', 'Từ Đường', NOW() + INTERVAL '30 days', 'Draft', 5000000, '" + ACCOUNT_ID + "')"
         ).executeUpdate();
     }
 
@@ -124,7 +124,7 @@ class SystemAuditLogE2EIntegrationTest {
         // 1. Update event details
         UpdateEventRequest updateReq = new UpdateEventRequest(
                 "Lễ Giỗ Tổ Audit E2E (Đã đổi tên)",
-                Instant.parse("2026-12-02T10:00:00Z"),
+                Instant.now().plusSeconds(31L * 24 * 3600),
                 "15/10 AL",
                 "Nhà Thờ Mới",
                 new BigDecimal("8000000.00"),

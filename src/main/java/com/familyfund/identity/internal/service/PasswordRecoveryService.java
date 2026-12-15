@@ -1,5 +1,8 @@
 package com.familyfund.identity.internal.service;
 
+import com.familyfund.core.audit.annotation.Audited;
+import com.familyfund.core.audit.model.AuditAction;
+import com.familyfund.core.audit.model.AuditEntityType;
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
@@ -44,6 +47,7 @@ public class PasswordRecoveryService {
     private record RecoveryAccount(String accountId, long sessionVersion) {}
 
     @Transactional
+    @Audited(action = AuditAction.CREATE, entityType = AuditEntityType.SECURITY, entityId = "#identifier", description = "Cấp mã khôi phục mật khẩu tài khoản")
     public IssuedCode issue(String identifier) {
         boolean isAdmin = currentUser.hasAuthority(SystemRoles.ADMIN);
         if (!isAdmin && !currentUser.hasAuthority(SystemRoles.CLAN_HEAD)) {
