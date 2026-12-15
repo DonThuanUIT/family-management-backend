@@ -92,6 +92,15 @@ public class PositionLinkServiceImpl implements PositionLinkService {
         // 3. Resolve the link expiry before the first write (400 on a non-future timestamp)
         Instant expiresAt = resolveExpiresAt(request);
 
+        // 3.5 Virtual profiles linked to a position link code must always represent a living person
+        String requestedStatus = trimToNull(request.status());
+        if (requestedStatus != null && !"Living".equalsIgnoreCase(requestedStatus)) {
+            throw new BadRequestException("Hồ sơ ảo dùng để liên kết vị trí bắt buộc có trạng thái Living");
+        }
+        if (trimToNull(request.deathDateLunar()) != null) {
+            throw new BadRequestException("Hồ sơ ảo đang sống không được có ngày giỗ âm lịch");
+        }
+
         // 4. Placeholder profile first: genealogy enforces branch existence (404), role scope (403),
         //    generation invariant (400) and the clan-wide duplicate profile guard (409).
         VirtualMemberDto member = genealogyMemberCommandService.createVirtualMember(CreateVirtualMemberCommand.builder()
@@ -101,8 +110,8 @@ public class PositionLinkServiceImpl implements PositionLinkService {
                 .dateOfBirth(request.dateOfBirth())
                 .gender(request.gender())
                 .generation(request.generation())
-                .status(request.status())
-                .deathDateLunar(trimToNull(request.deathDateLunar()))
+                .status("Living")
+                .deathDateLunar(null)
                 .build());
 
         // 5. Bind exactly one one-time code to that position. target_member_id is UNIQUE, so a position can never

@@ -522,4 +522,70 @@ class InvitationServiceTest {
         assertTrue(invitationService.getActiveGeneralInvites().isEmpty());
     }
 
+    @Test
+    @DisplayName("getInviteByCode rejects PositionLinkCode for general onboarding")
+    void getInviteByCode_PositionLinkCode_ShouldThrowBadRequest() {
+        String code = "POS_ONLY_01";
+        when(invitationCodeRepository.findByInviteCodeAndIsActiveTrue(code))
+                .thenReturn(Optional.of(InvitationCode.builder()
+                        .inviteCode(code)
+                        .clanId(TEST_CLAN_ID)
+                        .inviteType(InviteType.PositionLinkCode)
+                        .isActive(true)
+                        .expiresAt(Instant.now().plus(2, ChronoUnit.DAYS))
+                        .build()));
+
+        assertThrows(BadRequestException.class, () -> invitationService.getInviteByCode(code));
+    }
+
+    @Test
+    @DisplayName("updateInviteCode rejects PositionLinkCode")
+    void updateInviteCode_PositionLinkCode_ShouldThrowBadRequest() {
+        String code = "POS_UPD_01";
+        when(invitationCodeRepository.findByClanIdAndInviteCode(TEST_CLAN_ID, code))
+                .thenReturn(Optional.of(InvitationCode.builder()
+                        .inviteCode(code)
+                        .clanId(TEST_CLAN_ID)
+                        .inviteType(InviteType.PositionLinkCode)
+                        .isActive(true)
+                        .maxUses(1)
+                        .usedCount(0)
+                        .build()));
+
+        assertThrows(BadRequestException.class, () -> invitationService.updateInviteCode(
+                code, UpdateInvitationRequest.builder().maxUses(5).build(), testAccountId));
+        verify(invitationCodeRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("regenerateInviteCode allows maxUses lower than old usedCount because counter resets to 0")
+    void regenerateInviteCode_MaxUsesBelowOldUsedCount_ShouldSucceed() {
+        String oldCode = "INV_OLD_20";
+        InvitationCode existing = InvitationCode.builder()
+                .inviteCode(oldCode)
+                .clanId(TEST_CLAN_ID)
+                .inviteType(InviteType.GeneralClanInvite)
+                .targetBranchId("BR_01")
+                .maxUses(50)
+                .usedCount(20)
+                .isActive(true)
+                .expiresAt(Instant.now().plus(5, ChronoUnit.DAYS))
+                .createdByAccountId("ACC_OLD")
+                .build();
+
+        when(invitationCodeRepository.findByClanIdAndInviteCode(TEST_CLAN_ID, oldCode)).thenReturn(Optional.of(existing));
+        when(inviteCodeGenerator.generateCode()).thenReturn("NEWCODE5");
+        when(invitationCodeRepository.existsByInviteCode("NEWCODE5")).thenReturn(false);
+        when(inviteCodeGenerator.buildShareableUrl("NEWCODE5")).thenReturn("http://localhost:3000/join?code=NEWCODE5");
+        when(invitationCodeRepository.save(any(InvitationCode.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        InviteCodeResponse response = invitationService.regenerateInviteCode(
+                oldCode, UpdateInvitationRequest.builder().maxUses(5).build(), testAccountId);
+
+        assertFalse(existing.getIsActive());
+        assertEquals("NEWCODE5", response.getInviteCode());
+        assertEquals(5, response.getMaxUses());
+        assertEquals(0, response.getUsedCount());
+    }
+
 }

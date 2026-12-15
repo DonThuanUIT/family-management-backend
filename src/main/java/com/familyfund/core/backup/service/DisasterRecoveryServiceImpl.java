@@ -20,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -56,9 +57,9 @@ public class DisasterRecoveryServiceImpl implements DisasterRecoveryService {
     private final LedgerChainInspector chainInspector;
     private final RecoveryStagingLoader stagingLoader;
     private final RecoveryIdGenerator idGenerator;
+    private final BackupRunStatusPersister statusPersister;
 
     @Override
-    @Transactional
     public RecoveryRunResponse rehearse(String backupId, String requestedBy) {
         backupService.requireEncryptionConfigured();
 
@@ -80,7 +81,7 @@ public class DisasterRecoveryServiceImpl implements DisasterRecoveryService {
                 .requestedBy(requestedBy)
                 .startedAt(startedAt)
                 .build();
-        recoveryRunRepository.saveAndFlush(run);
+        statusPersister.saveRecoveryRun(run);
 
         try {
             return verify(backup, run, startedAt);
@@ -89,7 +90,7 @@ public class DisasterRecoveryServiceImpl implements DisasterRecoveryService {
             run.setErrorMessage(truncate(ex.getMessage()));
             run.setCompletedAt(Instant.now());
             run.setDurationMs(Duration.between(startedAt, run.getCompletedAt()).toMillis());
-            recoveryRunRepository.save(run);
+            persistRecoveryFailure(run);
             log.error("US-74 recovery rehearsal {} for backup {} FAILED: {}", run.getRecoveryId(), backupId,
                     ex.getMessage(), ex);
             throw ex;
@@ -97,7 +98,6 @@ public class DisasterRecoveryServiceImpl implements DisasterRecoveryService {
     }
 
     @Override
-    @Transactional
     public RecoveryRunResponse rehearseLatest(String requestedBy) {
         return rehearse(backupService.latestCompleted().getBackupId(), requestedBy);
     }
@@ -168,7 +168,7 @@ public class DisasterRecoveryServiceImpl implements DisasterRecoveryService {
                 : RecoveryStatus.FAILED);
         run.setCompletedAt(Instant.now());
         run.setDurationMs(Duration.between(startedAt, run.getCompletedAt()).toMillis());
-        recoveryRunRepository.save(run);
+        statusPersister.saveRecoveryRun(run);
 
         if (run.getStatus() == RecoveryStatus.PASSED) {
             log.info("US-74 recovery rehearsal {} PASSED for backup {} — {} table(s), {} row(s), {} ledger entr(ies)",
@@ -179,6 +179,14 @@ public class DisasterRecoveryServiceImpl implements DisasterRecoveryService {
                     run.getRecoveryId(), backup.getBackupId(), mismatches.size(), mismatches);
         }
         return RecoveryRunResponse.from(run);
+    }
+
+    private void persistRecoveryFailure(DatabaseRecoveryRun run) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            statusPersister.markRecoveryFailedInCurrentTx(run);
+        } else {
+            statusPersister.markRecoveryFailedRequiresNew(run);
+        }
     }
 
     private static String truncate(String message) {

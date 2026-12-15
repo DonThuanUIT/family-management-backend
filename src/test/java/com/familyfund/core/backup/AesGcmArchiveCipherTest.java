@@ -152,6 +152,46 @@ class AesGcmArchiveCipherTest {
     }
 
     @Test
+    @DisplayName("tampering the iterations header field fails authentication")
+    void rejectsTamperedIterationsHeader() {
+        AesGcmArchiveCipher cipher = new AesGcmArchiveCipher(PASSPHRASE);
+        byte[] archive = cipher.encrypt("payload".getBytes(StandardCharsets.UTF_8));
+        // change 120_000 -> 120_001 (still within valid range so AAD/key mismatch triggers BackupException)
+        archive[9] ^= 0x01;
+
+        assertThatThrownBy(() -> cipher.decrypt(archive))
+                .isInstanceOf(BackupException.class);
+    }
+
+    @Test
+    @DisplayName("out-of-range iterations header values are rejected before key derivation")
+    void rejectsOutOfRangeIterations() {
+        AesGcmArchiveCipher cipher = new AesGcmArchiveCipher(PASSPHRASE);
+        for (int badIterations : new int[]{0, 10, 2_000_000}) {
+            byte[] archive = cipher.encrypt("payload".getBytes(StandardCharsets.UTF_8));
+            archive[6] = (byte) (badIterations >>> 24);
+            archive[7] = (byte) (badIterations >>> 16);
+            archive[8] = (byte) (badIterations >>> 8);
+            archive[9] = (byte) badIterations;
+
+            assertThatThrownBy(() -> cipher.decrypt(archive))
+                    .isInstanceOf(BackupException.class)
+                    .hasMessageContaining("Số vòng dẫn xuất khóa không hợp lệ");
+        }
+    }
+
+    @Test
+    @DisplayName("decrypt rejects payloads exceeding the configured plaintext ceiling")
+    void rejectsPlaintextExceedingLimit() {
+        AesGcmArchiveCipher cipher = new AesGcmArchiveCipher(PASSPHRASE);
+        byte[] archive = cipher.encrypt("this payload is longer than 8 bytes".getBytes(StandardCharsets.UTF_8));
+
+        assertThatThrownBy(() -> cipher.decrypt(archive, 8))
+                .isInstanceOf(BackupException.class)
+                .hasMessageContaining("vượt quá giới hạn");
+    }
+
+    @Test
     @DisplayName("multi-megabyte payloads survive the round trip")
     void handlesLargePayload() {
         AesGcmArchiveCipher cipher = new AesGcmArchiveCipher(PASSPHRASE);

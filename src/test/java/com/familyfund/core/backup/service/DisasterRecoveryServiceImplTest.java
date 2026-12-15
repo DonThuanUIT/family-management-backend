@@ -94,8 +94,9 @@ class DisasterRecoveryServiceImplTest {
                 codec,
                 chainInspector,
                 stagingLoader,
-                new RecoveryIdGenerator());
-        lenient().when(recoveryRunRepository.save(any(DatabaseRecoveryRun.class)))
+                new RecoveryIdGenerator(),
+                new BackupRunStatusPersister(backupRunRepository, recoveryRunRepository));
+        lenient().when(recoveryRunRepository.saveAndFlush(any(DatabaseRecoveryRun.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -170,7 +171,7 @@ class DisasterRecoveryServiceImplTest {
 
         verify(stagingLoader, never()).load(anyString(), any());
         ArgumentCaptor<DatabaseRecoveryRun> captor = ArgumentCaptor.forClass(DatabaseRecoveryRun.class);
-        verify(recoveryRunRepository, org.mockito.Mockito.atLeastOnce()).save(captor.capture());
+        verify(recoveryRunRepository, org.mockito.Mockito.atLeastOnce()).saveAndFlush(captor.capture());
         assertThat(captor.getAllValues().getLast().getStatus()).isEqualTo(RecoveryStatus.FAILED);
     }
 

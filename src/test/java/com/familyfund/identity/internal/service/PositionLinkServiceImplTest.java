@@ -321,5 +321,30 @@ class PositionLinkServiceImplTest {
             assertEquals("CLAN_OTHER", capturedCode().getClanId());
             assertFalse(capturedCode().getClanId().equals(CLAN));
         }
+
+        @Test
+        @DisplayName("Rejects Deceased status and non-blank deathDateLunar, always passes Living")
+        void enforcesLivingStatusAndNoDeathDate() {
+            CreateVirtualMemberRequest deceasedReq = CreateVirtualMemberRequest.builder()
+                    .fullName("Nguyen Van A").gender("Male").generation(3).status("Deceased")
+                    .build();
+            assertThrows(BadRequestException.class,
+                    () -> positionLinkService.createVirtualMemberWithPositionLink(BRANCH, deceasedReq));
+
+            CreateVirtualMemberRequest lunarDeathReq = CreateVirtualMemberRequest.builder()
+                    .fullName("Nguyen Van A").gender("Male").generation(3).deathDateLunar("10/03")
+                    .build();
+            assertThrows(BadRequestException.class,
+                    () -> positionLinkService.createVirtualMemberWithPositionLink(BRANCH, lunarDeathReq));
+
+            verify(genealogyMemberCommandService, never()).createVirtualMember(any());
+            verify(invitationCodeRepository, never()).saveAndFlush(any());
+
+            positionLinkService.createVirtualMemberWithPositionLink(BRANCH, request());
+            ArgumentCaptor<CreateVirtualMemberCommand> captor = ArgumentCaptor.forClass(CreateVirtualMemberCommand.class);
+            verify(genealogyMemberCommandService).createVirtualMember(captor.capture());
+            assertEquals("Living", captor.getValue().status());
+            assertNull(captor.getValue().deathDateLunar());
+        }
     }
 }
