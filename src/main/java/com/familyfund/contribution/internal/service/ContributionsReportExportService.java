@@ -5,6 +5,7 @@ import com.familyfund.contribution.internal.dto.response.ContributionsReportExpo
 import com.familyfund.contribution.internal.dto.response.ContributionsReportResponse;
 import com.familyfund.contribution.internal.dto.response.ContributionsReportSummary;
 import com.familyfund.core.exception.BadRequestException;
+import com.familyfund.core.export.TabularReportExporter;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
 import com.lowagie.text.PageSize;
@@ -145,7 +146,7 @@ public class ContributionsReportExportService {
             writer.write('\uFEFF');
             try (CSVPrinter printer = new CSVPrinter(writer, CSVFormat.DEFAULT.builder().build())) {
                 printer.printRecord("BÁO CÁO DANH SÁCH ĐÓNG GÓP DÒNG HỌ");
-                printer.printRecord(describeFilters(report));
+                printer.printRecord(TabularReportExporter.sanitizeFormula(describeFilters(report)));
                 printer.printRecord("Xuất lúc:", DATE_TIME_FMT.format(report.generatedAt()));
                 printer.printRecord();
                 printer.printRecord((Object[]) HEADERS);
@@ -167,19 +168,19 @@ public class ContributionsReportExportService {
     private Object[] csvRow(int index, ContributionReportRow row) {
         return new Object[]{
                 index,
-                row.contributionId(),
+                TabularReportExporter.sanitizeFormula(row.contributionId()),
                 row.contributionDate() != null ? DATE_TIME_FMT.format(row.contributionDate()) : "",
-                row.memberFullName(),
-                row.branchName(),
-                row.eventName(),
+                TabularReportExporter.sanitizeFormula(row.memberFullName()),
+                TabularReportExporter.sanitizeFormula(row.branchName()),
+                TabularReportExporter.sanitizeFormula(row.eventName()),
                 row.contributionType() != null ? row.contributionType().name() : "",
                 money(row.cashAmount()),
-                row.paymentMethod(),
-                row.itemName(),
+                TabularReportExporter.sanitizeFormula(row.paymentMethod()),
+                TabularReportExporter.sanitizeFormula(row.itemName()),
                 number(row.quantity()),
-                row.unit(),
+                TabularReportExporter.sanitizeFormula(row.unit()),
                 money(row.convertedMonetaryValue()),
-                row.inKindStatus(),
+                TabularReportExporter.sanitizeFormula(row.inKindStatus()),
                 money(row.totalMonetaryValue())
         };
     }
@@ -204,7 +205,8 @@ public class ContributionsReportExportService {
 
             Row metaRow = sheet.createRow(rowIndex++);
             Cell metaCell = metaRow.createCell(0);
-            metaCell.setCellValue(describeFilters(report) + " • Xuất lúc " + DATE_TIME_FMT.format(report.generatedAt()));
+            metaCell.setCellValue(TabularReportExporter.sanitizeFormula(
+                    describeFilters(report) + " • Xuất lúc " + DATE_TIME_FMT.format(report.generatedAt())));
             metaCell.setCellStyle(metaStyle);
             sheet.addMergedRegion(new CellRangeAddress(1, 1, 0, HEADERS.length - 1));
 
@@ -290,7 +292,7 @@ public class ContributionsReportExportService {
         if (value instanceof Number number) {
             cell.setCellValue(number.doubleValue());
         } else {
-            cell.setCellValue(value == null ? "" : String.valueOf(value));
+            cell.setCellValue(value == null ? "" : TabularReportExporter.sanitizeFormula(String.valueOf(value)));
         }
         if (style != null) {
             cell.setCellStyle(style);

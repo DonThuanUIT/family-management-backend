@@ -320,7 +320,9 @@ class BranchContributionsReportServiceImplTest {
         var section = document.sections().getFirst();
         assertThat(section.columns()).hasSize(11);
         assertThat(section.rows()).hasSize(4);
-        // totals row carries the clan total (6,000,000) and the full share (100.00)
+        // totals row carries the clan total (6,000,000), non-double-counted descendants (5,000,000), and full share (100.00)
+        assertThat((BigDecimal) section.totalsRow().get(3).value()).isEqualByComparingTo("6000000");
+        assertThat((BigDecimal) section.totalsRow().get(4).value()).isEqualByComparingTo("5000000");
         assertThat((BigDecimal) section.totalsRow().get(5).value()).isEqualByComparingTo("6000000");
         assertThat((BigDecimal) section.totalsRow().get(9).value()).isEqualByComparingTo("100.00");
         assertThat(document.metaLines()).anySatisfy(line -> assertThat(line).contains("Phạm vi: toàn dòng họ"));

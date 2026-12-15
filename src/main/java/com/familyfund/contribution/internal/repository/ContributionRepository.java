@@ -53,19 +53,23 @@ public interface ContributionRepository extends JpaRepository<Contribution, Stri
     /**
      * Totals of the report across the WHOLE filtered set (not only the current page), grouped by contribution type.
      *
-     * <p>{@code contributions.total_monetary_value} already holds the money value of both cash and in-kind rows, so the
-     * summary needs no join to the child tables.</p>
+     * <p>{@code contributions.total_monetary_value} already holds the money value of both cash and in-kind rows.
+     * In-kind items marked {@code Returned} are excluded from the summary so totals match US-14/US-70.</p>
      *
      * @return rows of {@code [ContributionType, count, sum]} — one per type present in the filter
      */
     @Query("""
             SELECT c.contributionType, COUNT(c), COALESCE(SUM(c.totalMonetaryValue), 0)
             FROM Contribution c
+            LEFT JOIN InKindContribution ik ON ik.contributionId = c.contributionId
             WHERE c.eventId IN :eventIds
               AND (:filterType = false OR c.contributionType = :type)
               AND (c.contributionDate >= :fromInstant)
               AND (c.contributionDate < :toInstant)
               AND (:filterMembers = false OR c.payerMemberId IN :memberIds)
+              AND (c.contributionType <> com.familyfund.contribution.api.dto.ContributionType.InKind
+                   OR ik.processingStatus IS NULL
+                   OR ik.processingStatus <> com.familyfund.contribution.api.dto.InKindProcessingStatus.Returned)
             GROUP BY c.contributionType
             """)
     List<Object[]> summarizeForReport(@Param("eventIds") Collection<String> eventIds,

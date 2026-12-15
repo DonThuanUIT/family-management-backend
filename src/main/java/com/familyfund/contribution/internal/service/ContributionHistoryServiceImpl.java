@@ -61,7 +61,7 @@ public class ContributionHistoryServiceImpl implements ContributionHistoryServic
         String branchName = null;
 
         if (includeFamily && member.branchId() != null && member.clanId() != null) {
-            List<String> branchMemberIds = genealogyQueryService.getMemberIdsByBranch(member.clanId(), member.branchId());
+            List<String> branchMemberIds = genealogyQueryService.getAllMemberIdsByBranch(member.clanId(), member.branchId());
             if (branchMemberIds != null && !branchMemberIds.isEmpty()) {
                 targetMemberIds.addAll(branchMemberIds);
             }

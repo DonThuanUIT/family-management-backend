@@ -240,6 +240,45 @@ class FinancialVouchersReportServiceImplTest {
     }
 
     @Test
+    @DisplayName("advances in NeedsExplanation, ChoDoiSoat, PendingReview, ChoGiaoTien, ChuaTatToan or QuaHan are not settled")
+    void onlyFinalizedAdvancesAreSettled() {
+        when(financialVoucherReportRepository.findVouchersByEventId(EVENT)).thenReturn(List.of(
+                projection("Advance", "A1", "A1", "2026-03-01T02:00:00Z", "M", "P", "100", "NeedsExplanation", "T", null, null, null, null),
+                projection("Advance", "A2", "A2", "2026-03-01T02:00:00Z", "M", "P", "100", "ChoDoiSoat", "T", null, null, null, null),
+                projection("Advance", "A3", "A3", "2026-03-01T02:00:00Z", "M", "P", "100", "PendingReview", "T", null, null, null, null),
+                projection("Advance", "A4", "A4", "2026-03-01T02:00:00Z", "M", "P", "100", "ChoGiaoTien", "T", null, null, null, null),
+                projection("Advance", "A5", "A5", "2026-03-01T02:00:00Z", "M", "P", "100", "ChuaTatToan", "T", null, null, null, null),
+                projection("Advance", "A6", "A6", "2026-03-01T02:00:00Z", "M", "P", "100", "QuaHan", "T", null, null, null, null),
+                projection("Advance", "A7", "A7", "2026-03-01T02:00:00Z", "M", "P", "100", "DaTatToan", "T", null, null, null, null),
+                projection("Advance", "A8", "A8", "2026-03-01T02:00:00Z", "M", "P", "100", "Valid", "T", null, null, null, null),
+                projection("Advance", "A9", "A9", "2026-03-01T02:00:00Z", "M", "P", "100", "Settled", "T", null, null, null, null)));
+
+        FinancialVouchersReportResponse response = service.getFinancialVouchers(EVENT, null, 0, 50);
+
+        for (String open : List.of("A1", "A2", "A3", "A4", "A5", "A6")) {
+            assertThat(row(response, open).settled()).as(open).isFalse();
+        }
+        for (String done : List.of("A7", "A8", "A9")) {
+            assertThat(row(response, done).settled()).as(done).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("export totals row counts the filtered vouchers, matching the summed amount")
+    void exportTotalsRowUsesFilteredVoucherCount() {
+        when(reportExporter.render(any(), eq("csv"))).thenReturn(
+                new com.familyfund.core.export.ExportFile(new byte[]{1}, "f.csv", "text/csv"));
+
+        service.exportFinancialVouchers(EVENT, "Contribution", "csv");
+
+        ArgumentCaptor<ReportDocument> captor = ArgumentCaptor.forClass(ReportDocument.class);
+        verify(reportExporter).render(captor.capture(), eq("csv"));
+        var totalsRow = captor.getValue().sections().get(1).totalsRow();
+        assertThat(totalsRow.get(2).value()).isEqualTo("2 chứng từ");
+        assertThat((BigDecimal) totalsRow.get(5).value()).isEqualByComparingTo("4500000");
+    }
+
+    @Test
     @DisplayName("in-kind contributions are settled when consumed/returned, not while pending")
     void derivesContributionSettlementState() {
         FinancialVouchersReportResponse response = service.getFinancialVouchers(EVENT, null, 0, 50);

@@ -339,7 +339,7 @@ class ContributionsReportServiceImplTest {
     @Test
     @DisplayName("a branch filter narrows the query to that branch's members")
     void branchFilterUsesBranchMembers() {
-        when(genealogyQueryService.getMemberIdsByBranch(CLAN, BRANCH)).thenReturn(List.of(MEMBER));
+        when(genealogyQueryService.getAllMemberIdsByBranch(CLAN, BRANCH)).thenReturn(List.of(MEMBER));
         when(contributionRepository.searchForReport(any(), anyBoolean(), any(), any(), any(), eq(true), eq(Set.of(MEMBER)), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
         when(contributionRepository.summarizeForReport(any(), anyBoolean(), any(), any(), any(), eq(true), eq(Set.of(MEMBER))))
@@ -354,7 +354,7 @@ class ContributionsReportServiceImplTest {
     @Test
     @DisplayName("a branch without members short-circuits to an empty report without querying contributions")
     void branchWithoutMembersShortCircuits() {
-        when(genealogyQueryService.getMemberIdsByBranch(CLAN, BRANCH)).thenReturn(List.of());
+        when(genealogyQueryService.getAllMemberIdsByBranch(CLAN, BRANCH)).thenReturn(List.of());
 
         var response = service.getContributionsList(null, null, null, null, BRANCH, 0, 20);
 
@@ -530,7 +530,7 @@ class ContributionsReportServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_HEAD"));
         when(genealogyQueryService.getBranchIdsManagedByMember(CLAN, "MEM_HEAD")).thenReturn(List.of(BRANCH));
-        when(genealogyQueryService.getMemberIdsByBranch(CLAN, BRANCH)).thenReturn(List.of("MEM_HEAD", MEMBER));
+        when(genealogyQueryService.getAllMemberIdsByBranch(CLAN, BRANCH)).thenReturn(List.of("MEM_HEAD", MEMBER));
         when(genealogyQueryService.findMemberSummary("MEM_HEAD"))
                 .thenReturn(Optional.of(new MemberSummaryDto("MEM_HEAD", "Trưởng Chi", CLAN, BRANCH)));
         when(contributionRepository.searchForReport(any(), anyBoolean(), any(), any(), any(), eq(true),
@@ -552,10 +552,10 @@ class ContributionsReportServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_HEAD"));
         when(genealogyQueryService.getBranchIdsManagedByMember(CLAN, "MEM_HEAD")).thenReturn(List.of(BRANCH));
-        when(genealogyQueryService.getMemberIdsByBranch(CLAN, BRANCH)).thenReturn(List.of("MEM_HEAD"));
+        when(genealogyQueryService.getAllMemberIdsByBranch(CLAN, BRANCH)).thenReturn(List.of("MEM_HEAD"));
         when(genealogyQueryService.findMemberSummary("MEM_HEAD"))
                 .thenReturn(Optional.of(new MemberSummaryDto("MEM_HEAD", "Trưởng Chi", CLAN, BRANCH)));
-        when(genealogyQueryService.getMemberIdsByBranch(CLAN, "BR_OTHER")).thenReturn(List.of("MEM_OTHER"));
+        when(genealogyQueryService.getAllMemberIdsByBranch(CLAN, "BR_OTHER")).thenReturn(List.of("MEM_OTHER"));
 
         assertThatThrownBy(() -> service.getContributionsList(null, null, null, null, "BR_OTHER", 0, 20))
                 .isInstanceOf(AccessDeniedException.class);
@@ -604,6 +604,6 @@ class ContributionsReportServiceImplTest {
 
         verify(contributionRepository).searchForReport(any(), anyBoolean(), any(), any(), any(), eq(false),
                 eq(List.of(ContributionsReportServiceImpl.NO_MEMBER_FILTER)), any(Pageable.class));
-        verify(genealogyQueryService, never()).getMemberIdsByBranch(anyString(), anyString());
+        verify(genealogyQueryService, never()).getAllMemberIdsByBranch(anyString(), anyString());
     }
 }

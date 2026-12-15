@@ -196,7 +196,9 @@ public class BranchContributionsReportServiceImpl implements BranchContributions
     }
 
     private BigDecimal sumDescendants(BranchContributionsReportResponse report) {
+        // Only root rows in the current scope are summed so nested descendant amounts are not double-counted.
         return report.branches().stream()
+                .filter(row -> row.depth() == 0)
                 .map(BranchContributionReportRow::descendantsTotalAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }

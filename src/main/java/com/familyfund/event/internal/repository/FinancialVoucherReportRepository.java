@@ -77,6 +77,7 @@ public interface FinancialVoucherReportRepository extends Repository<Event, Stri
                     av.advance_amount AS amount,
                     CASE
                         WHEN esv.settlement_voucher_id IS NOT NULL THEN esv.status
+                        WHEN av.status = 'DaTatToan' THEN 'DaTatToan'
                         WHEN av.settlement_deadline < CURRENT_TIMESTAMP THEN 'Overdue'
                         ELSE 'PendingSettlement'
                     END AS status,
@@ -90,6 +91,7 @@ public interface FinancialVoucherReportRepository extends Repository<Event, Stri
                 LEFT JOIN members m ON m.member_id = av.recipient_member_id
                 LEFT JOIN expense_settlement_vouchers esv ON esv.advance_voucher_id = av.advance_voucher_id
                 WHERE et.event_id = :eventId
+                  AND av.status <> 'DaHuy'
 
                 UNION ALL
 
