@@ -55,13 +55,14 @@ public class DeathAnniversaryCalculator {
             return Optional.empty();
         }
 
-        // The anniversary of this solar year, or of the next one when this year's already passed.
-        LocalDate anniversaryDate = resolveAnniversaryDate(parsed.get(), today, lunar);
-        if (anniversaryDate == null) {
+        // The next occurrence of this anniversary on or after the reference day.
+        LunarAnniversaryResolver.Occurrence occurrence = resolveAnniversaryDate(parsed.get(), today, lunar);
+        if (occurrence == null) {
             log.debug("US-40: cannot resolve the lunar anniversary [{}] of member [{}] near {}",
                     member.deathDateLunar(), member.memberId(), today);
             return Optional.empty();
         }
+        LocalDate anniversaryDate = occurrence.solarDate();
 
         long daysRemaining = java.time.temporal.ChronoUnit.DAYS.between(today, anniversaryDate);
         int anniversaryYear = anniversaryDate.getYear();
@@ -97,21 +98,17 @@ public class DeathAnniversaryCalculator {
     }
 
     /**
-     * Picks the anniversary that is {@code today} or the next occurrence.
+     * Picks the next occurrence of the anniversary on or after {@code today}.
      *
-     * <p>Only the current and the next solar year are considered: the lunar year and the solar year never drift more
-     * than that, and stopping early keeps the daily pass cheap.</p>
+     * <p>Uses the resolver's ±400-day window rather than "this solar year, else next": a lunar date in months 11–12
+     * falls in the following solar year, so a year-scoped search silently drops those anniversaries. The window is
+     * also what makes a leap-month anniversary resolvable in the years that have no such leap month.</p>
      */
-    private LocalDate resolveAnniversaryDate(LunarAnniversaryResolver.LunarAnniversary anniversary,
-                                             LocalDate today,
-                                             LunarCalendarPort lunar) {
-        for (int year : new int[]{today.getYear(), today.getYear() + 1}) {
-            Optional<LocalDate> resolved = resolver.resolveSolarDate(anniversary, year, lunar);
-            if (resolved.isPresent() && !resolved.get().isBefore(today)) {
-                return resolved.get();
-            }
-        }
-        return null;
+    private LunarAnniversaryResolver.Occurrence resolveAnniversaryDate(
+            LunarAnniversaryResolver.LunarAnniversary anniversary,
+            LocalDate today,
+            LunarCalendarPort lunar) {
+        return resolver.resolveNextOccurrence(anniversary, today, lunar).orElse(null);
     }
 
     private EventSuggestionDto buildSuggestion(DeceasedMemberDto member,

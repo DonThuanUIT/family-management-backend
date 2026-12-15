@@ -146,6 +146,38 @@ class DeathAnniversaryServiceImplTest {
         assertThat(TenantContext.getClanId()).isEqualTo(TenantContext.DEFAULT_CLAN_ID);
     }
 
+    // ------------------------------------------------------------------ clan-scoped scan (#283)
+
+    @Test
+    @DisplayName("the clan-scoped scan asks genealogy for that clan only and never for every clan")
+    void scanForClanStaysInsideTheClan() {
+        when(genealogyQueryService.findDeceasedMembersWithAnniversary(CLAN))
+                .thenReturn(List.of(member(MEMBER)));
+        when(issuer.issueReminder(member(MEMBER), TODAY)).thenReturn(true);
+
+        int sent = service.scanAndSendRemindersForClan(CLAN, TODAY);
+
+        assertThat(sent).isEqualTo(1);
+        verify(genealogyQueryService).findDeceasedMembersWithAnniversary(CLAN);
+        verify(genealogyQueryService, never()).findAllDeceasedMembersWithAnniversary();
+        assertThat(TenantContext.getClanId()).isEqualTo(CLAN);
+    }
+
+    @Test
+    @DisplayName("the clan-scoped scan refuses a blank or default tenant instead of widening to every clan")
+    void scanForClanRejectsMissingTenant() {
+        assertThatThrownBy(() -> service.scanAndSendRemindersForClan(null, TODAY))
+                .isInstanceOf(com.familyfund.core.exception.BusinessRuleException.class);
+        assertThatThrownBy(() -> service.scanAndSendRemindersForClan("  ", TODAY))
+                .isInstanceOf(com.familyfund.core.exception.BusinessRuleException.class);
+        assertThatThrownBy(() -> service.scanAndSendRemindersForClan(TenantContext.DEFAULT_CLAN_ID, TODAY))
+                .isInstanceOf(com.familyfund.core.exception.BusinessRuleException.class);
+
+        verifyNoInteractions(issuer);
+        verify(genealogyQueryService, never()).findDeceasedMembersWithAnniversary(anyString());
+        verify(genealogyQueryService, never()).findAllDeceasedMembersWithAnniversary();
+    }
+
     // ------------------------------------------------------------------ upcoming
 
     @Test

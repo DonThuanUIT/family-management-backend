@@ -117,4 +117,126 @@ class LunarAnniversaryResolverTest {
     void nullAnniversary() {
         assertThat(resolver.resolveSolarDate(null, 2026, this::lunarOf)).isEmpty();
     }
+
+    // ------------------------------------------------------------------ window-based resolution (issue #283)
+
+    @Test
+    @DisplayName("lunar month 12 resolves into the NEXT solar year, which a year-scoped search would miss")
+    void resolvesLunarMonthTwelveAcrossTheYearBoundary() {
+        // 12/12 lunar of the 2025 lunar year falls in January 2026: the old "scan 01/01..31/12 of the solar year"
+        // search looked in 2025 and 2026 separately and could not see it from a December reference day.
+        var anniversary = new LunarAnniversaryResolver.LunarAnniversary(12, 12, false);
+
+        Optional<LunarAnniversaryResolver.Occurrence> occurrence =
+                resolver.resolveNextOccurrence(anniversary, LocalDate.of(2025, 12, 1), this::lunarOf);
+
+        assertThat(occurrence).isPresent();
+        var lunar = lunarOf(occurrence.get().solarDate());
+        assertThat(lunar.day()).isEqualTo(12);
+        assertThat(lunar.month()).isEqualTo(12);
+        assertThat(occurrence.get().solarDate()).isAfterOrEqualTo(LocalDate.of(2025, 12, 1));
+        assertThat(occurrence.get().solarDate()).isBefore(LocalDate.of(2026, 3, 1));
+    }
+
+    @Test
+    @DisplayName("the next occurrence is never in the past, and is within one lunar year of the reference day")
+    void nextOccurrenceIsForwardLooking() {
+        var anniversary = new LunarAnniversaryResolver.LunarAnniversary(1, 1, false);
+        LocalDate from = LocalDate.of(2026, 6, 15);
+
+        Optional<LunarAnniversaryResolver.Occurrence> occurrence =
+                resolver.resolveNextOccurrence(anniversary, from, this::lunarOf);
+
+        assertThat(occurrence).isPresent();
+        assertThat(occurrence.get().solarDate()).isAfterOrEqualTo(from);
+        assertThat(occurrence.get().solarDate()).isBefore(from.plusDays(400));
+        var lunar = lunarOf(occurrence.get().solarDate());
+        assertThat(lunar.day()).isEqualTo(1);
+        assertThat(lunar.month()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("a leap-month anniversary falls back to the ordinary month when the year has no leap month")
+    void leapMonthFallsBackToOrdinaryMonth() {
+        // 2026 has no leap month 4 (Bính Ngọ); the anniversary must still be found on 15/04.
+        var anniversary = new LunarAnniversaryResolver.LunarAnniversary(15, 4, true);
+
+        Optional<LunarAnniversaryResolver.Occurrence> occurrence =
+                resolver.resolveNextOccurrence(anniversary, LocalDate.of(2026, 1, 1), this::lunarOf);
+
+        assertThat(occurrence).isPresent();
+        assertThat(occurrence.get().leapMonth()).isFalse();
+        var lunar = lunarOf(occurrence.get().solarDate());
+        assertThat(lunar.day()).isEqualTo(15);
+        assertThat(lunar.month()).isEqualTo(4);
+        assertThat(lunar.leap()).isFalse();
+    }
+
+    @Test
+    @DisplayName("a leap-month anniversary prefers the real leap month when the year has one")
+    void leapMonthPrefersTheRealLeapMonth() {
+        // 2025 (Ất Tỵ) has a leap month 6.
+        var anniversary = new LunarAnniversaryResolver.LunarAnniversary(10, 6, true);
+
+        Optional<LunarAnniversaryResolver.Occurrence> occurrence =
+                resolver.resolveNextOccurrence(anniversary, LocalDate.of(2025, 1, 1), this::lunarOf);
+
+        assertThat(occurrence).isPresent();
+        assertThat(occurrence.get().leapMonth()).isTrue();
+        assertThat(lunarOf(occurrence.get().solarDate()).leap()).isTrue();
+    }
+
+    @Test
+    @DisplayName("an ordinary-month anniversary never matches a leap month")
+    void ordinaryMonthDoesNotMatchLeapMonth() {
+        var anniversary = new LunarAnniversaryResolver.LunarAnniversary(10, 6, false);
+
+        Optional<LunarAnniversaryResolver.Occurrence> occurrence =
+                resolver.resolveNextOccurrence(anniversary, LocalDate.of(2025, 1, 1), this::lunarOf);
+
+        assertThat(occurrence).isPresent();
+        assertThat(lunarOf(occurrence.get().solarDate()).leap()).isFalse();
+    }
+
+    @Test
+    @DisplayName("giỗ day 30 of a 29-day lunar month is celebrated on the last day (#283)")
+    void dayThirtyOfShortMonthFallsBackToTheLastDay() {
+        var anniversary = new LunarAnniversaryResolver.LunarAnniversary(30, 2, false);
+
+        Optional<LunarAnniversaryResolver.Occurrence> occurrence =
+                resolver.resolveNextOccurrence(anniversary, LocalDate.of(2026, 1, 1), this::lunarOf);
+
+        // 2026 lunar month 2 has 29 days: the anniversary is observed on the 29th, never skipped
+        assertThat(occurrence).isPresent();
+        var lunar = lunarOf(occurrence.get().solarDate());
+        assertThat(lunar.month()).isEqualTo(2);
+        assertThat(lunar.day()).isEqualTo(29);
+        assertThat(lunarOf(occurrence.get().solarDate().plusDays(1)).month()).isNotEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("a null anniversary or reference day resolves to empty")
+    void nullInputsResolveToEmpty() {
+        assertThat(resolver.resolveNextOccurrence(null, LocalDate.of(2026, 1, 1), this::lunarOf)).isEmpty();
+        assertThat(resolver.resolveNextOccurrence(
+                new LunarAnniversaryResolver.LunarAnniversary(1, 1, false), null, this::lunarOf)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the window scan lists every occurrence inside a date range")
+    void listsOccurrencesInWindow() {
+        var anniversary = new LunarAnniversaryResolver.LunarAnniversary(15, 8, false);
+
+        var occurrences = resolver.resolveOccurrencesInWindow(
+                anniversary, LocalDate.of(2026, 1, 1), LocalDate.of(2027, 12, 31), this::lunarOf);
+
+        assertThat(occurrences).isNotEmpty();
+        assertThat(occurrences).allSatisfy(occurrence -> {
+            var lunar = lunarOf(occurrence.solarDate());
+            assertThat(lunar.day()).isEqualTo(15);
+            assertThat(lunar.month()).isEqualTo(8);
+        });
+        assertThat(occurrences).isSortedAccordingTo(
+                java.util.Comparator.comparing(LunarAnniversaryResolver.Occurrence::solarDate));
+    }
 }

@@ -939,11 +939,15 @@ paths:
       description: |
         Cùng code path với cron job hằng ngày (idempotent theo mốc đã gửi), dùng để chạy bù một lượt bị lỡ
         hoặc để kiểm chứng tính năng mà không phải chờ 07:00.
+
+        **Phạm vi (issue #283):** lượt chạy chỉ áp dụng cho dòng họ trong `X-Clan-Id`. Bản quét xuyên dòng họ
+        chỉ dành cho cron job.
       tags:
         - Events & Registration
       security:
         - BearerAuth: []
       parameters:
+        - $ref: "#/components/parameters/ClanIdHeader"
         - name: date
           in: query
           required: false
@@ -954,13 +958,13 @@ paths:
             example: "2026-03-20"
       responses:
         '200':
-          description: Số nhắc giỗ đã gửi trong lượt chạy
+          description: Số nhắc giỗ đã gửi trong lượt chạy, trong phạm vi dòng họ của người gọi
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/DeathAnniversaryScanEnvelope"
         '400':
-          description: Tham số date sai định dạng yyyy-MM-dd
+          description: Tham số date sai định dạng yyyy-MM-dd, hoặc thiếu ngữ cảnh dòng họ (issue #283)
         '403':
           description: Không có quyền (chỉ ROLE_CLAN_HEAD hoặc ROLE_ADMIN)
 
@@ -1671,10 +1675,16 @@ paths:
         Job / API quét các phiếu trong ADVANCE_VOUCHER đang ở trạng thái chưa quyết toán (ChuaTatToan)
         mà thời gian thực tế đã vượt quá hạn nộp chứng từ (settlement_deadline). Tự động đổi trạng thái
         sang QuaHan ('Quá hạn quyết toán') và gửi cảnh báo đồng thời cho người nhận tiền và Ban tổ chức.
+
+        **Phạm vi (issue #283):** lượt quét chỉ chạy trong dòng họ của người gọi (`X-Clan-Id`). Bản quét xuyên
+        dòng họ chỉ dành cho cron job, để một trưởng tộc không thể chuyển trạng thái và bắn cảnh báo cho phiếu
+        tạm ứng của dòng họ khác.
       tags:
         - Finance & Vouchers
       security:
         - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ClanIdHeader'
       responses:
         '200':
           description: Kết quả quét và chuyển đổi phiếu quá hạn
@@ -1682,6 +1692,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OverdueScanSummaryEnvelope'
+        '400':
+          description: Thiếu ngữ cảnh dòng họ (request chỉ resolve về CLAN_DEFAULT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Yêu cầu quyền CLAN_HEAD hoặc ADMIN
           content:
@@ -5420,6 +5436,16 @@ paths:
 components:
 
   parameters:
+    ClanIdHeader:
+      name: X-Clan-Id
+      in: header
+      required: true
+      description: |
+        Dòng họ của người gọi. Bắt buộc với các endpoint quét (issue #283): thiếu header thì request
+        resolve về `CLAN_DEFAULT` và bị từ chối với 400 thay vì quét nhầm dữ liệu của dòng họ khác.
+      schema:
+        type: string
+        example: CLAN_LE_AUDIT_2026
     BackupId:
       name: backupId
       in: path

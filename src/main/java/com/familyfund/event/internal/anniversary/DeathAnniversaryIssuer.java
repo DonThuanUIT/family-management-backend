@@ -48,6 +48,8 @@ public class DeathAnniversaryIssuer {
     private final LunarCalendarService lunarCalendarService;
     private final IdentityRoleCommandService identityRoleCommandService;
     private final ApplicationEventPublisher eventPublisher;
+    private final AnniversaryEventMatcher eventMatcher;
+    private final LunarAnniversaryResolver resolver;
     private final DeathAnniversaryProperties properties;
 
     /**
@@ -64,7 +66,10 @@ public class DeathAnniversaryIssuer {
         }
         ZoneId zone = zone();
 
-        boolean covered = false;
+        // The reminder pass must see the same "already covered by an event" state the read side shows, otherwise a
+        // branch that already created the "Đám giỗ" event keeps getting pushed to create it again (issue #283).
+        boolean covered = eventMatcher.isCoveredByExistingEvent(
+                member.clanId(), anniversaryDateOf(member, today, zone), member.deathDateLunar(), zone);
         Optional<DeathAnniversaryDto> computed = calculator.compute(member, today, zone, lunarPort(), covered);
         if (computed.isEmpty()) {
             return false;
@@ -76,10 +81,15 @@ public class DeathAnniversaryIssuer {
                     member.memberId(), anniversary.daysRemaining());
             return false;
         }
+        // Idempotency key is (member_id, lunar_year, milestone_days) — see V24. The lunar year is the year the
+        // anniversary belongs to in the lunar calendar, NOT the solar year of the resolved date: a giỗ in lunar
+        // month 11–12 falls in the following solar year, so keying on the solar year would let the same anniversary
+        // be reminded twice (once per solar year) and would also let two different anniversaries collide.
+        int lunarYear = lunarYearOf(anniversary);
         if (reminderRepository.existsByMemberIdAndLunarYearAndMilestoneDays(
-                member.memberId(), anniversary.anniversaryYear(), milestone)) {
-            log.debug("US-40: reminder {}d for member [{}] in {} already sent; skipped",
-                    milestone, member.memberId(), anniversary.anniversaryYear());
+                member.memberId(), lunarYear, milestone)) {
+            log.debug("US-40: reminder {}d for member [{}] in lunar year {} already sent; skipped",
+                    milestone, member.memberId(), lunarYear);
             return false;
         }
 
@@ -93,7 +103,7 @@ public class DeathAnniversaryIssuer {
                 .clanId(member.clanId())
                 .memberId(member.memberId())
                 .anniversaryYear(anniversary.anniversaryYear())
-                .lunarYear(anniversary.anniversaryYear())
+                .lunarYear(lunarYear)
                 .milestoneDays(milestone)
                 .anniversaryDate(anniversary.anniversaryDate())
                 .triggerDate(today)
@@ -120,6 +130,31 @@ public class DeathAnniversaryIssuer {
         log.info("US-40: reminded {}d before the anniversary of member [{}] on {} ({} recipients)",
                 milestone, member.memberId(), anniversary.anniversaryDate(), recipientAccountIds.size());
         return true;
+    }
+
+    /**
+     * Lunar year of the anniversary, taken from the converter at the resolved solar date.
+     *
+     * <p>Falls back to the solar year only if the converter returns nothing (it cannot for an already-resolved
+     * date), so the ledger row always carries a value that satisfies the NOT NULL column.</p>
+     */
+    private int lunarYearOf(DeathAnniversaryDto anniversary) {
+        com.familyfund.genealogy.api.dto.LunarDateDto lunar =
+                lunarCalendarService.convertSolarToLunar(anniversary.anniversaryDate());
+        return lunar != null ? lunar.year() : anniversary.anniversaryYear();
+    }
+
+    /**
+     * Solar date of this member's next anniversary, used to ask the matcher whether an event already covers it.
+     *
+     * <p>Returns {@code null} when the lunar string cannot be resolved; the matcher treats a null date as "not
+     * covered", which is the safe answer — a reminder with a broken date is dropped by the calculator anyway.</p>
+     */
+    private LocalDate anniversaryDateOf(DeceasedMemberDto member, LocalDate today, ZoneId zone) {
+        return resolver.parse(member.deathDateLunar())
+                .flatMap(parsed -> resolver.resolveNextOccurrence(parsed, today, lunarPort()))
+                .map(LunarAnniversaryResolver.Occurrence::solarDate)
+                .orElse(null);
     }
 
     /**
