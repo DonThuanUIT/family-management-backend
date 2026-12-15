@@ -3,6 +3,7 @@ package com.familyfund.genealogy.internal.service;
 import org.junit.jupiter.api.Tag;
 
 import com.familyfund.core.exception.ResourceNotFoundException;
+import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.internal.dto.request.CreateChildBranchRequest;
@@ -52,6 +53,10 @@ class GenealogyMultiTenantSecurityTest {
 
     @Mock
     private BranchMapper branchMapper;
+
+    @Mock
+    private CurrentUserProvider currentUserProvider;
+
     @Spy
     private BranchIdGenerator branchIdGenerator = new BranchIdGenerator();
 
