@@ -2,7 +2,11 @@ package com.familyfund.identity.internal.repository;
 
 import com.familyfund.identity.internal.entity.InvitationCode;
 import com.familyfund.identity.internal.entity.InviteType;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -20,6 +24,13 @@ public interface InvitationCodeRepository extends JpaRepository<InvitationCode, 
      * Finds an active invitation by its code (public lookup for onboarding).
      */
     Optional<InvitationCode> findByInviteCodeAndIsActiveTrue(String inviteCode);
+
+    /**
+     * Locks an invitation row for update when consuming a use during join request approval.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM InvitationCode i WHERE i.inviteCode = :inviteCode")
+    Optional<InvitationCode> findByInviteCodeForUpdate(@Param("inviteCode") String inviteCode);
 
     /**
      * Finds an invitation by its code regardless of state, so a revoked (is_active = false) code can be

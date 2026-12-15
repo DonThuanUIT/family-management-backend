@@ -20,11 +20,13 @@ import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -62,9 +64,9 @@ public class BackupServiceImpl implements BackupService {
     private final BackupArchiveCodec archiveCodec;
     private final BackupArtifactStore artifactStore;
     private final BackupIdGenerator idGenerator;
+    private final BackupRunStatusPersister statusPersister;
 
     @Override
-    @Transactional
     public BackupRunResponse capture(BackupTriggerType triggerType, String requestedBy, String auditScene) {
         requireEncryptionConfigured();
 
@@ -85,7 +87,7 @@ public class BackupServiceImpl implements BackupService {
                 .requestedBy(requestedBy)
                 .startedAt(startedAt)
                 .build();
-        backupRunRepository.saveAndFlush(run);
+        statusPersister.saveBackupRun(run);
 
         try {
             CapturedArchive captured = captureArchive(run.getBackupId(), startedAt);
@@ -105,7 +107,7 @@ public class BackupServiceImpl implements BackupService {
             run.setChainValid(captured.manifest().ledger().valid());
             run.setCompletedAt(Instant.now());
             run.setDurationMs(java.time.Duration.between(startedAt, run.getCompletedAt()).toMillis());
-            backupRunRepository.save(run);
+            statusPersister.saveBackupRun(run);
 
             log.info("US-74 backup {} COMPLETED ({}) — {} table(s), {} row(s), {} ledger entr(ies), {} byte(s)",
                     run.getBackupId(), auditScene, run.getTableCount(), run.getRowCount(),
@@ -268,8 +270,20 @@ public class BackupServiceImpl implements BackupService {
         run.setCompletedAt(Instant.now());
         run.setDurationMs(java.time.Duration.between(run.getStartedAt(), run.getCompletedAt()).toMillis());
         run.setErrorMessage(truncate(ex.getMessage()));
-        backupRunRepository.save(run);
+        persistBackupFailure(run);
         log.error("US-74 backup {} FAILED: {}", run.getBackupId(), ex.getMessage(), ex);
+    }
+
+    private void persistBackupFailure(DatabaseBackupRun run) {
+        try {
+            statusPersister.markBackupFailedRequiresNew(run);
+        } catch (DataIntegrityViolationException fkEx) {
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                statusPersister.markBackupFailedInCurrentTx(run);
+            } else {
+                throw fkEx;
+            }
+        }
     }
 
     private DatabaseBackupRun requireRun(String backupId) {

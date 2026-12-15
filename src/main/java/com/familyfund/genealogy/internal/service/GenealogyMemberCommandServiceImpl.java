@@ -52,6 +52,12 @@ public class GenealogyMemberCommandServiceImpl implements GenealogyMemberCommand
         FamilyBranch branch = familyBranchRepository.findByClanIdAndBranchId(command.clanId(), command.branchId())
                 .orElseThrow(() -> new ResourceNotFoundException("Nhánh gia phả", "branchId", command.branchId()));
 
+        Integer branchLevel = branch.getGenerationLevel();
+        if (command.generation() == null || (branchLevel != null && command.generation() < branchLevel)) {
+            throw new BadRequestException("Đời thứ đề xuất (" + command.generation()
+                    + ") phải lớn hơn hoặc bằng đời thứ của chi nhánh (" + branchLevel + ")");
+        }
+
         String memberId = memberIdGenerator.generate();
 
         Member member = Member.builder()
@@ -85,6 +91,11 @@ public class GenealogyMemberCommandServiceImpl implements GenealogyMemberCommand
 
         String branchId = branchIdGenerator.generate();
         int childGenerationLevel = parentBranch.getGenerationLevel() + 1;
+
+        if (command.memberGeneration() == null || command.memberGeneration() < childGenerationLevel) {
+            throw new BadRequestException("Đời thứ đề xuất (" + command.memberGeneration()
+                    + ") phải lớn hơn hoặc bằng đời thứ của chi nhánh mới (" + childGenerationLevel + ")");
+        }
 
         // 1. Create Child Branch
         FamilyBranch childBranch = FamilyBranch.builder()

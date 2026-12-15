@@ -52,9 +52,13 @@ public final class AesGcmArchiveCipher {
     private static final byte VERSION = 0x01;
     private static final byte KDF_TAG = 0x01;
     private static final int ITERATIONS = 120_000;
+    private static final int MIN_ITERATIONS = 10_000;
+    private static final int MAX_ITERATIONS = 1_000_000;
     private static final int SALT_BYTES = 16;
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
+    private static final int TAG_BYTES = TAG_BITS / 8;
+    public static final int DEFAULT_MAX_DECRYPT_BYTES = 512 * 1024 * 1024;
     private static final int HEADER_BYTES = 4 + 1 + 1 + 4 + SALT_BYTES + IV_BYTES + 4;
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -95,7 +99,7 @@ public final class AesGcmArchiveCipher {
 
             Cipher cipher = Cipher.getInstance(ALGORITHM);
             cipher.init(Cipher.ENCRYPT_MODE, deriveKey(salt), new GCMParameterSpec(TAG_BITS, iv));
-            cipher.updateAAD(aad(VERSION, salt, plaintext.length));
+            cipher.updateAAD(aad(VERSION, KDF_TAG, ITERATIONS, salt, plaintext.length));
             byte[] ciphertext = cipher.doFinal(plaintext);
 
             ByteArrayOutputStream out = new ByteArrayOutputStream(HEADER_BYTES + ciphertext.length);
@@ -119,6 +123,15 @@ public final class AesGcmArchiveCipher {
      * @throws BackupException when the header is unknown or the GCM tag does not authenticate
      */
     public byte[] decrypt(byte[] archive) {
+        return decrypt(archive, DEFAULT_MAX_DECRYPT_BYTES);
+    }
+
+    /**
+     * Decrypts an archive produced by {@link #encrypt(byte[])}, enforcing an explicit plaintext ceiling.
+     *
+     * @throws BackupException when the header is unknown, bounds are violated, or the GCM tag does not authenticate
+     */
+    public byte[] decrypt(byte[] archive, int maxPlaintextBytes) {
         if (archive == null || archive.length <= HEADER_BYTES) {
             throw new BackupException("Tệp sao lưu rỗng hoặc bị cắt cụt");
         }
@@ -130,24 +143,32 @@ public final class AesGcmArchiveCipher {
         if (archive[4] != VERSION) {
             throw new BackupException("Phiên bản định dạng sao lưu không được hỗ trợ: " + archive[4]);
         }
-        if (archive[5] != KDF_TAG) {
-            throw new BackupException("Hàm dẫn xuất khóa của tệp sao lưu không được hỗ trợ: " + archive[5]);
+        byte kdfTag = archive[5];
+        if (kdfTag != KDF_TAG) {
+            throw new BackupException("Hàm dẫn xuất khóa của tệp sao lưu không được hỗ trợ: " + kdfTag);
         }
 
         int iterations = readInt(archive, 6);
+        if (iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) {
+            throw new BackupException("Số vòng dẫn xuất khóa không hợp lệ: " + iterations);
+        }
         byte[] salt = slice(archive, 10, SALT_BYTES);
         byte[] iv = slice(archive, 10 + SALT_BYTES, IV_BYTES);
         int declaredLength = readInt(archive, 10 + SALT_BYTES + IV_BYTES);
+        if (declaredLength < 0 || declaredLength > maxPlaintextBytes) {
+            throw new BackupException("Kích thước dữ liệu giải mã vượt quá giới hạn cho phép: " + declaredLength);
+        }
         int offset = HEADER_BYTES;
-        if (declaredLength < 0 || archive.length - offset < declaredLength) {
-            throw new BackupException("Tệp sao lưu bị cắt cụt: thiếu dữ liệu đã ghi trong tiêu đề");
+        int ciphertextLen = archive.length - offset;
+        if (ciphertextLen != declaredLength + TAG_BYTES) {
+            throw new BackupException("Tệp sao lưu bị cắt cụt hoặc sai kích thước dữ liệu đã khai báo");
         }
 
         try {
             Cipher cipher = Cipher.getInstance(ALGORITHM);
             cipher.init(Cipher.DECRYPT_MODE, deriveKey(salt, iterations), new GCMParameterSpec(TAG_BITS, iv));
-            cipher.updateAAD(aad(VERSION, salt, declaredLength));
-            return cipher.doFinal(archive, offset, archive.length - offset);
+            cipher.updateAAD(aad(VERSION, kdfTag, iterations, salt, declaredLength));
+            return cipher.doFinal(archive, offset, ciphertextLen);
         } catch (GeneralSecurityException e) {
             throw new BackupException(
                     "Không thể giải mã bản sao lưu: sai khóa hoặc tệp đã bị sửa đổi (GCM authentication failed)", e);
@@ -204,12 +225,18 @@ public final class AesGcmArchiveCipher {
         }
     }
 
-    private static byte[] aad(byte version, byte[] salt, int plaintextLength) {
-        byte[] aad = new byte[5 + SALT_BYTES + 4];
-        System.arraycopy(MAGIC, 0, aad, 0, MAGIC.length);
-        aad[4] = version;
-        System.arraycopy(salt, 0, aad, 5, SALT_BYTES);
-        System.arraycopy(intBytes(plaintextLength), 0, aad, 5 + SALT_BYTES, 4);
+    private static byte[] aad(byte version, byte kdfTag, int iterations, byte[] salt, int plaintextLength) {
+        byte[] aad = new byte[MAGIC.length + 1 + 1 + 4 + SALT_BYTES + 4];
+        int pos = 0;
+        System.arraycopy(MAGIC, 0, aad, pos, MAGIC.length);
+        pos += MAGIC.length;
+        aad[pos++] = version;
+        aad[pos++] = kdfTag;
+        System.arraycopy(intBytes(iterations), 0, aad, pos, 4);
+        pos += 4;
+        System.arraycopy(salt, 0, aad, pos, SALT_BYTES);
+        pos += SALT_BYTES;
+        System.arraycopy(intBytes(plaintextLength), 0, aad, pos, 4);
         return aad;
     }
 
