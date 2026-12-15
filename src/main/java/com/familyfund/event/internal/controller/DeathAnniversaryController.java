@@ -2,6 +2,8 @@ package com.familyfund.event.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
 import com.familyfund.core.exception.BadRequestException;
+import com.familyfund.core.exception.BusinessRuleException;
+import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.DeathAnniversaryService;
 import com.familyfund.event.api.dto.DeathAnniversaryDto;
 import com.familyfund.event.api.dto.DeathAnniversaryReminderDto;
@@ -61,10 +63,14 @@ public class DeathAnniversaryController {
     }
 
     /**
-     * Runs the reminder pass immediately (Trưởng tộc / Admin).
+     * Runs the reminder pass immediately for the caller's own clan.
      *
      * <p>Same code path as the cron job, exposed so an administrator can re-run a missed pass and so the behaviour is
      * demonstrable without waiting for 07:00. Idempotent by construction: already-sent milestones are skipped.</p>
+     *
+     * <p><b>Scope (issue #283):</b> the pass runs for the tenant of the request only. The cross-clan pass is reserved
+     * for the scheduler, because a clan head holding a token from one clan could otherwise trigger reminder fan-out
+     * for every other clan in the database.</p>
      *
      * @param date optional reference day (default: today in the clan timezone)
      */
@@ -73,10 +79,17 @@ public class DeathAnniversaryController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> scan(
             @RequestParam(name = "date", required = false) String date) {
         LocalDate referenceDay = parseDate(date, "date");
-        int sent = deathAnniversaryService.scanAndSendReminders(referenceDay);
+        String clanId = TenantContext.getClanId();
+        if (clanId == null || clanId.isBlank() || TenantContext.DEFAULT_CLAN_ID.equals(clanId.trim())) {
+            throw new BusinessRuleException(
+                    "Thiếu ngữ cảnh dòng họ (X-Clan-Id) để chạy đối chiếu ngày giỗ");
+        }
+        int sent = deathAnniversaryService.scanAndSendRemindersForClan(clanId, referenceDay);
         return ResponseEntity.ok(ApiResponse.success(
                 Map.of("remindersSent", sent,
-                        "referenceDate", (referenceDay != null ? referenceDay : LocalDate.now()).toString()),
+                        "clanId", clanId.trim(),
+                        "referenceDate", (referenceDay != null ? referenceDay
+                                : LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))).toString()),
                 "Chạy đối chiếu ngày giỗ thành công"));
     }
 

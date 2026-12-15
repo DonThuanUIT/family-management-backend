@@ -315,12 +315,19 @@ public class GenealogyQueryServiceImpl implements GenealogyQueryService {
                 .toList();
     }
 
-    /** US-40 candidate: deceased, has a lunar anniversary string, and is not a placeholder position. */
+    /**
+     * US-40 candidate: deceased and has a lunar anniversary string.
+     *
+     * <p>Deliberately does <b>not</b> exclude placeholder profiles ({@code is_placeholder = true}). A placeholder is
+     * how every profile created by a manager starts (US-18, and the founding ancestor created at clan bootstrap),
+     * so filtering them out is what silently dropped most deceased ancestors from the anniversary pass — including the
+     * one whose "Đám giỗ" is the whole point of the feature. Placeholders here are deceased people with a real lunar
+     * death date; being unclaimed is irrelevant to whether the family should be reminded.</p>
+     */
     private static boolean isAnniversaryCandidate(Member member) {
         return Member.STATUS_DECEASED.equalsIgnoreCase(member.getStatus())
                 && member.getDeathDateLunar() != null
-                && !member.getDeathDateLunar().isBlank()
-                && !Boolean.TRUE.equals(member.getIsPlaceholder());
+                && !member.getDeathDateLunar().isBlank();
     }
 
     private DeceasedMemberDto toDeceasedMemberDto(Member member) {

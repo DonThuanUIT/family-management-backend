@@ -1,6 +1,8 @@
 package com.familyfund.finance.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
+import com.familyfund.core.exception.BusinessRuleException;
+import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.finance.api.AdvanceVoucherOverdueService;
 import com.familyfund.finance.api.dto.AdvanceVoucherStatus;
 import com.familyfund.finance.api.dto.OverdueScanSummary;
@@ -89,11 +91,21 @@ public class AdvanceVoucherController {
 
     /**
      * API quét và cập nhật các phiếu tạm ứng quá hạn quyết toán sang QuaHan (US-48).
+     *
+     * <p><b>Phạm vi (issue #283):</b> lượt quét chạy <b>trong dòng họ của người gọi</b>. Bản quét xuyên dòng họ chỉ
+     * dành cho cron job — một trưởng tộc mang token của dòng họ mình không được phép chuyển trạng thái và bắn cảnh
+     * báo cho phiếu tạm ứng của dòng họ khác.</p>
      */
     @PostMapping("/scan-overdue")
     @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<OverdueScanSummary>> scanOverdueVouchers() {
-        OverdueScanSummary summary = advanceVoucherOverdueService.scanAndProcessOverdueVouchers(Instant.now());
+        String clanId = TenantContext.getClanId();
+        if (clanId == null || clanId.isBlank() || TenantContext.DEFAULT_CLAN_ID.equals(clanId.trim())) {
+            throw new BusinessRuleException(
+                    "Thiếu ngữ cảnh dòng họ (X-Clan-Id) để quét phiếu tạm ứng quá hạn");
+        }
+        OverdueScanSummary summary =
+                advanceVoucherOverdueService.scanAndProcessOverdueVouchersForClan(clanId, Instant.now());
         return ResponseEntity.ok(ApiResponse.success(summary, "Quét và xử lý phiếu tạm ứng quá hạn thành công"));
     }
 

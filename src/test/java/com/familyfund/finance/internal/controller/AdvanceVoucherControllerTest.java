@@ -215,19 +215,43 @@ class AdvanceVoucherControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/v1/advances/scan-overdue: Quét và cập nhật phiếu quá hạn thành công (US-48)")
+    @DisplayName("POST /api/v1/advances/scan-overdue: quét trong dòng họ của người gọi (US-48, #283)")
     void scanOverdueVouchers_returns200() throws Exception {
         Instant now = Instant.now();
         com.familyfund.finance.api.dto.OverdueScanSummary summary =
                 new com.familyfund.finance.api.dto.OverdueScanSummary(3, 2, 4, now);
 
-        when(advanceVoucherOverdueService.scanAndProcessOverdueVouchers(any())).thenReturn(summary);
+        com.familyfund.core.tenant.TenantContext.setClanId("CLAN_QUY");
+        try {
+            when(advanceVoucherOverdueService.scanAndProcessOverdueVouchersForClan(any(), any()))
+                    .thenReturn(summary);
+
+            mockMvc.perform(post("/api/v1/advances/scan-overdue"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.success").value(true))
+                    .andExpect(jsonPath("$.data.scannedCount").value(3))
+                    .andExpect(jsonPath("$.data.overdueTransitionedCount").value(2))
+                    .andExpect(jsonPath("$.data.notificationsSentCount").value(4));
+
+            // the cross-clan scan is reserved for the cron job
+            org.mockito.Mockito.verify(advanceVoucherOverdueService,
+                    org.mockito.Mockito.never()).scanAndProcessOverdueVouchers(any());
+        } finally {
+            com.familyfund.core.tenant.TenantContext.clear();
+        }
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/advances/scan-overdue: 400 khi thiếu ngữ cảnh dòng họ (#283)")
+    void scanOverdueVouchers_requiresTenant() throws Exception {
+        com.familyfund.core.tenant.TenantContext.clear();
 
         mockMvc.perform(post("/api/v1/advances/scan-overdue"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.scannedCount").value(3))
-                .andExpect(jsonPath("$.data.overdueTransitionedCount").value(2))
-                .andExpect(jsonPath("$.data.notificationsSentCount").value(4));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(
+                        org.hamcrest.Matchers.containsString("X-Clan-Id")));
+
+        org.mockito.Mockito.verify(advanceVoucherOverdueService,
+                org.mockito.Mockito.never()).scanAndProcessOverdueVouchersForClan(any(), any());
     }
 }
