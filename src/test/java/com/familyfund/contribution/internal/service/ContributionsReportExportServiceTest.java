@@ -171,4 +171,46 @@ class ContributionsReportExportServiceTest {
         assertThat(new String(service.export(empty, "pdf").content(), 0, 4, StandardCharsets.US_ASCII))
                 .isEqualTo("%PDF");
     }
+
+    @Test
+    @DisplayName("csv and xlsx sanitize formula-like text cells in contributions export")
+    void sanitizesFormulaInjection() throws Exception {
+        ContributionsReportResponse malicious = new ContributionsReportResponse(
+                Instant.parse("2026-03-12T03:00:00Z"),
+                new ContributionsReportResponse.ReportFilters(null, null, null, null, null),
+                new ContributionsReportSummary(1, 1, 0, new BigDecimal("1000"), BigDecimal.ZERO, new BigDecimal("1000")),
+                List.of(new com.familyfund.contribution.internal.dto.response.ContributionReportRow(
+                        "=ID1",
+                        Instant.parse("2026-03-10T02:00:00Z"),
+                        "EVT_1",
+                        "+EVT",
+                        "MEM_1",
+                        "@ATTACKER",
+                        "BR_1",
+                        "-BRANCH",
+                        com.familyfund.contribution.api.dto.ContributionType.Cash,
+                        new BigDecimal("1000"),
+                        "Cash",
+                        "PT-1",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new BigDecimal("1000"))),
+                new ContributionsReportResponse.PageMeta(0, 1, 1, 1));
+
+        String csv = new String(service.export(malicious, "csv").content(), StandardCharsets.UTF_8);
+        assertThat(csv).contains("'=ID1").contains("'@ATTACKER").contains("'-BRANCH").contains("'+EVT");
+
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(service.export(malicious, "xlsx").content()))) {
+            Sheet sheet = workbook.getSheet("DongGop");
+            assertThat(sheet.getRow(4).getCell(1).getStringCellValue()).isEqualTo("'=ID1");
+            assertThat(sheet.getRow(4).getCell(3).getStringCellValue()).isEqualTo("'@ATTACKER");
+            assertThat(sheet.getRow(4).getCell(4).getStringCellValue()).isEqualTo("'-BRANCH");
+            assertThat(sheet.getRow(4).getCell(5).getStringCellValue()).isEqualTo("'+EVT");
+        }
+    }
 }

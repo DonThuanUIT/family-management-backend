@@ -224,7 +224,7 @@ public class ContributionsReportServiceImpl implements ContributionsReportServic
 
         Set<String> memberIds = new LinkedHashSet<>();
         for (String branchId : branchIds) {
-            List<String> ids = genealogyQueryService.getMemberIdsByBranch(clanId, branchId);
+            List<String> ids = genealogyQueryService.getAllMemberIdsByBranch(clanId, branchId);
             if (ids != null) {
                 ids.stream().filter(id -> id != null && !id.isBlank()).forEach(memberIds::add);
             }
@@ -273,7 +273,7 @@ public class ContributionsReportServiceImpl implements ContributionsReportServic
         if (branchId == null || branchId.isBlank()) {
             return Set.of();
         }
-        List<String> memberIds = genealogyQueryService.getMemberIdsByBranch(clanId, branchId.trim());
+        List<String> memberIds = genealogyQueryService.getAllMemberIdsByBranch(clanId, branchId.trim());
         return memberIds == null ? Set.of() : memberIds.stream()
                 .filter(id -> id != null && !id.isBlank())
                 .collect(Collectors.toSet());

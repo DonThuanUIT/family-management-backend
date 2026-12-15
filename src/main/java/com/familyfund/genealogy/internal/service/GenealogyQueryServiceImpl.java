@@ -231,6 +231,17 @@ public class GenealogyQueryServiceImpl implements GenealogyQueryService {
     }
 
     @Override
+    public List<String> getAllMemberIdsByBranch(String clanId, String branchId) {
+        if (clanId == null || clanId.isBlank() || branchId == null || branchId.isBlank()) {
+            return Collections.emptyList();
+        }
+        return memberRepository.findByBranch_ClanIdAndBranch_BranchId(clanId.trim(), branchId.trim())
+                .stream()
+                .map(Member::getMemberId)
+                .toList();
+    }
+
+    @Override
     public Optional<BranchSummaryDto> findBranchByIdAndClanId(String branchId, String clanId) {
         if (branchId == null || branchId.isBlank() || clanId == null || clanId.isBlank()) {
             return Optional.empty();
