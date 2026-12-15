@@ -101,7 +101,7 @@ public class RegistrationServiceImpl implements RegistrationService {
             representativeMemberId = request.representativeMemberId().trim();
         } else {
             if (callerMemberId == null || callerMemberId.isBlank()) {
-                throw new BadRequestException("Tài khoản chưa được liên kết với hồ sơ thành viên dòng họ để đại diện đăng ký");
+                throw new BadRequestException("Tài khoản của bạn chưa liên kết với hồ sơ thành viên. Hãy liên hệ Ban tổ chức để được hỗ trợ đăng ký.");
             }
             representativeMemberId = callerMemberId;
         }

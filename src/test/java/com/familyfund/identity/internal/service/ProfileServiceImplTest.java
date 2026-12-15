@@ -142,7 +142,7 @@ class ProfileServiceImplTest {
 
         assertThatThrownBy(() -> profileService.updateContactProfile(request))
                 .isInstanceOf(DuplicateResourceException.class)
-                .hasMessageContaining("Số điện thoại này đã được sử dụng");
+                .hasMessageContaining("Số điện thoại này đã được dùng");
 
         verify(userAccountRepository, never()).save(any());
     }
@@ -163,7 +163,7 @@ class ProfileServiceImplTest {
 
         assertThatThrownBy(() -> profileService.updateContactProfile(request))
                 .isInstanceOf(DuplicateResourceException.class)
-                .hasMessageContaining("Hòm thư điện tử (email) này đã được sử dụng");
+                .hasMessageContaining("Email này đã được dùng");
 
         verify(userAccountRepository, never()).save(any());
     }
@@ -203,7 +203,7 @@ class ProfileServiceImplTest {
 
         assertThatThrownBy(() -> profileService.changePassword(request))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("Xác nhận mật khẩu mới không trùng khớp");
+                .hasMessageContaining("Hai lần nhập mật khẩu mới chưa giống nhau");
 
         verify(passwordEncoder, never()).encode(anyString());
         verify(userAccountRepository, never()).save(any());
