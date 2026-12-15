@@ -195,6 +195,11 @@ public class CommonFundDisbursementServiceImpl implements CommonFundDisbursement
                             + entity.getApprovalStatus() + ")");
         }
 
+        if (approved && reviewerAccountId.equalsIgnoreCase(entity.getProposedByAccountId())) {
+            throw new BusinessRuleException(
+                    "Không thể tự phê duyệt đề xuất chi Quỹ chung do chính mình lập (nguyên tắc kiểm soát chéo Maker-Checker)");
+        }
+
         if (approved) {
             return handleApproval(entity, reviewerAccountId, request);
         }

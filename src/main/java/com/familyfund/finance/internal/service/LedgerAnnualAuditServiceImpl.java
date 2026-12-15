@@ -104,10 +104,15 @@ public class LedgerAnnualAuditServiceImpl implements LedgerAnnualAuditService {
             throw new BusinessRuleException("Số tiền thực kiểm không được âm");
         }
 
+        int currentYear = LocalDate.now(VIETNAM_ZONE).getYear();
         int auditYear = request.auditYear() != null
                 ? request.auditYear()
-                : LocalDate.now(VIETNAM_ZONE).getYear();
+                : currentYear;
         validateAuditYearRange(auditYear);
+        if (auditYear > currentYear) {
+            throw new BusinessRuleException(
+                    "Không thể lập biên bản kiểm toán cho năm tương lai (" + auditYear + " > " + currentYear + ")");
+        }
         int nextPeriodYear = auditYear + 1;
 
         String requestedRefTxId = normalizeBlank(request.referenceTransactionId());
@@ -146,8 +151,16 @@ public class LedgerAnnualAuditServiceImpl implements LedgerAnnualAuditService {
         ImmutableLedger latestLedger = orderedEntries.isEmpty()
                 ? null
                 : orderedEntries.get(orderedEntries.size() - 1);
-        BigDecimal systemBalance = (latestLedger != null && latestLedger.getRunningBalance() != null
-                ? latestLedger.getRunningBalance()
+        Instant auditPeriodCutoff = LocalDate.of(auditYear, 12, 31)
+                .atTime(23, 59, 59, 999_999_999)
+                .atZone(VIETNAM_ZONE)
+                .toInstant();
+        ImmutableLedger latestInPeriod = orderedEntries.stream()
+                .filter(e -> e.getCreatedAt() == null || !e.getCreatedAt().isAfter(auditPeriodCutoff))
+                .reduce((first, second) -> second)
+                .orElse(null);
+        BigDecimal systemBalance = (latestInPeriod != null && latestInPeriod.getRunningBalance() != null
+                ? latestInPeriod.getRunningBalance()
                 : BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
         BigDecimal discrepancy = actualBalance.subtract(systemBalance).setScale(2, RoundingMode.HALF_UP);
 

@@ -117,6 +117,11 @@ class LedgerAdjustmentIntegrationTest {
     @Autowired
     private EntityManager entityManager;
 
+    @Autowired
+    private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+
+    private static final String HEAD_RAW_PASSWORD = "ClanHead@123";
+
     private record Principal(String getAccountId, String getMemberId) implements MemberLinkedPrincipal {}
 
     @BeforeEach
@@ -138,7 +143,7 @@ class LedgerAdjustmentIntegrationTest {
 
         userAccountRepository.save(UserAccount.builder()
                 .accountId(ACCOUNT_HEAD).memberId(head.getMemberId()).phoneNumber("0922000001")
-                .passwordHash("hash").accountStatus(AccountStatus.Active).build());
+                .passwordHash(passwordEncoder.encode(HEAD_RAW_PASSWORD)).accountStatus(AccountStatus.Active).build());
         userAccountRepository.save(UserAccount.builder()
                 .accountId(ACCOUNT_TREASURER).memberId(treasurer.getMemberId()).phoneNumber("0922000002")
                 .passwordHash("hash").accountStatus(AccountStatus.Active).build());
@@ -367,9 +372,10 @@ class LedgerAdjustmentIntegrationTest {
                 {
                     "requestId": "%s",
                     "approved": true,
-                    "description": "Duyệt bù trừ giảm 5tr hóa đơn rạp"
+                    "description": "Duyệt bù trừ giảm 5tr hóa đơn rạp",
+                    "confirmPassword": "%s"
                 }
-                """.formatted(reqId1);
+                """.formatted(reqId1, HEAD_RAW_PASSWORD);
         String approve1Res = mockMvc.perform(post("/api/ledger/review-adjustment")
                         .with(authentication(auth(ACCOUNT_HEAD, MEMBER_HEAD, "CLAN_HEAD")))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
@@ -407,7 +413,7 @@ class LedgerAdjustmentIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false));
 
-        // 4. Trưởng tộc tự đề xuất (+10tr) và tự duyệt -> nối tiếp chuỗi hash vào entry1FromDb (165tr + 10tr = 175tr)
+        // 4. Thủ quỹ đề xuất (+10tr) và Trưởng tộc duyệt -> nối tiếp chuỗi hash vào entry1FromDb (165tr + 10tr = 175tr)
         String propose2Json = """
                 {
                     "originalTransactionId": "LDG_US15_002",
@@ -416,7 +422,7 @@ class LedgerAdjustmentIntegrationTest {
                 }
                 """;
         String propose2Res = mockMvc.perform(post("/api/v1/ledger/propose-adjustment")
-                        .with(authentication(auth(ACCOUNT_HEAD, MEMBER_HEAD, "CLAN_HEAD")))
+                        .with(authentication(auth(ACCOUNT_TREASURER, MEMBER_TREASURER, "MEMBER")))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(propose2Json))
@@ -431,9 +437,10 @@ class LedgerAdjustmentIntegrationTest {
                         .content("""
                                 {
                                     "request_id": "%s",
-                                    "approved": true
+                                    "approved": true,
+                                    "confirm_password": "%s"
                                 }
-                                """.formatted(reqId2)))
+                                """.formatted(reqId2, HEAD_RAW_PASSWORD)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.ledgerEntry.runningBalance").value(175000000.00))
                 .andReturn().getResponse().getContentAsString();
@@ -472,9 +479,10 @@ class LedgerAdjustmentIntegrationTest {
                         .content("""
                                 {
                                     "requestId": "%s",
-                                    "approved": true
+                                    "approved": true,
+                                    "confirmPassword": "%s"
                                 }
-                                """.formatted(reqId)))
+                                """.formatted(reqId, HEAD_RAW_PASSWORD)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false));
 
