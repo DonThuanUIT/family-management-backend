@@ -17,6 +17,7 @@ import com.familyfund.identity.api.dto.ApproveJoinRequest;
 import com.familyfund.identity.api.dto.RejectJoinRequest;
 import com.familyfund.identity.api.dto.SubmitJoinRequest;
 import com.familyfund.identity.api.event.JoinRequestReviewedDomainEvent;
+import com.familyfund.identity.api.event.JoinRequestSubmittedDomainEvent;
 import com.familyfund.identity.internal.entity.AccountRole;
 import com.familyfund.identity.internal.entity.AccountRoleId;
 import com.familyfund.identity.internal.entity.AccountStatus;
@@ -149,6 +150,20 @@ public class BranchJoinRequestServiceImpl implements BranchJoinRequestService {
                 requestId, accountId, clanId, targetBranchId);
 
         String targetBranchName = genealogyQueryService.getBranchName(clanId, targetBranchId).orElse(null);
+
+        // 6. Notify clan heads, admins, and the target branch representative after commit
+        eventPublisher.publishEvent(new JoinRequestSubmittedDomainEvent(
+                savedRequest.getRequestId(),
+                savedAccount.getAccountId(),
+                savedRequest.getFullName(),
+                savedAccount.getPhoneNumber(),
+                clanId,
+                targetBranchId,
+                targetBranchName,
+                savedRequest.getProposalType() != null ? savedRequest.getProposalType().name() : null,
+                savedRequest.getCreatedAt() != null ? savedRequest.getCreatedAt() : Instant.now()
+        ));
+
         return JoinRequestResponse.fromEntity(savedRequest, targetBranchName);
     }
 
