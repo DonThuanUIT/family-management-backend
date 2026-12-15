@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -239,12 +240,50 @@ class NotificationControllerTest {
     }
 
     @Test
-    @DisplayName("DELETE /api/v1/notifications/device-tokens?fcmToken=... - 200 deactivates the token")
+    @DisplayName("DELETE /api/v1/notifications/device-tokens - 200 deactivates the token from request body")
     void unregisterDeviceToken_Returns200() throws Exception {
-        mockMvc.perform(delete(PATH + "/device-tokens").param("fcmToken", "fcm-token-abc"))
+        mockMvc.perform(delete(PATH + "/device-tokens")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fcmToken\":\"fcm-token-abc\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true));
 
         verify(notificationService).unregisterDeviceToken("fcm-token-abc");
+    }
+
+    @Test
+    @DisplayName("DELETE /api/v1/notifications/device-tokens - 400 when fcmToken in body is blank")
+    void unregisterDeviceToken_RejectsBlankToken() throws Exception {
+        mockMvc.perform(delete(PATH + "/device-tokens")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fcmToken\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    @DisplayName("DELETE /api/v1/notifications/device-tokens - 400 when body is missing even if query param is sent")
+    void unregisterDeviceToken_RejectsMissingBodyEvenWithQueryParam() throws Exception {
+        mockMvc.perform(delete(PATH + "/device-tokens")
+                        .param("fcmToken", "fcm-token-abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    @DisplayName("DELETE /api/v1/notifications/device-tokens - 400 when fcmToken exceeds 255 characters")
+    void unregisterDeviceToken_RejectsTooLongToken() throws Exception {
+        String tooLong = "a".repeat(256);
+        mockMvc.perform(delete(PATH + "/device-tokens")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fcmToken\":\"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+
+        verifyNoInteractions(notificationService);
     }
 }

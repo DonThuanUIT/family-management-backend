@@ -7,12 +7,16 @@ import com.familyfund.event.api.dto.RoleActionType;
 import com.familyfund.event.api.event.DeathAnniversaryReminderIssuedDomainEvent;
 import com.familyfund.event.api.event.EventOpenedDomainEvent;
 import com.familyfund.event.api.event.EventScheduleChangedDomainEvent;
+import com.familyfund.event.api.event.RegistrationReviewedDomainEvent;
 import com.familyfund.event.api.event.RoleChangedDomainEvent;
 import com.familyfund.event.api.event.TaskAssignedDomainEvent;
 import com.familyfund.event.api.event.TaskProgressAlertIssuedDomainEvent;
 import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.BranchSummaryDto;
 import com.familyfund.identity.api.IdentityRoleCommandService;
 import com.familyfund.identity.api.dto.AccountSummaryDto;
+import com.familyfund.identity.api.event.JoinRequestReviewedDomainEvent;
+import com.familyfund.identity.api.event.JoinRequestSubmittedDomainEvent;
 import com.familyfund.notification.api.NotificationCategory;
 import com.familyfund.notification.api.NotificationCommand;
 import com.familyfund.notification.api.NotificationService;
@@ -23,9 +27,15 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -314,5 +324,189 @@ class NotificationInboxListenerTest {
         listener.onEventOpened(new EventOpenedDomainEvent(EVENT_ID, CLAN, "Giỗ tổ", null, null, null, "ACC_HEAD"));
 
         verify(notificationService, times(2)).notify(any(NotificationCommand.class));
+    }
+
+    // ------------------------------------------------------------------ review events (issue #289)
+
+    @Test
+    @DisplayName("a submitted join request notifies clan head, admin, and branch representative without duplicates")
+    void joinRequestSubmittedNotifiesReviewers() {
+        AccountSummaryDto clanHead = new AccountSummaryDto("ACC_HEAD", "MEM_HEAD", "0900000001", null, "Active", Set.of("ROLE_CLAN_HEAD"));
+        AccountSummaryDto admin = new AccountSummaryDto("ACC_ADMIN", "MEM_ADMIN", "0900000002", null, "Active", Set.of("ROLE_ADMIN"));
+        AccountSummaryDto member = new AccountSummaryDto("ACC_MEMBER", "MEM_MEMBER", "0900000003", null, "Active", Set.of("ROLE_MEMBER"));
+        AccountSummaryDto branchRep = new AccountSummaryDto("ACC_REP", "MEM_REP", "0900000004", null, "Active", Set.of("ROLE_BRANCH_HEAD"));
+
+        when(identityRoleCommandService.findActiveAccountsByClan(CLAN))
+                .thenReturn(List.of(clanHead, admin, member));
+        when(genealogyQueryService.findBranchByIdAndClanId(BRANCH_ID, CLAN))
+                .thenReturn(Optional.of(new BranchSummaryDto(BRANCH_ID, CLAN, "Chi Một", 1, "MEM_REP", "Trưởng chi")));
+        when(identityRoleCommandService.findAccountByMemberId("MEM_REP"))
+                .thenReturn(Optional.of(branchRep));
+
+        listener.onJoinRequestSubmitted(new JoinRequestSubmittedDomainEvent(
+                "JR_NEW_01", "ACC_APP", "Huỳnh CDE", "0867838376", CLAN,
+                BRANCH_ID, "Chi Một", "ExistingBranchLeaf", Instant.now()));
+
+        List<NotificationCommand> commands = capturedCommands(3);
+        assertThat(commands).extracting(NotificationCommand::recipientAccountId)
+                .containsExactly("ACC_HEAD", "ACC_ADMIN", "ACC_REP");
+        assertThat(commands).allSatisfy(command -> {
+            assertThat(command.clanId()).isEqualTo(CLAN);
+            assertThat(command.category()).isEqualTo(NotificationCategory.Event);
+            assertThat(command.referenceType()).isEqualTo("JOIN_REQUEST");
+            assertThat(command.referenceId()).isEqualTo("JR_NEW_01");
+            assertThat(command.title()).isEqualTo("Đơn xin gia nhập mới: Huỳnh CDE");
+            assertThat(command.content()).contains("Huỳnh CDE").contains("Chi Một");
+        });
+    }
+
+    @Test
+    @DisplayName("a submitted join request deduplicates when branch representative is also clan head")
+    void joinRequestSubmittedDeduplicatesClanHeadAndBranchRep() {
+        AccountSummaryDto clanHead = new AccountSummaryDto("ACC_HEAD", "MEM_HEAD", "0900000001", null, "Active", Set.of("ROLE_CLAN_HEAD"));
+        when(identityRoleCommandService.findActiveAccountsByClan(CLAN)).thenReturn(List.of(clanHead));
+        when(genealogyQueryService.findBranchByIdAndClanId(BRANCH_ID, CLAN))
+                .thenReturn(Optional.of(new BranchSummaryDto(BRANCH_ID, CLAN, "Nhánh Gốc", 1, "MEM_HEAD", "Trưởng tộc")));
+        when(identityRoleCommandService.findAccountByMemberId("MEM_HEAD"))
+                .thenReturn(Optional.of(clanHead));
+
+        listener.onJoinRequestSubmitted(new JoinRequestSubmittedDomainEvent(
+                "JR_NEW_02", "ACC_APP", "Huỳnh CDE", "0867838376", CLAN,
+                BRANCH_ID, "Nhánh Gốc", "ExistingBranchLeaf", Instant.now()));
+
+        List<NotificationCommand> commands = capturedCommands(1);
+        assertThat(commands.getFirst().recipientAccountId()).isEqualTo("ACC_HEAD");
+    }
+
+    @Test
+    @DisplayName("a submitted join request missing clan or requestId is ignored")
+    void joinRequestSubmittedMissingKeysIgnored() {
+        listener.onJoinRequestSubmitted(new JoinRequestSubmittedDomainEvent(
+                "  ", "ACC_APP", "Huỳnh CDE", "0867838376", CLAN,
+                BRANCH_ID, "Chi Một", "ExistingBranchLeaf", Instant.now()));
+        listener.onJoinRequestSubmitted(new JoinRequestSubmittedDomainEvent(
+                "JR_NEW_03", "ACC_APP", "Huỳnh CDE", "0867838376", "  ",
+                BRANCH_ID, "Chi Một", "ExistingBranchLeaf", Instant.now()));
+
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    @DisplayName("an approved join request notifies the applicant with the branch name")
+    void joinRequestApprovedNotifiesApplicant() {
+        listener.onJoinRequestReviewed(new JoinRequestReviewedDomainEvent(
+                "JR_01", "ACC_APP", "0900000001", "Nguyễn Văn Tân", CLAN,
+                BRANCH_ID, "Chi Một", true, null, "MEM_NEW", "ACC_HEAD", Instant.now()));
+
+        NotificationCommand command = capturedCommands(1).getFirst();
+        assertThat(command.clanId()).isEqualTo(CLAN);
+        assertThat(command.recipientAccountId()).isEqualTo("ACC_APP");
+        assertThat(command.category()).isEqualTo(NotificationCategory.Event);
+        assertThat(command.referenceType()).isEqualTo("JOIN_REQUEST");
+        assertThat(command.referenceId()).isEqualTo("JR_01");
+        assertThat(command.title()).isEqualTo("Đơn gia nhập dòng họ đã được phê duyệt");
+        assertThat(command.content()).contains("Chi Một");
+    }
+
+    @Test
+    @DisplayName("a rejected join request notifies the applicant with the rejection reason")
+    void joinRequestRejectedNotifiesApplicantWithReason() {
+        listener.onJoinRequestReviewed(new JoinRequestReviewedDomainEvent(
+                "JR_02", "ACC_APP", "0900000001", "Nguyễn Văn Tân", CLAN,
+                BRANCH_ID, "Chi Một", false, "Chưa đủ thông tin xác minh", null, "ACC_HEAD", Instant.now()));
+
+        NotificationCommand command = capturedCommands(1).getFirst();
+        assertThat(command.category()).isEqualTo(NotificationCategory.Event);
+        assertThat(command.referenceType()).isEqualTo("JOIN_REQUEST");
+        assertThat(command.referenceId()).isEqualTo("JR_02");
+        assertThat(command.title()).isEqualTo("Đơn gia nhập dòng họ bị từ chối");
+        assertThat(command.content()).contains("Chưa đủ thông tin xác minh");
+    }
+
+    @Test
+    @DisplayName("a join request review missing clan or account is ignored")
+    void joinRequestReviewMissingRequiredFieldsIgnored() {
+        listener.onJoinRequestReviewed(new JoinRequestReviewedDomainEvent(
+                "JR_03", "  ", "0900000001", "Nguyễn Văn Tân", CLAN,
+                BRANCH_ID, "Chi Một", true, null, "MEM_NEW", "ACC_HEAD", Instant.now()));
+        listener.onJoinRequestReviewed(new JoinRequestReviewedDomainEvent(
+                "JR_04", "ACC_APP", "0900000001", "Nguyễn Văn Tân", "  ",
+                BRANCH_ID, "Chi Một", true, null, "MEM_NEW", "ACC_HEAD", Instant.now()));
+
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    @DisplayName("an approved registration review notifies the representative member's account")
+    void registrationApprovedNotifiesRepresentative() {
+        when(identityRoleCommandService.findAccountByMemberId("MEM_REP"))
+                .thenReturn(Optional.of(account("ACC_REP", "MEM_REP")));
+
+        listener.onRegistrationReviewed(new RegistrationReviewedDomainEvent(
+                "REG_01", EVENT_ID, CLAN, "MEM_REP", true, "ACC_HEAD", null, Instant.now()));
+
+        NotificationCommand command = capturedCommands(1).getFirst();
+        assertThat(command.clanId()).isEqualTo(CLAN);
+        assertThat(command.recipientAccountId()).isEqualTo("ACC_REP");
+        assertThat(command.category()).isEqualTo(NotificationCategory.Event);
+        assertThat(command.referenceType()).isEqualTo("REGISTRATION");
+        assertThat(command.referenceId()).isEqualTo("REG_01");
+        assertThat(command.title()).isEqualTo("Yêu cầu thay đổi đăng ký sự kiện đã được duyệt");
+        assertThat(command.content()).contains("REG_01");
+    }
+
+    @Test
+    @DisplayName("a rejected registration review includes the rejection reason")
+    void registrationRejectedNotifiesRepresentativeWithReason() {
+        when(identityRoleCommandService.findAccountByMemberId("MEM_REP"))
+                .thenReturn(Optional.of(account("ACC_REP", "MEM_REP")));
+
+        listener.onRegistrationReviewed(new RegistrationReviewedDomainEvent(
+                "REG_02", EVENT_ID, CLAN, "MEM_REP", false, "ACC_HEAD", "Đã chốt số lượng mâm cỗ", Instant.now()));
+
+        NotificationCommand command = capturedCommands(1).getFirst();
+        assertThat(command.title()).isEqualTo("Yêu cầu thay đổi đăng ký sự kiện bị từ chối");
+        assertThat(command.content()).contains("REG_02").contains("Đã chốt số lượng mâm cỗ");
+    }
+
+    @Test
+    @DisplayName("a registration review for a member without an account or missing keys is ignored")
+    void registrationReviewWithoutAccountOrKeysIgnored() {
+        when(identityRoleCommandService.findAccountByMemberId("MEM_NO_ACC")).thenReturn(Optional.empty());
+
+        listener.onRegistrationReviewed(new RegistrationReviewedDomainEvent(
+                "REG_03", EVENT_ID, CLAN, "MEM_NO_ACC", true, "ACC_HEAD", null, Instant.now()));
+        listener.onRegistrationReviewed(new RegistrationReviewedDomainEvent(
+                "REG_04", EVENT_ID, "  ", "MEM_REP", true, "ACC_HEAD", null, Instant.now()));
+        listener.onRegistrationReviewed(new RegistrationReviewedDomainEvent(
+                "REG_05", EVENT_ID, CLAN, "  ", true, "ACC_HEAD", null, Instant.now()));
+
+        verifyNoInteractions(notificationService);
+    }
+
+    // ------------------------------------------------------------------ transaction contract (issue #289)
+
+    @Test
+    @DisplayName("every handler method uses @Async and @TransactionalEventListener(AFTER_COMMIT), never plain @EventListener")
+    void allHandlersUseAsyncAfterCommit() {
+        List<Method> handlers = Arrays.stream(NotificationInboxListener.class.getDeclaredMethods())
+                .filter(m -> m.getName().startsWith("on"))
+                .toList();
+
+        assertThat(handlers).hasSize(10);
+        assertThat(handlers).allSatisfy(method -> {
+            assertThat(method.getAnnotation(EventListener.class))
+                    .as("handler %s must not use plain @EventListener", method.getName())
+                    .isNull();
+            assertThat(method.getAnnotation(Async.class))
+                    .as("handler %s must be @Async", method.getName())
+                    .isNotNull();
+            TransactionalEventListener txListener = method.getAnnotation(TransactionalEventListener.class);
+            assertThat(txListener)
+                    .as("handler %s must use @TransactionalEventListener", method.getName())
+                    .isNotNull();
+            assertThat(txListener.phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
+            assertThat(txListener.fallbackExecution()).isFalse();
+        });
     }
 }

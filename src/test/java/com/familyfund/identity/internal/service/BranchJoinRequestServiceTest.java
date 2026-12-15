@@ -15,6 +15,7 @@ import com.familyfund.identity.api.dto.JoinRequestResponse;
 import com.familyfund.identity.api.dto.RejectJoinRequest;
 import com.familyfund.identity.api.dto.SubmitJoinRequest;
 import com.familyfund.identity.api.event.JoinRequestReviewedDomainEvent;
+import com.familyfund.identity.api.event.JoinRequestSubmittedDomainEvent;
 import com.familyfund.identity.internal.entity.AccountRole;
 import com.familyfund.identity.internal.entity.AccountStatus;
 import com.familyfund.identity.internal.entity.BranchJoinRequest;
@@ -187,6 +188,19 @@ class BranchJoinRequestServiceTest {
         assertEquals(INVITE_CODE, savedRequest.getInviteCode());
         assertEquals(JoinRequestApprovalStatus.Pending, savedRequest.getApprovalStatus());
         assertEquals(savedAccount, savedRequest.getUserAccount());
+
+        ArgumentCaptor<JoinRequestSubmittedDomainEvent> eventCaptor =
+                ArgumentCaptor.forClass(JoinRequestSubmittedDomainEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        JoinRequestSubmittedDomainEvent published = eventCaptor.getValue();
+        assertEquals(savedRequest.getRequestId(), published.requestId());
+        assertEquals(savedAccount.getAccountId(), published.accountId());
+        assertEquals("Nguyễn Văn An", published.fullName());
+        assertEquals("0912345678", published.phoneNumber());
+        assertEquals(CLAN_ID, published.clanId());
+        assertEquals("BR_ROOT", published.targetBranchId());
+        assertEquals("Chi Gốc", published.targetBranchName());
+        assertEquals("ExistingBranchLeaf", published.proposalType());
     }
 
     @Test

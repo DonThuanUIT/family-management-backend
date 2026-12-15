@@ -4080,22 +4080,27 @@ paths:
                 $ref: "#/components/schemas/NotificationError"
     delete:
       summary: Huỷ đăng ký thiết bị (gọi khi logout) (US-39)
+      description: |
+        Nhận `fcmToken` qua JSON request body thay vì query string để tránh lộ token trong URL / server / proxy logs (issue #289).
       tags:
         - Notification Inbox (US-39)
       security:
         - BearerAuth: []
-      parameters:
-        - name: fcmToken
-          in: query
-          required: true
-          schema:
-            type: string
-            maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnregisterDeviceTokenRequest"
       responses:
         '200':
           description: Token đã bị vô hiệu hoá (is_active = false)
         '400':
-          description: Thiếu fcmToken
+          description: Thiếu hoặc fcmToken rỗng/quá 255 ký tự trong request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationError"
 
 
   /reports/contributions-list/export:
@@ -6947,6 +6952,16 @@ components:
           type: string
           enum: ["Android", "IOS", "Web"]
           default: "Android"
+
+    UnregisterDeviceTokenRequest:
+      type: object
+      required: ["fcmToken"]
+      properties:
+        fcmToken:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: "fcm-demo-token-001"
 
     NotificationDeviceTokenResponse:
       type: object

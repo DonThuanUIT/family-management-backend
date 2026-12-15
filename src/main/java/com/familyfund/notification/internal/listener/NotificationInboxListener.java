@@ -3,21 +3,27 @@ package com.familyfund.notification.internal.listener;
 import com.familyfund.event.api.event.DeathAnniversaryReminderIssuedDomainEvent;
 import com.familyfund.event.api.event.EventOpenedDomainEvent;
 import com.familyfund.event.api.event.EventScheduleChangedDomainEvent;
+import com.familyfund.event.api.event.RegistrationReviewedDomainEvent;
 import com.familyfund.event.api.event.RoleChangedDomainEvent;
 import com.familyfund.event.api.event.TaskAssignedDomainEvent;
 import com.familyfund.event.api.event.TaskProgressAlertIssuedDomainEvent;
+import com.familyfund.event.api.event.TaskRejectedDomainEvent;
 import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.BranchSummaryDto;
 import com.familyfund.identity.api.IdentityRoleCommandService;
 import com.familyfund.identity.api.dto.AccountSummaryDto;
+import com.familyfund.identity.api.event.JoinRequestReviewedDomainEvent;
+import com.familyfund.identity.api.event.JoinRequestSubmittedDomainEvent;
 import com.familyfund.notification.api.NotificationCategory;
 import com.familyfund.notification.api.NotificationCommand;
 import com.familyfund.notification.api.NotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -42,10 +48,17 @@ import java.util.Set;
  *   <li><b>Task progress alert</b> (US-08 24h warning, US-47 12h escalation) — the account that already received
  *       the alert (category {@code Task}).</li>
  *   <li><b>Role changed</b> — the target account (category {@code Event}).</li>
+ *   <li><b>Join request submitted</b> (US-17) — clan heads, admins, and target branch representative
+ *       (category {@code Event}).</li>
+ *   <li><b>Join request reviewed</b> (US-17) — the applicant's account (category {@code Event}).</li>
+ *   <li><b>Registration modification/cancellation reviewed</b> (US-06) — the representative member's account
+ *       (category {@code Event}).</li>
  * </ul>
  *
- * <p>Each notification is written independently: a failure on one recipient is logged and does not stop the
- * fan-out, and the listener never rethrows into the publishing transaction.</p>
+ * <p>Every listener runs with {@code @Async} and {@code @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)}
+ * so no phantom notifications are persisted when the publishing database transaction rolls back. Each notification is
+ * written independently: a failure on one recipient is logged and does not stop the fan-out, and the listener never
+ * rethrows into the publishing transaction.</p>
  */
 @Slf4j
 @Component
@@ -59,6 +72,8 @@ public class NotificationInboxListener {
     private static final String REFERENCE_TASK = "TASK";
     private static final String REFERENCE_ROLE = "ROLE";
     private static final String REFERENCE_DEATH_ANNIVERSARY = "DEATH_ANNIVERSARY";
+    private static final String REFERENCE_JOIN_REQUEST = "JOIN_REQUEST";
+    private static final String REFERENCE_REGISTRATION = "REGISTRATION";
 
     private final NotificationService notificationService;
     private final IdentityRoleCommandService identityRoleCommandService;
@@ -66,7 +81,7 @@ public class NotificationInboxListener {
 
     /** An event opened for registration: broadcast to the whole clan. */
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onEventOpened(EventOpenedDomainEvent event) {
         if (event == null || isBlank(event.clanId())) {
             return;
@@ -87,7 +102,7 @@ public class NotificationInboxListener {
 
     /** An event's schedule or location changed: broadcast to the whole clan. */
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onEventScheduleChanged(EventScheduleChangedDomainEvent event) {
         if (event == null || isBlank(event.clanId())) {
             return;
@@ -103,7 +118,7 @@ public class NotificationInboxListener {
 
     /** A task was assigned to a member and/or a branch. */
     @Async
-    @org.springframework.transaction.event.TransactionalEventListener(fallbackExecution=true)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onTaskAssigned(TaskAssignedDomainEvent event) {
         if (event == null || isBlank(event.clanId()) || isBlank(event.taskId())) {
             return;
@@ -156,22 +171,27 @@ public class NotificationInboxListener {
 
     /** US-44: reuse the existing inbox after the task refusal commits. */
     @Async
-    @org.springframework.transaction.event.TransactionalEventListener(fallbackExecution=true)
-    public void onTaskRejected(com.familyfund.event.api.event.TaskRejectedDomainEvent event) {
-        Set<String> recipients=new LinkedHashSet<>();
-        if(!isBlank(event.createdByAccountId()))recipients.add(event.createdByAccountId());
-        for(String id:event.organizerMemberIds()) {
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onTaskRejected(TaskRejectedDomainEvent event) {
+        if (event == null || isBlank(event.clanId()) || isBlank(event.taskId())) {
+            return;
+        }
+        Set<String> recipients = new LinkedHashSet<>();
+        if (!isBlank(event.createdByAccountId())) {
+            recipients.add(event.createdByAccountId());
+        }
+        for (String id : event.organizerMemberIds()) {
             identityRoleCommandService.findAccountByMemberId(id).map(AccountSummaryDto::accountId).ifPresent(recipients::add);
         }
         recipients.forEach(id -> notifyQuietly(NotificationCommand.builder().clanId(event.clanId()).recipientAccountId(id)
-            .category(NotificationCategory.Task).title("Công việc bị từ chối: "+event.taskName())
-            .content("Công việc '"+event.taskName()+"' đã trở về Chưa giao. Lý do: "+event.reason())
-            .referenceType(REFERENCE_TASK).referenceId(event.taskId()).build()));
+                .category(NotificationCategory.Task).title("Công việc bị từ chối: " + event.taskName())
+                .content("Công việc '" + event.taskName() + "' đã trở về Chưa giao. Lý do: " + event.reason())
+                .referenceType(REFERENCE_TASK).referenceId(event.taskId()).build()));
     }
 
     /** A 24h progress warning (US-08) or a 12h overdue escalation (US-47) was issued. */
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onTaskProgressAlertIssued(TaskProgressAlertIssuedDomainEvent event) {
         if (event == null || isBlank(event.clanId()) || isBlank(event.recipientAccountId())) {
             return;
@@ -190,7 +210,7 @@ public class NotificationInboxListener {
 
     /** A role was assigned or revoked. */
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onRoleChanged(RoleChangedDomainEvent event) {
         if (event == null || isBlank(event.clanId())) {
             return;
@@ -227,7 +247,7 @@ public class NotificationInboxListener {
      * {@code event} module resolved (branch representative + members of the branch).
      */
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onDeathAnniversaryReminderIssued(DeathAnniversaryReminderIssuedDomainEvent event) {
         if (event == null || isBlank(event.clanId()) || event.recipientAccountIds() == null) {
             return;
@@ -241,6 +261,124 @@ public class NotificationInboxListener {
                 .referenceType(REFERENCE_DEATH_ANNIVERSARY)
                 .referenceId(event.memberId())
                 .build()));
+    }
+
+    /** A new branch join request was submitted (US-17): notify clan heads, admins, and target branch representative. */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onJoinRequestSubmitted(JoinRequestSubmittedDomainEvent event) {
+        if (event == null || isBlank(event.clanId()) || isBlank(event.requestId())) {
+            return;
+        }
+        String clanId = event.clanId().trim();
+        Set<String> recipientAccountIds = new LinkedHashSet<>();
+
+        List<AccountSummaryDto> activeAccounts = identityRoleCommandService.findActiveAccountsByClan(clanId);
+        if (activeAccounts != null) {
+            for (AccountSummaryDto account : activeAccounts) {
+                if (account != null && account.roles() != null
+                        && (account.roles().contains("ROLE_CLAN_HEAD") || account.roles().contains("ROLE_ADMIN"))) {
+                    recipientAccountIds.add(account.accountId());
+                }
+            }
+        }
+
+        if (!isBlank(event.targetBranchId())) {
+            genealogyQueryService.findBranchByIdAndClanId(event.targetBranchId().trim(), clanId)
+                    .map(BranchSummaryDto::representativeMemberId)
+                    .filter(memberId -> !isBlank(memberId))
+                    .flatMap(identityRoleCommandService::findAccountByMemberId)
+                    .map(AccountSummaryDto::accountId)
+                    .ifPresent(recipientAccountIds::add);
+        }
+
+        if (recipientAccountIds.isEmpty()) {
+            log.debug("US-39: join request [{}] has no reviewer account to notify", event.requestId());
+            return;
+        }
+
+        String applicantName = safeName(event.fullName(), event.phoneNumber());
+        String title = "Đơn xin gia nhập mới: " + applicantName;
+        String content = applicantName + " vừa gửi đơn xin gia nhập dòng họ"
+                + (isBlank(event.targetBranchName()) ? "" : " vào nhánh '" + event.targetBranchName().trim() + "'")
+                + ". Vui lòng xem xét và phê duyệt.";
+
+        recipientAccountIds.forEach(accountId -> notifyQuietly(NotificationCommand.builder()
+                .clanId(clanId)
+                .recipientAccountId(accountId)
+                .category(NotificationCategory.Event)
+                .title(title)
+                .content(content)
+                .referenceType(REFERENCE_JOIN_REQUEST)
+                .referenceId(event.requestId())
+                .build()));
+    }
+
+    /** A branch join request was approved or rejected (US-17): notify the applicant after commit. */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onJoinRequestReviewed(JoinRequestReviewedDomainEvent event) {
+        if (event == null || isBlank(event.clanId()) || isBlank(event.accountId())) {
+            return;
+        }
+        String title;
+        String content;
+        if (event.approved()) {
+            title = "Đơn gia nhập dòng họ đã được phê duyệt";
+            content = "Đơn gia nhập dòng họ của bạn đã được phê duyệt"
+                    + (isBlank(event.targetBranchName()) ? "." : " vào nhánh '" + event.targetBranchName().trim() + "'.");
+        } else {
+            title = "Đơn gia nhập dòng họ bị từ chối";
+            content = "Đơn gia nhập dòng họ của bạn đã bị từ chối"
+                    + (isBlank(event.rejectionReason()) ? "." : ". Lý do: " + event.rejectionReason().trim() + ".");
+        }
+        notifyQuietly(NotificationCommand.builder()
+                .clanId(event.clanId().trim())
+                .recipientAccountId(event.accountId().trim())
+                .category(NotificationCategory.Event)
+                .title(title)
+                .content(content)
+                .referenceType(REFERENCE_JOIN_REQUEST)
+                .referenceId(event.requestId())
+                .build());
+    }
+
+    /** A registration modification/cancellation request was reviewed (US-06): notify the representative after commit. */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onRegistrationReviewed(RegistrationReviewedDomainEvent event) {
+        if (event == null || isBlank(event.clanId()) || isBlank(event.representativeMemberId())) {
+            return;
+        }
+        String accountId = identityRoleCommandService.findAccountByMemberId(event.representativeMemberId().trim())
+                .map(AccountSummaryDto::accountId)
+                .orElse(null);
+        if (isBlank(accountId)) {
+            log.debug("US-39: registration review [{}] has no linked account to notify", event.registrationId());
+            return;
+        }
+        String regLabel = safeName(event.registrationId(), event.eventId());
+        String title;
+        String content;
+        if (event.approved()) {
+            title = "Yêu cầu thay đổi đăng ký sự kiện đã được duyệt";
+            content = "Yêu cầu thay đổi/huỷ đăng ký sự kiện (mã đăng ký: " + regLabel
+                    + ") của bạn đã được Ban tổ chức phê duyệt.";
+        } else {
+            title = "Yêu cầu thay đổi đăng ký sự kiện bị từ chối";
+            content = "Yêu cầu thay đổi/huỷ đăng ký sự kiện (mã đăng ký: " + regLabel
+                    + ") của bạn đã bị từ chối"
+                    + (isBlank(event.rejectionReason()) ? "." : ". Lý do: " + event.rejectionReason().trim() + ".");
+        }
+        notifyQuietly(NotificationCommand.builder()
+                .clanId(event.clanId().trim())
+                .recipientAccountId(accountId)
+                .category(NotificationCategory.Event)
+                .title(title)
+                .content(content)
+                .referenceType(REFERENCE_REGISTRATION)
+                .referenceId(event.registrationId())
+                .build());
     }
 
     // ------------------------------------------------------------------ helpers
