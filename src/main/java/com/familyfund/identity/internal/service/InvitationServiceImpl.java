@@ -274,6 +274,11 @@ public class InvitationServiceImpl implements InvitationService {
 
     private InviteCodeResponse toResponse(InvitationCode entity) {
         InviteCodeResponse response = InviteCodeResponse.fromEntity(entity);
+        if (entity.getInviteCode() != null) {
+            response.setShareableUrl(entity.getInviteType() == InviteType.PositionLinkCode
+                    ? inviteCodeGenerator.buildPositionLinkUrl(entity.getInviteCode())
+                    : inviteCodeGenerator.buildShareableUrl(entity.getInviteCode()));
+        }
         if (entity.getClanId() != null) {
             genealogyQueryService.getClanName(entity.getClanId()).ifPresent(response::setClanName);
         }
