@@ -74,4 +74,27 @@ public interface EventRepository extends JpaRepository<Event, String> {
             WHERE c.event_id = :eventId
             """, nativeQuery = true)
     EventContributionSummaryProjection aggregateContributionsByEventId(@Param("eventId") String eventId);
+
+    /**
+     * Events in RegistrationOpen whose registration deadline or event start time has passed.
+     */
+    @Query("""
+            SELECT e FROM Event e
+            WHERE e.status = com.familyfund.event.api.dto.EventStatus.RegistrationOpen
+              AND (
+                (e.registrationDeadline IS NOT NULL AND e.registrationDeadline <= :now)
+                OR e.eventDatetime <= :now
+              )
+            """)
+    java.util.List<Event> findRegistrationOpenPastCutoff(@Param("now") java.time.Instant now);
+
+    /**
+     * Events in RegistrationClosed whose scheduled start time has arrived.
+     */
+    @Query("""
+            SELECT e FROM Event e
+            WHERE e.status = com.familyfund.event.api.dto.EventStatus.RegistrationClosed
+              AND e.eventDatetime <= :now
+            """)
+    java.util.List<Event> findRegistrationClosedReachedStart(@Param("now") java.time.Instant now);
 }

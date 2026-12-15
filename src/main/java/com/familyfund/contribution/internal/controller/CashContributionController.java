@@ -65,7 +65,7 @@ public class CashContributionController {
      * Filter and list bank-transfer contributions not yet matched / reconciled with bank statements (US-50, Task #177).
      */
     @GetMapping({"/unreconciled", "/reconcile/pending"})
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or (#eventId != null and @eventSecurity.hasContextualRole(#eventId, 'EventTreasurer', 'HeadOfOrganizer'))")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or (#eventId != null and @eventSecurity.hasContextualReadRole(#eventId, 'EventTreasurer', 'HeadOfOrganizer'))")
     public ResponseEntity<ApiResponse<List<UnreconciledContributionResponse>>> getUnreconciledContributions(
             @RequestParam(required = false) String eventId) {
         List<UnreconciledContributionResponse> response = cashContributionService.getUnreconciledContributions(eventId);

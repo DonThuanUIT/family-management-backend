@@ -117,9 +117,10 @@ class EventServiceImplTest {
         @Test
         @DisplayName("Successfully creates event with status Draft and generated ID")
         void success() {
+            Instant futureTime = Instant.now().plusSeconds(30L * 24 * 3600);
             CreateEventRequest request = new CreateEventRequest(
                     "Giỗ Tổ 2026",
-                    Instant.parse("2026-04-26T08:00:00Z"),
+                    futureTime,
                     "10/03 Bính Ngọ",
                     "Từ đường Họ Nguyễn",
                     BigDecimal.valueOf(50_000_000),
@@ -149,10 +150,43 @@ class EventServiceImplTest {
         void negativeBudget() {
             CreateEventRequest request = new CreateEventRequest(
                     "Giỗ Tổ 2026",
-                    Instant.parse("2026-04-26T08:00:00Z"),
+                    Instant.now().plusSeconds(30L * 24 * 3600),
                     null,
                     "Từ đường Họ Nguyễn",
                     BigDecimal.valueOf(-100),
+                    null
+            );
+
+            assertThrows(BadRequestException.class, () -> eventService.createEvent(request));
+        }
+
+        @Test
+        @DisplayName("#272: Rejects creating event in the past")
+        void pastDatetimeRejected() {
+            CreateEventRequest request = new CreateEventRequest(
+                    "Giỗ Tổ quá khứ",
+                    Instant.now().minusSeconds(3600),
+                    null,
+                    "Từ đường Họ Nguyễn",
+                    BigDecimal.ZERO,
+                    null
+            );
+
+            assertThrows(BadRequestException.class, () -> eventService.createEvent(request));
+        }
+
+        @Test
+        @DisplayName("#272: Rejects registrationDeadline not strictly before eventDatetime")
+        void deadlineAfterEventRejected() {
+            Instant eventTime = Instant.now().plusSeconds(30L * 24 * 3600);
+            CreateEventRequest request = new CreateEventRequest(
+                    "Giỗ Tổ",
+                    eventTime,
+                    null,
+                    "Từ đường Họ Nguyễn",
+                    BigDecimal.ZERO,
+                    null,
+                    eventTime.plusSeconds(3600),
                     null
             );
 
@@ -166,7 +200,7 @@ class EventServiceImplTest {
 
             CreateEventRequest request = new CreateEventRequest(
                     "Giỗ Tổ 2026",
-                    Instant.parse("2026-04-26T08:00:00Z"),
+                    Instant.now().plusSeconds(30L * 24 * 3600),
                     null,
                     "Từ đường Họ Nguyễn",
                     BigDecimal.ZERO,
@@ -182,13 +216,14 @@ class EventServiceImplTest {
     class UpdateEvent {
 
         @Test
-        @DisplayName("Successfully updates event and publishes EventScheduleChangedDomainEvent when schedule changes")
+        @DisplayName("Successfully updates event and publishes EventScheduleChangedDomainEvent with VN timezone formatting")
         void updateWithScheduleChanges() {
+            Instant oldTime = Instant.now().plusSeconds(30L * 24 * 3600);
             Event event = Event.builder()
                     .eventId(EVENT_ID)
                     .clanId(CLAN_ID)
                     .eventName("Giỗ Tổ 2026")
-                    .eventDatetime(Instant.parse("2026-04-26T08:00:00Z"))
+                    .eventDatetime(oldTime)
                     .eventDateLunar("10/03 Bính Ngọ")
                     .location("Nhà thờ tổ Chi 1")
                     .estimatedBudget(BigDecimal.valueOf(50_000_000))
@@ -196,7 +231,7 @@ class EventServiceImplTest {
                     .build();
             when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
 
-            Instant newTime = Instant.parse("2026-04-27T09:00:00Z");
+            Instant newTime = Instant.parse("2099-04-27T08:00:00Z");
             UpdateEventRequest request = new UpdateEventRequest(
                     "Giỗ Tổ 2026 (Điều chỉnh)",
                     newTime,
@@ -222,14 +257,40 @@ class EventServiceImplTest {
             assertEquals(EVENT_ID, published.eventId());
             assertEquals(CLAN_ID, published.clanId());
             assertTrue(published.contentChanges().contains("Thời gian dương lịch"));
+            assertTrue(published.contentChanges().contains("27/04/2099 15:00"));
             assertTrue(published.contentChanges().contains("Ngày âm lịch"));
             assertTrue(published.contentChanges().contains("Địa điểm"));
         }
 
         @Test
+        @DisplayName("#272: Rejects updating eventDatetime to a past timestamp")
+        void updateWithPastDatetimeRejected() {
+            Event event = Event.builder()
+                    .eventId(EVENT_ID)
+                    .clanId(CLAN_ID)
+                    .eventName("Giỗ Tổ 2026")
+                    .eventDatetime(Instant.now().plusSeconds(30L * 24 * 3600))
+                    .location("Nhà thờ tổ Chi 1")
+                    .status(EventStatus.Draft)
+                    .build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+
+            UpdateEventRequest request = new UpdateEventRequest(
+                    "Giỗ Tổ 2026",
+                    Instant.now().minusSeconds(3600),
+                    null,
+                    "Nhà thờ tổ Chi 1",
+                    BigDecimal.ZERO,
+                    null
+            );
+
+            assertThrows(BadRequestException.class, () -> eventService.updateEvent(EVENT_ID, request));
+        }
+
+        @Test
         @DisplayName("Does not publish schedule change event when only description or name changes")
         void updateWithoutScheduleChanges() {
-            Instant time = Instant.parse("2026-04-26T08:00:00Z");
+            Instant time = Instant.now().plusSeconds(30L * 24 * 3600);
             Event event = Event.builder()
                     .eventId(EVENT_ID)
                     .clanId(CLAN_ID)

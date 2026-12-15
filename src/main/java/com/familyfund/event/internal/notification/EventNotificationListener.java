@@ -36,8 +36,13 @@ public class EventNotificationListener {
 
         String title = "Thông báo mở đăng ký sự kiện: " + event.eventName();
         StringBuilder contentBuilder = new StringBuilder();
+        String formattedTime = event.eventDatetime() == null
+                ? ""
+                : java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+                        .withZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                        .format(event.eventDatetime());
         contentBuilder.append("Sự kiện '").append(event.eventName()).append("' đã chính thức mở cổng đăng ký tham gia. ")
-                .append("Thời gian tổ chức: ").append(event.eventDatetime());
+                .append("Thời gian tổ chức: ").append(formattedTime);
         if (event.eventDateLunar() != null && !event.eventDateLunar().isBlank()) {
             contentBuilder.append(" (Âm lịch: ").append(event.eventDateLunar()).append(")");
         }
