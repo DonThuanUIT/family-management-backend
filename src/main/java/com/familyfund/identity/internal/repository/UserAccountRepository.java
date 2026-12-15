@@ -30,7 +30,7 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, String
 
     Optional<UserAccount> findByMemberId(String memberId);
 
-    @Query("SELECT account.sessionVersion FROM UserAccount account WHERE account.accountId = :id")
+    @Query("SELECT account.sessionVersion FROM UserAccount account WHERE account.accountId = :id AND account.accountStatus = com.familyfund.identity.internal.entity.AccountStatus.Active")
     Optional<Long> findSessionVersion(@Param("id") String accountId);
 
     /** Bulk lookup used to fan a clan-wide notification out to every member account (US-39). */

@@ -117,6 +117,19 @@ public class RoleManagementServiceImpl implements RoleManagementService {
                 throw new BadRequestException("Vai trò sự kiện không hợp lệ: " + request.roleCode());
             }
 
+            if (eventRole == EventRole.HeadOfOrganizer
+                    && eventPersonnelRepository.existsByEventIdAndEventRoleAndMemberIdNot(
+                            scopeId, EventRole.HeadOfOrganizer, targetMemberId)) {
+                throw new BusinessRuleException(
+                        "Mỗi sự kiện chỉ được có tối đa 1 Trưởng ban tổ chức (HeadOfOrganizer)");
+            }
+            if (eventRole == EventRole.EventTreasurer
+                    && eventPersonnelRepository.existsByEventIdAndEventRoleAndMemberIdNot(
+                            scopeId, EventRole.EventTreasurer, targetMemberId)) {
+                throw new BusinessRuleException(
+                        "Mỗi sự kiện chỉ được có tối đa 1 Thủ quỹ (EventTreasurer)");
+            }
+
             EventPersonnel personnel = eventPersonnelRepository.findById(new EventPersonnelId(scopeId, targetMemberId, eventRole))
                     .orElseGet(() -> EventPersonnel.builder()
                             .eventId(scopeId)

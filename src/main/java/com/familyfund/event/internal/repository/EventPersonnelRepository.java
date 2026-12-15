@@ -21,6 +21,8 @@ public interface EventPersonnelRepository extends JpaRepository<EventPersonnel, 
 
     boolean existsByEventIdAndMemberIdAndEventRole(String eventId, String memberId, EventRole eventRole);
 
+    boolean existsByEventIdAndEventRoleAndMemberIdNot(String eventId, EventRole eventRole, String memberId);
+
     @Query("""
             SELECT CASE WHEN COUNT(ep) > 0 THEN true ELSE false END
             FROM EventPersonnel ep
@@ -28,6 +30,8 @@ public interface EventPersonnelRepository extends JpaRepository<EventPersonnel, 
             WHERE e.clanId = :clanId
               AND ep.memberId = :memberId
               AND ep.eventRole = :eventRole
+              AND ep.isReadOnly = false
+              AND e.status <> com.familyfund.event.api.dto.EventStatus.Closed
             """)
     boolean existsByClanIdAndMemberIdAndEventRole(
             @Param("clanId") String clanId,

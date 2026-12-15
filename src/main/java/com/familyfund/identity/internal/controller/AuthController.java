@@ -1,32 +1,62 @@
 package com.familyfund.identity.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
+import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.identity.internal.dto.request.LoginRequest;
 import com.familyfund.identity.internal.dto.request.RefreshTokenRequest;
 import com.familyfund.identity.internal.dto.request.RegisterCreatorRequest;
+import com.familyfund.identity.internal.dto.request.SendRegistrationOtpRequest;
 import com.familyfund.identity.internal.dto.response.AuthTokenResponse;
 import com.familyfund.identity.internal.dto.response.CreatorRegistrationResponse;
+import com.familyfund.identity.internal.dto.response.SendRegistrationOtpResponse;
 import com.familyfund.identity.internal.service.AuthService;
 import com.familyfund.identity.internal.service.CreatorRegistrationService;
+import com.familyfund.identity.internal.service.RegistrationOtpService;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Authentication & Registration REST Controller (US-01, US-10).
+ * Authentication & Registration REST Controller (US-01, US-10, US-21).
  */
 @RestController
 @RequestMapping("/api/v1/auth")
-@RequiredArgsConstructor
 public class AuthController {
 
     private final CreatorRegistrationService creatorRegistrationService;
     private final AuthService authService;
+    private final RegistrationOtpService registrationOtpService;
+
+    public AuthController(CreatorRegistrationService creatorRegistrationService, AuthService authService) {
+        this(creatorRegistrationService, authService, null);
+    }
+
+    @Autowired
+    public AuthController(
+            CreatorRegistrationService creatorRegistrationService,
+            AuthService authService,
+            RegistrationOtpService registrationOtpService) {
+        this.creatorRegistrationService = creatorRegistrationService;
+        this.authService = authService;
+        this.registrationOtpService = registrationOtpService;
+    }
+
+    /**
+     * Dispatches a 6-digit registration verification OTP for clan creator onboarding (#270 / FB-01).
+     */
+    @PostMapping("/register-creator/send-otp")
+    public ResponseEntity<ApiResponse<SendRegistrationOtpResponse>> sendRegistrationOtp(
+            @Valid @RequestBody SendRegistrationOtpRequest request
+    ) {
+        SendRegistrationOtpResponse response = registrationOtpService.sendOtp(request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Đã gửi mã xác thực OTP"));
+    }
 
     /**
      * Registers a new clan creator account and bootstraps a brand new clan and initial family tree (US-01).
@@ -60,5 +90,18 @@ public class AuthController {
     ) {
         AuthTokenResponse response = authService.refreshToken(request);
         return ResponseEntity.ok(ApiResponse.success(response, "Làm mới token thành công"));
+    }
+
+    /**
+     * Invalidates active tokens by incrementing account sessionVersion (US-21).
+     */
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(Authentication authentication) {
+        if (authentication != null && authentication.getPrincipal() instanceof MemberLinkedPrincipal principal) {
+            authService.logout(principal.getAccountId());
+        } else if (authentication != null && authentication.getName() != null) {
+            authService.logout(authentication.getName());
+        }
+        return ResponseEntity.ok(ApiResponse.success(null, "Đăng xuất thành công"));
     }
 }
