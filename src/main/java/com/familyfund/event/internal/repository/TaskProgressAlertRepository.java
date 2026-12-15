@@ -15,5 +15,8 @@ public interface TaskProgressAlertRepository extends JpaRepository<TaskProgressA
 
     boolean existsByTaskIdAndAlertLevel(String taskId, TaskAlertLevel alertLevel);
 
+    boolean existsByTaskIdAndAlertLevelAndRecipientAccountId(
+            String taskId, TaskAlertLevel alertLevel, String recipientAccountId);
+
     List<TaskProgressAlert> findAllByTaskIdOrderBySentTimeDesc(String taskId);
 }
