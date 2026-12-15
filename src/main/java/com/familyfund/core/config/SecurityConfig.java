@@ -42,6 +42,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Public: Auth endpoints (registration, login, refresh token)
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-creator").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-otp/send").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-otp/verify").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh-token").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/password-recovery/reset").permitAll()

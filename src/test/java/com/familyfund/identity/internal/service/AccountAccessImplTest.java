@@ -2,6 +2,7 @@ package com.familyfund.identity.internal.service;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.api.dto.MemberSummaryDto;
+import com.familyfund.identity.api.IdentityRoleCommandService;
 import com.familyfund.identity.internal.entity.*;
 import com.familyfund.identity.internal.repository.UserAccountRepository;
 import org.junit.jupiter.api.*;
@@ -16,7 +17,8 @@ class AccountAccessImplTest {
     CurrentUserProvider user = mock(CurrentUserProvider.class);
     UserAccountRepository accounts = mock(UserAccountRepository.class);
     GenealogyQueryService genealogy = mock(GenealogyQueryService.class);
-    AccountAccessImpl service = new AccountAccessImpl(user, accounts, genealogy);
+    IdentityRoleCommandService roleCommands = mock(IdentityRoleCommandService.class);
+    AccountAccessImpl service = new AccountAccessImpl(user, accounts, genealogy, roleCommands);
     UserAccount account;
     @BeforeEach void init() {
         account = UserAccount.builder().accountId("ACCOUNT").memberId("MEMBER").accountStatus(AccountStatus.Active)

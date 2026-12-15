@@ -14,9 +14,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import tools.jackson.databind.ObjectMapper;
 import javax.crypto.Mac;
@@ -27,6 +29,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Map;
 
 /**
  * REST Controller for VietQR online payment generation and payment webhook ingestion (US-53 Task #186).
@@ -72,6 +75,14 @@ public class VietQrController {
     public ApiResponse<ElectronicReceiptResponse> confirmPayment(@PathVariable String paymentId,
             @Valid @RequestBody ReconcileContributionRequest request) {
         return ApiResponse.success(vietQrService.confirmPayment(paymentId, request));
+    }
+
+    @PostMapping(value = "/api/v1/contributions/vietqr/payments/{paymentId}/proof", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<Map<String, String>> uploadTransferProof(
+            @PathVariable String paymentId,
+            @RequestParam("file") MultipartFile file) {
+        return ApiResponse.success(vietQrService.uploadTransferProof(paymentId, file), "Đã tải lên ảnh sao kê đối soát");
     }
 
     /**

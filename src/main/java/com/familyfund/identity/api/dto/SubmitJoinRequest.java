@@ -52,6 +52,9 @@ public record SubmitJoinRequest(
         Integer proposedGeneration,
 
         @Size(max = 255, message = "Ghi chú mối quan hệ không được vượt quá 255 ký tự")
-        String relationshipNote
+        String relationshipNote,
+
+        @Pattern(regexp = "^$|^[0-9]{6}$", message = "Mã OTP email phải gồm 6 chữ số")
+        String emailOtp
 ) {}
 

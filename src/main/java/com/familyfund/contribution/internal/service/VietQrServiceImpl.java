@@ -8,6 +8,8 @@ import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
+import com.familyfund.core.storage.MediaFileValidator;
+import com.familyfund.core.storage.StorageRegistry;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.core.utils.BankBinDirectory;
 import com.familyfund.contribution.internal.util.MoneyToWordsConverter;
@@ -24,17 +26,22 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -47,6 +54,9 @@ public class VietQrServiceImpl implements VietQrService {
     @Value("${app.vietqr.template:compact2}")
     private String template;
 
+    @Value("${app.storage.bucket:member-media}")
+    private String storageBucket = "member-media";
+
     private final CashContributionService cashContributionService;
     private final CashContributionRepository cashContributionRepository;
     private final EventQueryService eventQueryService;
@@ -54,6 +64,8 @@ public class VietQrServiceImpl implements VietQrService {
     private final CurrentUserProvider currentUserProvider;
     private final JdbcClient jdbc;
     private final ObjectMapper objectMapper;
+    private final MediaFileValidator mediaFileValidator;
+    private final StorageRegistry storageRegistry;
 
     @Override
     @Transactional
@@ -138,6 +150,54 @@ public class VietQrServiceImpl implements VietQrService {
         requireTreasurer(event.eventId(), event.clanId());
         String accountId = requireAccount();
         return complete(payment, request.bankTransactionCode().strip(), request.transferProofUrl(), accountId, accountId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, String> uploadTransferProof(String paymentId, MultipartFile file) {
+        Payment payment = findPayment(paymentId, false);
+        EventSummaryDto event = requireOpenEvent(payment.eventId(), TenantContext.getClanId());
+        requireTreasurer(event.eventId(), event.clanId());
+
+        MediaFileValidator.Validated validated = mediaFileValidator.validate(file, false);
+        String ext = validated.extension() == null || validated.extension().isBlank() ? "jpg" : validated.extension().toLowerCase(Locale.ROOT);
+        if ("jpeg".equals(ext)) ext = "jpg";
+        String clanSegment = sanitizeStorageSegment(event.clanId());
+        String paymentSegment = sanitizeStorageSegment(payment.id());
+        String fileSegment = UUID.randomUUID() + "." + ext;
+        String objectKey = clanSegment + "/" + paymentSegment + "/" + fileSegment;
+        String bucket = (storageBucket == null || storageBucket.isBlank()) ? "member-media" : storageBucket.trim();
+        String proofRef = bucket + "/" + objectKey;
+
+        boolean storedRemotely = false;
+        if (storageRegistry != null && storageRegistry.isConfigured()) {
+            try {
+                storageRegistry.current().put(bucket, objectKey, validated.bytes(), validated.mimeType());
+                storedRemotely = true;
+            } catch (RuntimeException ignored) {
+                // Fall back to local proof storage if the remote bucket is unavailable in local dev.
+            }
+        }
+        if (!storedRemotely) {
+            try {
+                Path dir = Path.of("uploads", "reconciliation-proofs", clanSegment, paymentSegment);
+                Files.createDirectories(dir);
+                Files.write(dir.resolve(fileSegment), validated.bytes());
+            } catch (IOException ex) {
+                throw new BusinessRuleException("Không thể lưu ảnh sao kê đối soát: " + ex.getMessage());
+            }
+        }
+        return Map.of(
+                "proofUrl", proofRef,
+                "fileName", validated.originalFilename() == null ? fileSegment : validated.originalFilename()
+        );
+    }
+
+    private static String sanitizeStorageSegment(String raw) {
+        if (raw == null || raw.isBlank()) return "DEFAULT";
+        String cleaned = raw.replaceAll("[^a-zA-Z0-9_-]", "");
+        if (cleaned.isEmpty()) return "DEFAULT";
+        return cleaned.length() > 20 ? cleaned.substring(0, 20) : cleaned;
     }
 
     @Override

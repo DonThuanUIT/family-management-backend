@@ -3,6 +3,7 @@ package com.familyfund.identity.internal.service;
 import com.familyfund.core.security.AccountAccess;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.identity.api.IdentityRoleCommandService;
 import com.familyfund.identity.internal.entity.AccountStatus;
 import com.familyfund.identity.internal.entity.SystemRole;
 import com.familyfund.identity.internal.repository.UserAccountRepository;
@@ -18,6 +19,7 @@ public class AccountAccessImpl implements AccountAccess {
     private final CurrentUserProvider currentUser;
     private final UserAccountRepository accounts;
     private final GenealogyQueryService genealogy;
+    private final IdentityRoleCommandService identityRoleCommandService;
 
     @Override
     @Transactional(readOnly = true)
@@ -55,6 +57,35 @@ public class AccountAccessImpl implements AccountAccess {
         account.setPhoneNumber(phone); account.setEmail(email);
         accounts.saveAndFlush(account);
         return true;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasActiveAccount(String clanId, String memberId) {
+        if (memberId == null || memberId.isBlank()) {
+            return false;
+        }
+        return accounts.findByMemberId(memberId.trim())
+                .filter(acc -> acc.getAccountStatus() == AccountStatus.Active)
+                .isPresent();
+    }
+
+    @Override
+    @Transactional
+    public void syncLeadershipRole(String clanId, String previousMemberId, String newMemberId, String roleId) {
+        if (roleId == null || roleId.isBlank()) {
+            return;
+        }
+        if (previousMemberId != null && !previousMemberId.isBlank()
+                && !previousMemberId.trim().equals(newMemberId == null ? null : newMemberId.trim())) {
+            accounts.findByMemberId(previousMemberId.trim())
+                    .ifPresent(acc -> identityRoleCommandService.revokeRoleFromAccount(acc.getAccountId(), roleId));
+        }
+        if (newMemberId != null && !newMemberId.isBlank()) {
+            accounts.findByMemberId(newMemberId.trim())
+                    .filter(acc -> acc.getAccountStatus() == AccountStatus.Active)
+                    .ifPresent(acc -> identityRoleCommandService.assignRoleToAccount(acc.getAccountId(), roleId));
+        }
     }
 
     private static AccessDeniedException denied() {

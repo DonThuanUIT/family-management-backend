@@ -21,6 +21,7 @@ import com.familyfund.identity.internal.entity.AccountRole;
 import com.familyfund.identity.internal.entity.AccountRoleId;
 import com.familyfund.identity.internal.entity.AccountStatus;
 import com.familyfund.identity.internal.entity.BranchJoinRequest;
+import com.familyfund.identity.internal.entity.EmailOtpVerification;
 import com.familyfund.identity.internal.entity.InvitationCode;
 import com.familyfund.identity.internal.entity.JoinRequestApprovalStatus;
 import com.familyfund.identity.internal.entity.ProposalType;
@@ -64,6 +65,7 @@ public class BranchJoinRequestServiceImpl implements BranchJoinRequestService {
     private final JoinRequestIdGenerator joinRequestIdGenerator;
     private final PasswordEncoder passwordEncoder;
     private final ApplicationEventPublisher eventPublisher;
+    private final EmailOtpService emailOtpService;
 
     @Override
     @Transactional
@@ -85,6 +87,16 @@ public class BranchJoinRequestServiceImpl implements BranchJoinRequestService {
                 : null;
         if (trimmedEmail != null && userAccountRepository.existsByEmail(trimmedEmail)) {
             throw new BadRequestException("Email đã được đăng ký trong hệ thống");
+        }
+        if (request.emailOtp() != null && !request.emailOtp().isBlank() && emailOtpService != null) {
+            if (trimmedEmail == null) {
+                throw new BadRequestException("Vui lòng nhập địa chỉ email để xác thực mã OTP");
+            }
+            emailOtpService.verifyAndConsumeOtp(
+                    trimmedEmail,
+                    request.emailOtp().trim(),
+                    EmailOtpVerification.PURPOSE_REGISTER_MEMBER
+            );
         }
 
         // 3. Validate Genealogy Position Proposal

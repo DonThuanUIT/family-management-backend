@@ -46,6 +46,26 @@ public record RegisterCreatorRequest(
         LocalDate dateOfBirth,
 
         @Min(value = 1, message = "Đời / thế hệ phải từ 1 trở lên")
-        Integer generation
+        Integer generation,
+
+        @Pattern(regexp = "^$|^[0-9]{6}$", message = "Mã OTP email phải gồm 6 chữ số")
+        String emailOtp
 ) {
+    public RegisterCreatorRequest(
+            String clanName,
+            String ancestorName,
+            String originLocation,
+            Integer establishedYear,
+            String description,
+            String fullName,
+            String phoneNumber,
+            String password,
+            String gender,
+            String email,
+            LocalDate dateOfBirth,
+            Integer generation
+    ) {
+        this(clanName, ancestorName, originLocation, establishedYear, description,
+                fullName, phoneNumber, password, gender, email, dateOfBirth, generation, null);
+    }
 }

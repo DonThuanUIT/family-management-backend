@@ -4,10 +4,14 @@ import com.familyfund.core.dto.ApiResponse;
 import com.familyfund.identity.internal.dto.request.LoginRequest;
 import com.familyfund.identity.internal.dto.request.RefreshTokenRequest;
 import com.familyfund.identity.internal.dto.request.RegisterCreatorRequest;
+import com.familyfund.identity.internal.dto.request.SendEmailOtpRequest;
+import com.familyfund.identity.internal.dto.request.VerifyEmailOtpRequest;
 import com.familyfund.identity.internal.dto.response.AuthTokenResponse;
 import com.familyfund.identity.internal.dto.response.CreatorRegistrationResponse;
+import com.familyfund.identity.internal.dto.response.SendEmailOtpResponse;
 import com.familyfund.identity.internal.service.AuthService;
 import com.familyfund.identity.internal.service.CreatorRegistrationService;
+import com.familyfund.identity.internal.service.EmailOtpService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,6 +31,32 @@ public class AuthController {
 
     private final CreatorRegistrationService creatorRegistrationService;
     private final AuthService authService;
+    private final EmailOtpService emailOtpService;
+
+    /**
+     * Sends a 6-digit registration verification OTP to the provided email address.
+     */
+    @PostMapping("/register-otp/send")
+    public ResponseEntity<ApiResponse<SendEmailOtpResponse>> sendRegisterOtp(
+            @Valid @RequestBody SendEmailOtpRequest request
+    ) {
+        SendEmailOtpResponse response = emailOtpService.sendRegistrationOtp(request.email(), request.purpose());
+        String msg = ("RESEND".equals(response.deliveryMode()) || "SMTP".equals(response.deliveryMode()))
+                ? "Mã OTP 6 số đã được gửi tới email " + response.email() + ". Vui lòng kiểm tra hộp thư (kể cả mục Spam)."
+                : "Đã tạo mã OTP xác thực cho " + response.email() + " (chế độ dev: xem mã trong log máy chủ)";
+        return ResponseEntity.ok(ApiResponse.success(response, msg));
+    }
+
+    /**
+     * Verifies a 6-digit registration OTP code prior to submitting registration.
+     */
+    @PostMapping("/register-otp/verify")
+    public ResponseEntity<ApiResponse<Void>> verifyRegisterOtp(
+            @Valid @RequestBody VerifyEmailOtpRequest request
+    ) {
+        emailOtpService.verifyOtp(request.email(), request.otpCode(), request.purpose());
+        return ResponseEntity.ok(ApiResponse.success(null, "Xác thực mã OTP email thành công"));
+    }
 
     /**
      * Registers a new clan creator account and bootstraps a brand new clan and initial family tree (US-01).

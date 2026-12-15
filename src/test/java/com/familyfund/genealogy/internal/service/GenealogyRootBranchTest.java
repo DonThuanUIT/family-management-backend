@@ -2,7 +2,10 @@ package com.familyfund.genealogy.internal.service;
 
 import org.junit.jupiter.api.Tag;
 
+import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
+import com.familyfund.core.security.AccountAccess;
+import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.internal.dto.request.UpdateRootBranchRequest;
 import com.familyfund.genealogy.internal.dto.response.BranchDetailResponse;
@@ -24,6 +27,7 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -42,6 +46,9 @@ class GenealogyRootBranchTest {
 
     @Mock
     private ClanRepository clanRepository;
+
+    @Mock
+    private AccountAccess accountAccess;
     @Spy
     private com.familyfund.genealogy.internal.util.BranchIdGenerator branchIdGenerator = new com.familyfund.genealogy.internal.util.BranchIdGenerator();
 
@@ -166,6 +173,8 @@ class GenealogyRootBranchTest {
         when(clanRepository.findById("CLAN_DEFAULT")).thenReturn(Optional.of(mockClan));
         when(branchRepository.findFirstByClanIdAndParentBranchIsNullOrderByGenerationLevelAscBranchIdAsc("CLAN_DEFAULT")).thenReturn(Optional.of(mockRootBranch));
         when(memberRepository.findByBranch_ClanIdAndMemberId("CLAN_DEFAULT", "MEM_001")).thenReturn(Optional.of(mockRep));
+        when(accountAccess.hasActiveAccount("CLAN_DEFAULT", "MEM_001")).thenReturn(true);
+        when(branchRepository.findByClanIdAndRepresentative_MemberId("CLAN_DEFAULT", "MEM_001")).thenReturn(List.of());
         when(branchRepository.save(any(FamilyBranch.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         BranchDetailResponse response = genealogyService.updateRootBranch(request);
@@ -189,6 +198,159 @@ class GenealogyRootBranchTest {
         when(memberRepository.findByBranch_ClanIdAndMemberId("CLAN_DEFAULT", "MEM_NON_EXIST")).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> genealogyService.updateRootBranch(request));
+        verify(branchRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Throws BusinessRuleException when representative already leads another branch")
+    void testUpdateRootBranch_RepresentativeAlreadyLeadsOtherBranch_ThrowsException() {
+        FamilyBranch chi2 = FamilyBranch.builder()
+                .branchId("BR_CHI_2")
+                .clanId("CLAN_DEFAULT")
+                .branchName("Chi 2 - Nhánh Giáp")
+                .generationLevel(2)
+                .build();
+        Member mockRep = Member.builder()
+                .memberId("MEM_TRUONG_CHI")
+                .fullName("Nguyễn Văn An")
+                .generation(2)
+                .gender("Male")
+                .branch(chi2)
+                .build();
+
+        UpdateRootBranchRequest request = UpdateRootBranchRequest.builder()
+                .branchName("Chi Gốc (Đại Tôn)")
+                .representativeId("MEM_TRUONG_CHI")
+                .build();
+
+        when(clanRepository.findById("CLAN_DEFAULT")).thenReturn(Optional.of(mockClan));
+        when(branchRepository.findFirstByClanIdAndParentBranchIsNullOrderByGenerationLevelAscBranchIdAsc("CLAN_DEFAULT")).thenReturn(Optional.of(mockRootBranch));
+        when(memberRepository.findByBranch_ClanIdAndMemberId("CLAN_DEFAULT", "MEM_TRUONG_CHI")).thenReturn(Optional.of(mockRep));
+        when(accountAccess.hasActiveAccount("CLAN_DEFAULT", "MEM_TRUONG_CHI")).thenReturn(true);
+        when(branchRepository.findByClanIdAndRepresentative_MemberId("CLAN_DEFAULT", "MEM_TRUONG_CHI")).thenReturn(List.of(chi2));
+
+        BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> genealogyService.updateRootBranch(request));
+        assertTrue(ex.getMessage().contains("Nguyễn Văn An"));
+        assertTrue(ex.getMessage().contains("Chi 2 - Nhánh Giáp"));
+        verify(branchRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Transfers representative atomically and assigns replacement to previous branch")
+    void testUpdateRootBranch_TransferRepresentativeWithReplacement_UpdatesBothBranches() {
+        FamilyBranch chi2 = FamilyBranch.builder()
+                .branchId("BR_CHI_2")
+                .clanId("CLAN_DEFAULT")
+                .branchName("Chi 2 - Nhánh Giáp")
+                .generationLevel(2)
+                .build();
+        Member repAn = Member.builder()
+                .memberId("MEM_TRUONG_CHI")
+                .fullName("Nguyễn Văn An")
+                .generation(2)
+                .gender("Male")
+                .status(Member.STATUS_LIVING)
+                .branch(chi2)
+                .build();
+        Member replacement = Member.builder()
+                .memberId("MEM_MAI_ANH")
+                .fullName("Nguyễn Thị Mai Anh")
+                .generation(3)
+                .gender("Female")
+                .status(Member.STATUS_LIVING)
+                .branch(chi2)
+                .build();
+        chi2.setRepresentative(repAn);
+
+        UpdateRootBranchRequest request = UpdateRootBranchRequest.builder()
+                .branchName("Chi Gốc (Đại Tôn)")
+                .representativeId("MEM_TRUONG_CHI")
+                .transferRepresentative(true)
+                .previousBranchReplacementRepresentativeId("MEM_MAI_ANH")
+                .build();
+
+        Member oldClanHead = Member.builder()
+                .memberId("MEM_TRUONG_TOC")
+                .fullName("Nguyễn Trọng Hoàng")
+                .generation(1)
+                .gender("Male")
+                .status(Member.STATUS_LIVING)
+                .branch(mockRootBranch)
+                .build();
+        mockRootBranch.setRepresentative(oldClanHead);
+
+        when(clanRepository.findById("CLAN_DEFAULT")).thenReturn(Optional.of(mockClan));
+        when(branchRepository.findFirstByClanIdAndParentBranchIsNullOrderByGenerationLevelAscBranchIdAsc("CLAN_DEFAULT")).thenReturn(Optional.of(mockRootBranch));
+        when(memberRepository.findByBranch_ClanIdAndMemberId("CLAN_DEFAULT", "MEM_TRUONG_CHI")).thenReturn(Optional.of(repAn));
+        when(memberRepository.findByBranch_ClanIdAndMemberId("CLAN_DEFAULT", "MEM_MAI_ANH")).thenReturn(Optional.of(replacement));
+        when(accountAccess.hasActiveAccount("CLAN_DEFAULT", "MEM_TRUONG_CHI")).thenReturn(true);
+        when(accountAccess.hasActiveAccount("CLAN_DEFAULT", "MEM_MAI_ANH")).thenReturn(true);
+        when(branchRepository.findByClanIdAndRepresentative_MemberId("CLAN_DEFAULT", "MEM_TRUONG_CHI")).thenReturn(List.of(chi2));
+        when(branchRepository.findByClanIdAndRepresentative_MemberId("CLAN_DEFAULT", "MEM_MAI_ANH")).thenReturn(List.of());
+        when(branchRepository.save(any(FamilyBranch.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BranchDetailResponse response = genealogyService.updateRootBranch(request);
+
+        assertEquals("MEM_TRUONG_CHI", response.representativeId());
+        assertEquals(replacement, chi2.getRepresentative());
+        assertEquals(mockRootBranch, repAn.getBranch());
+        verify(memberRepository).save(repAn);
+        verify(branchRepository).save(chi2);
+        verify(branchRepository).save(mockRootBranch);
+        verify(accountAccess).syncLeadershipRole("CLAN_DEFAULT", "MEM_TRUONG_CHI", "MEM_MAI_ANH", SystemRoles.BRANCH_HEAD);
+        verify(accountAccess).syncLeadershipRole("CLAN_DEFAULT", "MEM_TRUONG_TOC", "MEM_TRUONG_CHI", SystemRoles.CLAN_HEAD);
+    }
+
+    @Test
+    @DisplayName("Rejects assigning a placeholder/unactivated member as representative")
+    void testUpdateRootBranch_UnactivatedMember_ThrowsException() {
+        Member placeholder = Member.builder()
+                .memberId("MEM_VIRTUAL")
+                .fullName("Nguyễn Văn Ảo")
+                .generation(2)
+                .gender("Male")
+                .status(Member.STATUS_LIVING)
+                .isPlaceholder(true)
+                .branch(mockRootBranch)
+                .build();
+
+        UpdateRootBranchRequest request = UpdateRootBranchRequest.builder()
+                .branchName("Chi Gốc (Đại Tôn)")
+                .representativeId("MEM_VIRTUAL")
+                .build();
+
+        when(clanRepository.findById("CLAN_DEFAULT")).thenReturn(Optional.of(mockClan));
+        when(branchRepository.findFirstByClanIdAndParentBranchIsNullOrderByGenerationLevelAscBranchIdAsc("CLAN_DEFAULT")).thenReturn(Optional.of(mockRootBranch));
+        when(memberRepository.findByBranch_ClanIdAndMemberId("CLAN_DEFAULT", "MEM_VIRTUAL")).thenReturn(Optional.of(placeholder));
+
+        BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> genealogyService.updateRootBranch(request));
+        assertTrue(ex.getMessage().contains("kích hoạt"));
+        verify(branchRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Rejects assigning a deceased member as representative")
+    void testUpdateRootBranch_DeceasedRepresentative_ThrowsException() {
+        Member deceased = Member.builder()
+                .memberId("MEM_ANCESTOR")
+                .fullName("Cụ Nguyễn Đức Minh")
+                .generation(1)
+                .gender("Male")
+                .status(Member.STATUS_DECEASED)
+                .branch(mockRootBranch)
+                .build();
+
+        UpdateRootBranchRequest request = UpdateRootBranchRequest.builder()
+                .branchName("Chi Gốc (Đại Tôn)")
+                .representativeId("MEM_ANCESTOR")
+                .build();
+
+        when(clanRepository.findById("CLAN_DEFAULT")).thenReturn(Optional.of(mockClan));
+        when(branchRepository.findFirstByClanIdAndParentBranchIsNullOrderByGenerationLevelAscBranchIdAsc("CLAN_DEFAULT")).thenReturn(Optional.of(mockRootBranch));
+        when(memberRepository.findByBranch_ClanIdAndMemberId("CLAN_DEFAULT", "MEM_ANCESTOR")).thenReturn(Optional.of(deceased));
+
+        BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> genealogyService.updateRootBranch(request));
+        assertTrue(ex.getMessage().contains("đã mất"));
         verify(branchRepository, never()).save(any());
     }
 

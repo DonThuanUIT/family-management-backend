@@ -10,6 +10,7 @@ import com.familyfund.identity.internal.dto.response.CreatorRegistrationResponse
 import com.familyfund.identity.internal.dto.response.MemberResponse;
 import com.familyfund.identity.internal.dto.response.UserAccountResponse;
 import com.familyfund.identity.internal.entity.AccountStatus;
+import com.familyfund.identity.internal.entity.EmailOtpVerification;
 import com.familyfund.identity.internal.entity.SystemRole;
 import com.familyfund.identity.internal.entity.UserAccount;
 import com.familyfund.identity.internal.repository.SystemRoleRepository;
@@ -38,6 +39,7 @@ public class CreatorRegistrationServiceImpl implements CreatorRegistrationServic
     private final GenealogyBootstrapService genealogyBootstrapService;
     private final PasswordEncoder passwordEncoder;
     private final AccountIdGenerator accountIdGenerator;
+    private final EmailOtpService emailOtpService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -50,6 +52,17 @@ public class CreatorRegistrationServiceImpl implements CreatorRegistrationServic
         String cleanEmail = cleanString(request.email());
         if (cleanEmail != null && userAccountRepository.existsByEmail(cleanEmail)) {
             throw new BadRequestException("Địa chỉ email '" + cleanEmail + "' đã được đăng ký tài khoản");
+        }
+        String cleanOtp = cleanString(request.emailOtp());
+        if (cleanOtp != null && emailOtpService != null) {
+            if (cleanEmail == null) {
+                throw new BadRequestException("Vui lòng nhập địa chỉ email để xác thực mã OTP");
+            }
+            emailOtpService.verifyAndConsumeOtp(
+                    cleanEmail,
+                    cleanOtp,
+                    EmailOtpVerification.PURPOSE_REGISTER_CREATOR
+            );
         }
 
         // 1. Bootstrap Clan, root branch, ancestor (if any), and creator member in genealogy module
