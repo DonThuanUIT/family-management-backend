@@ -265,7 +265,7 @@ class AdvanceVoucherServiceImplTest {
                 BigDecimal.ZERO, deadline, TaskStatus.InProgress, RECIPIENT_MEMBER_ID, null
         );
 
-        when(advanceVoucherRepository.findById("ADV_001")).thenReturn(Optional.of(existing));
+        when(advanceVoucherRepository.findForSettlementUpdate("ADV_001")).thenReturn(Optional.of(existing));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
@@ -305,7 +305,7 @@ class AdvanceVoucherServiceImplTest {
                 BigDecimal.ZERO, deadline, TaskStatus.InProgress, RECIPIENT_MEMBER_ID, null
         );
 
-        when(advanceVoucherRepository.findById("ADV_001")).thenReturn(Optional.of(existing));
+        when(advanceVoucherRepository.findForSettlementUpdate("ADV_001")).thenReturn(Optional.of(existing));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
@@ -331,7 +331,7 @@ class AdvanceVoucherServiceImplTest {
                 BigDecimal.ZERO, deadline, TaskStatus.InProgress, RECIPIENT_MEMBER_ID, null
         );
 
-        when(advanceVoucherRepository.findById("ADV_001")).thenReturn(Optional.of(existing));
+        when(advanceVoucherRepository.findForSettlementUpdate("ADV_001")).thenReturn(Optional.of(existing));
         when(eventQueryService.findTaskSummary(TASK_ID)).thenReturn(Optional.of(task));
         when(eventQueryService.isEventClosed(EVENT_ID)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);

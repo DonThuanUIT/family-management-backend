@@ -126,7 +126,7 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
     public AdvanceVoucherResponse confirmDisbursement(String advanceVoucherId, ConfirmDisbursementRequest request) {
         String clanId = TenantContext.getClanId();
 
-        AdvanceVoucher voucher = advanceVoucherRepository.findById(advanceVoucherId)
+        AdvanceVoucher voucher = advanceVoucherRepository.findForSettlementUpdate(advanceVoucherId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phiếu tạm ứng", "advanceVoucherId", advanceVoucherId));
 
         if (clanId != null && !clanId.isBlank() && voucher.getClanId() != null && !clanId.equals(voucher.getClanId())) {
@@ -144,15 +144,11 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
         // Phân quyền Thủ quỹ: CLAN_HEAD, ADMIN hoặc vai trò EventTreasurer trong sự kiện
         validateTreasurerAuthorization(task.eventId(), voucher.getClanId());
 
-        // Kiểm tra trạng thái: chỉ phiếu đang ở ChoGiaoTien mới được xác nhận giao tiền
-        if (voucher.getStatus() == AdvanceVoucherStatus.ChuaTatToan) {
-            throw new BusinessRuleException("Phiếu tạm ứng này đã được giao tiền trước đó (trạng thái ChuaTatToan)");
-        }
-        if (voucher.getStatus() == AdvanceVoucherStatus.DaTatToan) {
-            throw new BusinessRuleException("Phiếu tạm ứng này đã được tất toán (DaTatToan)");
-        }
-        if (voucher.getStatus() == AdvanceVoucherStatus.DaHuy) {
-            throw new BusinessRuleException("Phiếu tạm ứng này đã bị hủy (DaHuy)");
+        // Kiểm tra trạng thái: chỉ phiếu đang ở ChoGiaoTien mới được xác nhận giao tiền (allowlist)
+        if (voucher.getStatus() != AdvanceVoucherStatus.ChoGiaoTien) {
+            throw new BusinessRuleException(
+                    "Chỉ phiếu tạm ứng ở trạng thái ChoGiaoTien mới được xác nhận giao tiền (hiện tại: "
+                            + voucher.getStatus() + ")");
         }
 
         String treasurerAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
@@ -179,7 +175,7 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
     @Transactional(readOnly = true)
     public AdvanceVoucherResponse getAdvanceVoucherById(String advanceVoucherId) {
         String clanId = TenantContext.getClanId();
-        AdvanceVoucher voucher = advanceVoucherRepository.findById(advanceVoucherId)
+        AdvanceVoucher voucher = advanceVoucherRepository.findForSettlementUpdate(advanceVoucherId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phiếu tạm ứng", "advanceVoucherId", advanceVoucherId));
 
         if (clanId != null && !clanId.isBlank() && voucher.getClanId() != null && !clanId.equals(voucher.getClanId())) {
@@ -187,6 +183,9 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
         }
 
         EventTaskSummaryDto task = eventQueryService.findTaskSummary(voucher.getTaskId()).orElse(null);
+        if (!canReadVoucher(voucher, task, clanId)) {
+            throw new AccessDeniedException("Bạn không có quyền xem phiếu tạm ứng này");
+        }
         return toResponse(voucher, task);
     }
 
@@ -199,9 +198,12 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
         return list.stream()
                 .map(v -> {
                     EventTaskSummaryDto task = eventQueryService.findTaskSummary(v.getTaskId()).orElse(null);
-                    return toResponse(v, task);
+                    return java.util.Map.entry(v, task);
                 })
-                .filter(res -> eventId == null || eventId.isBlank() || eventId.equals(res.eventId()))
+                .filter(entry -> eventId == null || eventId.isBlank()
+                        || (entry.getValue() != null && eventId.equals(entry.getValue().eventId())))
+                .filter(entry -> canReadVoucher(entry.getKey(), entry.getValue(), clanId))
+                .map(entry -> toResponse(entry.getKey(), entry.getValue()))
                 .toList();
     }
 
@@ -241,15 +243,54 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
                 .build());
     }
 
+    private boolean canReadVoucher(AdvanceVoucher voucher, EventTaskSummaryDto task, String clanId) {
+        if (currentUserProvider.hasAuthority(SystemRoles.ADMIN)
+                || currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) {
+            return true;
+        }
+        String callerMemberId = currentUserProvider.currentMemberId().orElse(null);
+        if (callerMemberId != null && callerMemberId.equals(voucher.getRecipientMemberId())) {
+            return true;
+        }
+        if (isAuthorizedBranchHead(voucher)) {
+            return true;
+        }
+        if (task != null && task.eventId() != null) {
+            try {
+                validateBtcAuthorization(task.eventId(), clanId);
+                return true;
+            } catch (AccessDeniedException ignored) {
+                // fall through
+            }
+            try {
+                validateTreasurerAuthorization(task.eventId(), clanId);
+                return true;
+            } catch (AccessDeniedException ignored) {
+                // fall through
+            }
+        }
+        return false;
+    }
+
     private boolean isAuthorizedBranchHead(AdvanceVoucher voucher) {
         if (!currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)) return false;
-        String ownBranch = currentUserProvider.currentMemberId()
-                .flatMap(genealogyQueryService::findMemberSummary)
+        String callerMemberId = currentUserProvider.currentMemberId().orElse(null);
+        if (callerMemberId == null) return false;
+        java.util.Set<String> managedBranches = new java.util.HashSet<>();
+        List<String> explicit = genealogyQueryService.getBranchIdsManagedByMember(voucher.getClanId(), callerMemberId);
+        if (explicit != null) {
+            managedBranches.addAll(explicit);
+        }
+        genealogyQueryService.findMemberSummary(callerMemberId)
                 .filter(member -> voucher.getClanId().equals(member.clanId()))
-                .map(MemberSummaryDto::branchId).orElse(null);
-        return ownBranch != null && genealogyQueryService.findMemberSummary(voucher.getRecipientMemberId())
+                .map(MemberSummaryDto::branchId)
+                .ifPresent(managedBranches::add);
+        if (managedBranches.isEmpty()) return false;
+        return genealogyQueryService.findMemberSummary(voucher.getRecipientMemberId())
                 .filter(member -> voucher.getClanId().equals(member.clanId()))
-                .map(MemberSummaryDto::branchId).filter(ownBranch::equals).isPresent();
+                .map(MemberSummaryDto::branchId)
+                .filter(managedBranches::contains)
+                .isPresent();
     }
 
     private void validateBtcAuthorization(String eventId, String clanId) {
