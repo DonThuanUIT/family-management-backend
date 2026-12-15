@@ -172,10 +172,31 @@ public class LunarAnniversaryResolver {
             } else if (anniversary.leap() && matches(lunar, anniversary, false)) {
                 // leap-month anniversary in a year without that leap month: the ordinary month is the celebration
                 occurrences.add(new Occurrence(cursor, false));
+            } else if (matchesLastDayOfShortMonth(lunar, anniversary, cursor, converter)) {
+                // giỗ 30 of a 29-day month: celebrated on the last day, per custom
+                occurrences.add(new Occurrence(cursor, anniversary.leap()));
             }
             cursor = cursor.plusDays(1);
         }
         return occurrences;
+    }
+
+    /**
+     * Giỗ on day 30 of a lunar month that has only 29 days in this lunar year.
+     *
+     * <p>Vietnamese custom celebrates the anniversary on the last day of the month in that case (giỗ "ngày 30" làm
+     * vào ngày 29 khi tháng thiếu). Without this, such an anniversary would never fire in roughly half the years.
+     * The check is deliberately narrow: the stored day is 30, the candidate is the last day of the same lunar month,
+     * and the next solar day starts a new lunar month.</p>
+     */
+    private boolean matchesLastDayOfShortMonth(LunarDateDto lunar, LunarAnniversary anniversary, LocalDate solarDate,
+                                               LunarCalendarPort converter) {
+        if (lunar == null || anniversary.day() != 30 || lunar.day() != 29
+                || lunar.month() != anniversary.month() || lunar.leap() != anniversary.leap()) {
+            return false;
+        }
+        LunarDateDto next = converter.convertSolarToLunar(solarDate.plusDays(1));
+        return next != null && next.month() != lunar.month();
     }
 
     /**
@@ -187,7 +208,9 @@ public class LunarAnniversaryResolver {
         LocalDate end = from.plusDays(halfWindow);
         LocalDate cursor = from;
         while (!cursor.isAfter(end)) {
-            if (matches(converter.convertSolarToLunar(cursor), anniversary, requireLeap)) {
+            LunarDateDto lunar = converter.convertSolarToLunar(cursor);
+            if (matches(lunar, anniversary, requireLeap)
+                    || matchesLastDayOfShortMonth(lunar, anniversary, cursor, converter)) {
                 return Optional.of(cursor);
             }
             cursor = cursor.plusDays(1);
@@ -195,7 +218,9 @@ public class LunarAnniversaryResolver {
         LocalDate start = from.minusDays(halfWindow);
         cursor = start;
         while (cursor.isBefore(from)) {
-            if (matches(converter.convertSolarToLunar(cursor), anniversary, requireLeap)) {
+            LunarDateDto lunar = converter.convertSolarToLunar(cursor);
+            if (matches(lunar, anniversary, requireLeap)
+                    || matchesLastDayOfShortMonth(lunar, anniversary, cursor, converter)) {
                 return Optional.of(cursor);
             }
             cursor = cursor.plusDays(1);

@@ -199,12 +199,19 @@ class LunarAnniversaryResolverTest {
     }
 
     @Test
-    @DisplayName("a day that does not exist in that month of any nearby year resolves to empty")
-    void impossibleDayResolvesToEmpty() {
-        // Lunar month 2 never has 30 days in the years around 2026.
+    @DisplayName("giỗ day 30 of a 29-day lunar month is celebrated on the last day (#283)")
+    void dayThirtyOfShortMonthFallsBackToTheLastDay() {
         var anniversary = new LunarAnniversaryResolver.LunarAnniversary(30, 2, false);
 
-        assertThat(resolver.resolveNextOccurrence(anniversary, LocalDate.of(2026, 1, 1), this::lunarOf)).isEmpty();
+        Optional<LunarAnniversaryResolver.Occurrence> occurrence =
+                resolver.resolveNextOccurrence(anniversary, LocalDate.of(2026, 1, 1), this::lunarOf);
+
+        // 2026 lunar month 2 has 29 days: the anniversary is observed on the 29th, never skipped
+        assertThat(occurrence).isPresent();
+        var lunar = lunarOf(occurrence.get().solarDate());
+        assertThat(lunar.month()).isEqualTo(2);
+        assertThat(lunar.day()).isEqualTo(29);
+        assertThat(lunarOf(occurrence.get().solarDate().plusDays(1)).month()).isNotEqualTo(2);
     }
 
     @Test

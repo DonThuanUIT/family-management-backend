@@ -68,6 +68,8 @@ class DeathAnniversaryIssuerTest {
     private ApplicationEventPublisher eventPublisher;
     @Mock
     private LunarCalendarService lunarCalendarService;
+    @Mock
+    private AnniversaryEventMatcher eventMatcher;
 
     @InjectMocks
     private DeathAnniversaryIssuer issuer;
@@ -101,7 +103,8 @@ class DeathAnniversaryIssuerTest {
     private void wireIssuer(DeathAnniversaryProperties props) {
         // Constructed explicitly: @InjectMocks cannot inject the properties record reliably.
         issuer = new DeathAnniversaryIssuer(calculator, reminderRepository, keyGenerator,
-                genealogyQueryService, lunarCalendarService, identityRoleCommandService, eventPublisher, props);
+                genealogyQueryService, lunarCalendarService, identityRoleCommandService, eventPublisher,
+                eventMatcher, new LunarAnniversaryResolver(), props);
     }
 
     @Test
@@ -274,7 +277,63 @@ class DeathAnniversaryIssuerTest {
         ArgumentCaptor<java.time.ZoneId> zone = ArgumentCaptor.forClass(java.time.ZoneId.class);
         verify(calculator).compute(any(), any(), zone.capture(), any(), any(Boolean.class));
         assertThat(zone.getValue()).isEqualTo(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-        verify(lunarCalendarService, never()).convertSolarToLunar(any());
         verify(reminderRepository, never()).existsByMemberIdAndLunarYearAndMilestoneDays(anyString(), anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("the pass asks the event matcher whether a Đám giỗ event already covers the anniversary (#283)")
+    void consultsTheEventMatcher() {
+        wireIssuer(properties());
+        // the issuer resolves the anniversary date before asking the matcher, so the converter must answer
+        lenient().when(lunarCalendarService.convertSolarToLunar(any())).thenReturn(
+                com.familyfund.genealogy.api.dto.LunarDateDto.builder()
+                        .day(15).month(2).year(2026).leap(false).canChi("Bính Ngọ").build());
+        when(calculator.compute(any(), any(), any(), any(), any(Boolean.class))).thenReturn(Optional.empty());
+
+        issuer.issueReminder(member(), TODAY);
+
+        // covered = false is no longer hard-coded: the matcher is consulted with the member's clan and lunar label
+        verify(eventMatcher).isCoveredByExistingEvent(
+                org.mockito.ArgumentMatchers.eq(CLAN),
+                org.mockito.ArgumentMatchers.any(LocalDate.class),
+                org.mockito.ArgumentMatchers.eq("15/02 Giáp Thìn"),
+                org.mockito.ArgumentMatchers.any(java.time.ZoneId.class));
+    }
+
+    @Test
+    @DisplayName("a covered anniversary is passed to the calculator with covered = true")
+    void passesCoveredFlag() {
+        wireIssuer(properties());
+        when(eventMatcher.isCoveredByExistingEvent(anyString(), any(), anyString(), any())).thenReturn(true);
+        when(calculator.compute(any(), any(), any(), any(), org.mockito.ArgumentMatchers.eq(true)))
+                .thenReturn(Optional.empty());
+
+        issuer.issueReminder(member(), TODAY);
+
+        verify(calculator).compute(any(), any(), any(), any(), org.mockito.ArgumentMatchers.eq(true));
+    }
+
+    @Test
+    @DisplayName("the ledger row keys on the LUNAR year, not the solar year of the resolved date (#283)")
+    void recordsLunarYear() {
+        wireIssuer(properties());
+        when(calculator.compute(any(), any(), any(), any(), any(Boolean.class)))
+                .thenReturn(Optional.of(anniversary(14)));
+        when(reminderRepository.existsByMemberIdAndLunarYearAndMilestoneDays(anyString(), anyInt(), anyInt()))
+                .thenReturn(false);
+        when(genealogyQueryService.getMemberIdsByBranch(anyString(), anyString())).thenReturn(List.of());
+        when(keyGenerator.generateReminderId()).thenReturn(REMINDER_ID);
+        // the resolved solar date belongs to lunar year 2025 (a giỗ in lunar month 11-12 of the previous lunar year):
+        // the resolver walks the calendar, so every date maps to that same lunar day
+        lenient().when(lunarCalendarService.convertSolarToLunar(any())).thenReturn(
+                com.familyfund.genealogy.api.dto.LunarDateDto.builder()
+                        .day(15).month(12).year(2025).leap(false).canChi("Ất Tỵ").build());
+
+        issuer.issueReminder(member(), TODAY);
+
+        ArgumentCaptor<DeathAnniversaryReminder> ledger = ArgumentCaptor.forClass(DeathAnniversaryReminder.class);
+        verify(reminderRepository).save(ledger.capture());
+        assertThat(ledger.getValue().getAnniversaryYear()).isEqualTo(2026);
+        assertThat(ledger.getValue().getLunarYear()).isEqualTo(2025);
     }
 }

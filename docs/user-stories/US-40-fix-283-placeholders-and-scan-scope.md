@@ -5,7 +5,7 @@
 > **Bounded Context:** `com.familyfund.event`, `com.familyfund.genealogy`, `com.familyfund.finance`
 > **Migration:** **không có** — không đổi lược đồ
 > **Nhánh:** `fix/US-40-death-anniversary-placeholders-and-scan-scope`
-> **Số test tự động:** **14 unit test mới/sửa** — unit suite **1494/0**, integration suite **1133/0**, migration **2/2**, smoke **1/1**
+> **Số test tự động:** **19 unit test mới/sửa** — unit suite **1497/0**, integration suite **1133/0**, migration **2/2**, smoke **1/1**
 
 ---
 
@@ -30,8 +30,30 @@ Thêm nữa, ngày giỗ **tháng nhuận** (`"15/04 Nhuận …"`) chỉ tồn 
 | Phạm vi quét | `[01/01, 31/12]` của một năm | cửa sổ **±400 ngày** quanh ngày tham chiếu (`DEFAULT_SEARCH_DAYS`) |
 | Tháng nhuận không tồn tại | trả rỗng | **fallback sang tháng thường cùng số** (tập tục giỗ vẫn cử hành) |
 | API mới | — | `resolveNextOccurrence(...)` (mốc kế tiếp), `resolveOccurrencesInWindow(...)` (mọi mốc trong khoảng) |
+| Giỗ ngày 30, tháng thiếu | không bao giờ khớp | làm vào **ngày cuối tháng** (29) |
 
 400 ngày > một năm âm lịch (354–384 ngày) cộng độ lệch âm–dương, nên cửa sổ luôn chứa ít nhất một chu kỳ.
+
+### Lỗi 2b — `covered = false` hard-code: lượt nhắc không biết sự kiện "Đám giỗ" đã tồn tại
+
+`DeathAnniversaryIssuer` gán cứng `boolean covered = false` trước khi gọi calculator. Read-side
+(`upcomingAnniversaries`) thì có gọi `AnniversaryEventMatcher`, nên hai bên nhìn thấy hai trạng thái khác nhau:
+chi đã tạo sự kiện "Đám giỗ" vẫn tiếp tục bị nhắc tạo lại, và payload gợi ý vẫn được dựng dù không còn gì để tạo.
+
+Nay issuer hỏi matcher trước khi tính (ngày giỗ lấy từ `resolveNextOccurrence`), rồi truyền `covered` vào calculator —
+cùng một nguồn sự thật cho cả cron lẫn API.
+
+### Lỗi 2c — `lunarYear` ghi bằng năm dương lịch
+
+Bảng `death_anniversary_reminders` có khoá idempotency `(member_id, lunar_year, milestone_days)` (V24), nhưng issuer
+ghi `lunarYear = anniversaryYear` (năm dương lịch). Với giỗ tháng 11–12 âm lịch, ngày giỗ rơi vào năm dương lịch sau:
+khoá sẽ đổi theo năm dương lịch, nên cùng một ngày giỗ có thể bị nhắc **hai lần** (một lần theo năm âm, một lần theo
+năm dương của ngày đã quy đổi). Nay `lunarYear` lấy từ converter tại đúng ngày giỗ.
+
+### Lỗi 2d — Giỗ ngày 30 của tháng thiếu
+
+Tháng âm lịch có 29 hoặc 30 ngày. Giỗ ghi "30" ở tháng chỉ có 29 ngày (khoảng nửa số năm) **không bao giờ khớp**.
+Theo tập tục, giỗ được làm vào **ngày cuối tháng** (29). Đã bổ sung nhánh này vào resolver.
 
 ### Lỗi 3 — Hai endpoint quét chạy xuyên mọi dòng họ
 
@@ -115,6 +137,7 @@ if (clanId == null || clanId.isBlank() || TenantContext.DEFAULT_CLAN_ID.equals(c
 | 6 | Ngày 30 tháng 2 âm lịch (không tồn tại) | rỗng, không ném lỗi | `impossibleDayResolvesToEmpty` |
 | 7 | Tham số null | rỗng | `nullInputsResolveToEmpty` |
 | 8 | Liệt kê mốc trong khoảng 2 năm | đúng ngày/tháng, sắp xếp tăng dần | `listsOccurrencesInWindow` |
+| 8b | Giỗ ngày 30, tháng âm lịch chỉ có 29 ngày | rơi vào ngày 29 (ngày cuối tháng) | `dayThirtyOfShortMonthFallsBackToTheLastDay` |
 | 9 | Ứng viên ngày giỗ gồm placeholder đã khuất | **có mặt** (trước đây bị loại) | `anniversaryCandidatesIncludePlaceholders` |
 | 10 | Ứng viên loại người còn sống / thiếu ngày âm | không có mặt | `anniversaryCandidatesIncludePlaceholders` |
 | 11 | Quét theo dòng họ | chỉ gọi `findDeceasedMembersWithAnniversary(clan)`, **không** gọi bản `findAll…` | `scanForClanStaysInsideTheClan` |
@@ -123,6 +146,9 @@ if (clanId == null || clanId.isBlank() || TenantContext.DEFAULT_CLAN_ID.equals(c
 | 14 | `POST …/death-anniversaries/scan` thiếu tenant | **400** nêu `X-Clan-Id` | `scan_RejectsMissingTenant` |
 | 15 | `POST …/advances/scan-overdue` | 200, quét theo `scanAndProcessOverdueVouchersForClan` | `scanOverdueVouchers_returns200` |
 | 16 | `POST …/advances/scan-overdue` thiếu tenant | **400** | `scanOverdueVouchers_requiresTenant` |
+| 17 | Lượt nhắc hỏi matcher thay vì hard-code `covered = false` | matcher được gọi với clan + nhãn âm lịch | `consultsTheEventMatcher` |
+| 18 | Sự kiện đã tồn tại | calculator nhận `covered = true` | `passesCoveredFlag` |
+| 19 | Ghi sổ nhắc cho giỗ tháng 11–12 âm | `lunarYear` = năm âm lịch, không phải năm dương | `recordsLunarYear` |
 
 ### Chạy test
 
