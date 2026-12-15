@@ -8,8 +8,14 @@ package com.familyfund.notification.api.dto;
  */
 public record UnreadCountResponse(
         long total,
-        CategoryCount byCategory
+        CategoryCount byCategory,
+        long totalAll,
+        CategoryCount totalByCategory
 ) {
+
+    public UnreadCountResponse(long total, CategoryCount byCategory) {
+        this(total, byCategory, total, byCategory);
+    }
 
     public record CategoryCount(long event, long task, long finance) {}
 }
