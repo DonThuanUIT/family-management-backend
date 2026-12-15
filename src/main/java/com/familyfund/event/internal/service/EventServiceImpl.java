@@ -273,11 +273,15 @@ public class EventServiceImpl implements EventService {
             log.info("Event {} marked as Closed, {} personnel permissions set to read-only", eventId, personnelList.size());
 
             // US-13 & US-58: Bắn Domain Event để Module Finance xử lý kết chuyển thặng dư vào Sổ cái bất biến (IMMUTABLE_LEDGER)
+            // Thặng dư thực tế = Tổng tiền mặt thực thu - Tổng thực chi đã duyệt (tuyệt đối không dùng estimatedBudget dự toán).
+            EventRepository.EventContributionSummaryProjection contributionSummary =
+                    eventRepository.aggregateContributionsByEventId(eventId);
+            BigDecimal totalCashCollected = (contributionSummary != null && contributionSummary.getTotalCashAmount() != null)
+                    ? contributionSummary.getTotalCashAmount() : BigDecimal.ZERO;
             EventBudgetSummaryResponse budget = getEventBudgetSummary(eventId);
-            BigDecimal totalBudget = (event.getEstimatedBudget() != null) ? event.getEstimatedBudget() : BigDecimal.ZERO;
             BigDecimal actualExpense = (budget.verifiedActualExpenseAmount() != null)
                     ? budget.verifiedActualExpenseAmount() : BigDecimal.ZERO;
-            BigDecimal surplus = totalBudget.subtract(actualExpense);
+            BigDecimal surplus = totalCashCollected.subtract(actualExpense);
 
             String approverAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
 
@@ -285,13 +289,14 @@ public class EventServiceImpl implements EventService {
                     eventId,
                     event.getClanId(),
                     event.getEventName(),
-                    totalBudget,
+                    totalCashCollected,
                     actualExpense,
                     surplus,
                     approverAccountId,
                     Instant.now()
             ));
-            log.info("Published EventClosedDomainEvent for event {} with surplus {}", eventId, surplus);
+            log.info("Published EventClosedDomainEvent for event {} with cashCollected {}, actualExpense {}, surplus {}",
+                    eventId, totalCashCollected, actualExpense, surplus);
         }
 
         event.setStatus(targetStatus);

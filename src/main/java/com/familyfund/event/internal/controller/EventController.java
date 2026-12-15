@@ -97,7 +97,7 @@ public class EventController {
      * Bị chặn nếu còn khoản chi NeedsExplanation chưa giải trình hợp lệ.
      */
     @RequestMapping(path = "/{eventId}/close", method = {RequestMethod.PUT, RequestMethod.POST})
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'EventTreasurer')")
     public ResponseEntity<ApiResponse<EventResponse>> closeEvent(@PathVariable String eventId) {
         UpdateEventStatusRequest request = new UpdateEventStatusRequest(EventStatus.Closed);
         EventResponse response = eventService.updateEventStatus(eventId, request);

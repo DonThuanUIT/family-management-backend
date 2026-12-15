@@ -9,6 +9,7 @@ import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventStatus;
+import com.familyfund.event.api.event.EventClosedDomainEvent;
 import com.familyfund.event.api.event.EventOpenedDomainEvent;
 import com.familyfund.event.api.event.EventScheduleChangedDomainEvent;
 import com.familyfund.event.internal.dto.request.AssignPersonnelRequest;
@@ -86,6 +87,9 @@ class EventServiceImplTest {
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
+
+    @Mock
+    private com.familyfund.event.internal.repository.EventTaskRepository eventTaskRepository;
 
     @Mock
     private com.familyfund.core.tenant.AuthenticatedTenantGuard tenantGuard;
@@ -363,6 +367,79 @@ class EventServiceImplTest {
 
             assertThrows(ResourceNotFoundException.class, () ->
                     eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.RegistrationOpen)));
+        }
+
+        @Test
+        @DisplayName("#267: Closing event computes surplus from actual cash collected, never phantom estimatedBudget")
+        void closeEvent_zeroCashHighBudget_doesNotMintPhantomSurplus() {
+            Event event = Event.builder()
+                    .eventId(EVENT_ID)
+                    .clanId(CLAN_ID)
+                    .eventName("Giỗ Tổ")
+                    .estimatedBudget(new BigDecimal("50000000.00"))
+                    .eventDatetime(Instant.parse("2026-04-26T08:00:00Z"))
+                    .location("Từ đường")
+                    .status(EventStatus.Ended)
+                    .build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(eventPersonnelRepository.findAllByEventId(EVENT_ID)).thenReturn(List.of());
+
+            EventRepository.EventContributionSummaryProjection zeroCashSummary =
+                    mock(EventRepository.EventContributionSummaryProjection.class);
+            when(zeroCashSummary.getTotalCashAmount()).thenReturn(BigDecimal.ZERO);
+            when(eventRepository.aggregateContributionsByEventId(EVENT_ID)).thenReturn(zeroCashSummary);
+
+            eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.Closed));
+
+            ArgumentCaptor<EventClosedDomainEvent> closedCaptor =
+                    ArgumentCaptor.forClass(EventClosedDomainEvent.class);
+            verify(eventPublisher).publishEvent(closedCaptor.capture());
+            assertEquals(0, BigDecimal.ZERO.compareTo(closedCaptor.getValue().surplusAmount()));
+            assertEquals(0, BigDecimal.ZERO.compareTo(closedCaptor.getValue().estimatedBudget()));
+        }
+
+        @Test
+        @DisplayName("#267: Closing event with cashCollected=30M and verifiedExpense=12M publishes surplus=18M")
+        void closeEvent_realCashSurplus_transfersExactDifference() {
+            Event event = Event.builder()
+                    .eventId(EVENT_ID)
+                    .clanId(CLAN_ID)
+                    .eventName("Giỗ Tổ")
+                    .estimatedBudget(new BigDecimal("10000000.00"))
+                    .eventDatetime(Instant.parse("2026-04-26T08:00:00Z"))
+                    .location("Từ đường")
+                    .status(EventStatus.Ended)
+                    .build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(eventPersonnelRepository.findAllByEventId(EVENT_ID)).thenReturn(List.of());
+
+            EventRepository.EventContributionSummaryProjection cashSummary =
+                    mock(EventRepository.EventContributionSummaryProjection.class);
+            when(cashSummary.getTotalCashAmount()).thenReturn(new BigDecimal("30000000.00"));
+            when(eventRepository.aggregateContributionsByEventId(EVENT_ID)).thenReturn(cashSummary);
+
+            com.familyfund.event.internal.repository.EventTaskRepository.TaskBudgetAggregateProjection taskBudget =
+                    mock(com.familyfund.event.internal.repository.EventTaskRepository.TaskBudgetAggregateProjection.class);
+            when(taskBudget.getTaskId()).thenReturn("TSK_1");
+            when(taskBudget.getTaskName()).thenReturn("Cỗ bàn");
+            when(taskBudget.getTaskStatus()).thenReturn("Completed");
+            when(taskBudget.getAdvanceBudget()).thenReturn(new BigDecimal("12000000.00"));
+            when(taskBudget.getTotalAdvanceAmount()).thenReturn(new BigDecimal("12000000.00"));
+            when(taskBudget.getTotalActualExpenseAmount()).thenReturn(new BigDecimal("12000000.00"));
+            when(taskBudget.getVerifiedActualExpenseAmount()).thenReturn(new BigDecimal("12000000.00"));
+            when(taskBudget.getAdvanceVoucherCount()).thenReturn(1);
+            when(taskBudget.getSettlementVoucherCount()).thenReturn(1);
+            when(taskBudget.getNeedsExplanationCount()).thenReturn(0);
+            when(eventTaskRepository.aggregateTaskBudgetsByEventId(EVENT_ID)).thenReturn(List.of(taskBudget));
+
+            eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.Closed));
+
+            ArgumentCaptor<EventClosedDomainEvent> closedCaptor =
+                    ArgumentCaptor.forClass(EventClosedDomainEvent.class);
+            verify(eventPublisher).publishEvent(closedCaptor.capture());
+            assertEquals(0, new BigDecimal("18000000.00").compareTo(closedCaptor.getValue().surplusAmount()));
+            assertEquals(0, new BigDecimal("30000000.00").compareTo(closedCaptor.getValue().estimatedBudget()));
+            assertEquals(0, new BigDecimal("12000000.00").compareTo(closedCaptor.getValue().actualExpense()));
         }
     }
 
