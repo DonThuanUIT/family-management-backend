@@ -226,9 +226,10 @@ class ImmutableLedgerQueryIntegrationTest {
                         .content("""
                                 {
                                     "requestId": "%s",
-                                    "approved": true
+                                    "approved": true,
+                                    "confirmPassword": "%s"
                                 }
-                                """.formatted(adjReqId1)))
+                                """.formatted(adjReqId1, HEAD_RAW_PASSWORD)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         adjTxId1 = JsonPath.read(revAdj1, "$.data.ledgerEntry.transactionId");
@@ -257,9 +258,10 @@ class ImmutableLedgerQueryIntegrationTest {
                         .content("""
                                 {
                                     "requestId": "%s",
-                                    "approved": true
+                                    "approved": true,
+                                    "confirmPassword": "%s"
                                 }
-                                """.formatted(adjReqId2)))
+                                """.formatted(adjReqId2, HEAD_RAW_PASSWORD)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         adjTxId2 = JsonPath.read(revAdj2, "$.data.ledgerEntry.transactionId");

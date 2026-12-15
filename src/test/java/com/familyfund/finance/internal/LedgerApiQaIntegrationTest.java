@@ -867,8 +867,9 @@ class LedgerApiQaIntegrationTest {
                 .andExpect(status().isBadRequest());
 
         // 5B. Disbursement password, locked account, path/body mismatch, blank ID, reject & re-review
+        Authentication treasurerAuth = auth(ACC_TR, MEM_TR, "MEMBER");
         String disbRes = mockMvc.perform(post("/api/v1/ledger/disbursements")
-                        .with(authentication(headAuth))
+                        .with(authentication(treasurerAuth))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of(
@@ -1142,7 +1143,7 @@ class LedgerApiQaIntegrationTest {
         mockMvc.perform(post("/api/v1/ledger/review-adjustment").with(authentication(headAuth))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_ID)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("requestId", secondAdjId, "approved", true))))
+                        .content(json(Map.of("requestId", secondAdjId, "approved", true, "confirmPassword", RAW_PASSWORD))))
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/v1/ledger/propose-adjustment").with(authentication(hoAuth))
