@@ -1,0 +1,7 @@
+spring:
+  flyway:
+    validate-on-migrate: true
+
+app:
+  security:
+    disable-demo-accounts: true

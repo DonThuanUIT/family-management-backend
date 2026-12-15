@@ -57,9 +57,11 @@ app:
     # US-18: redemption link of a one-time PositionLinkCode
     position-link-base-url: ${APP_POSITION_LINK_BASE_URL:http://localhost:3000/position-link}
   jwt:
-    secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+    secret: ${JWT_SECRET:}
     access-token-expiration-ms: ${JWT_ACCESS_TOKEN_EXPIRATION_MS:3600000}
     refresh-token-expiration-ms: ${JWT_REFRESH_TOKEN_EXPIRATION_MS:604800000}
+  security:
+    disable-demo-accounts: ${APP_SECURITY_DISABLE_DEMO_ACCOUNTS:false}
   vietqr:
     bank-bin: ${VIETQR_BANK_BIN:970436}
     account-number: ${VIETQR_ACCOUNT_NUMBER:1023456789}

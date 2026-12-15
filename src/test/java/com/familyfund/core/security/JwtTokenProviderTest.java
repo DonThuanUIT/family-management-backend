@@ -9,12 +9,13 @@ import org.junit.jupiter.api.Test;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("unit")
 class JwtTokenProviderTest {
 
     private static final String TEST_SECRET =
-            "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
+            "unit-test-synthetic-jwt-secret-key-at-least-64-bytes-long-012345";
     private static final long ACCESS_EXP_MS = 3600000; // 1h
     private static final long REFRESH_EXP_MS = 604800000; // 7d
 
@@ -68,5 +69,24 @@ class JwtTokenProviderTest {
         );
         String tamperedToken = validToken.substring(0, validToken.length() - 5) + "abcde";
         assertThat(jwtTokenProvider.validateToken(tamperedToken)).isFalse();
+    }
+
+    @Test
+    @DisplayName("Constructor should reject blank, short (<32 bytes), and forbidden default tutorial secrets")
+    void constructor_RejectsWeakOrDefaultSecrets() {
+        assertThatThrownBy(() -> new JwtTokenProvider("", ACCESS_EXP_MS, REFRESH_EXP_MS))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("non-blank");
+
+        assertThatThrownBy(() -> new JwtTokenProvider("short-secret-under-32-bytes", ACCESS_EXP_MS, REFRESH_EXP_MS))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("32 bytes");
+
+        assertThatThrownBy(() -> new JwtTokenProvider(
+                "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970",
+                ACCESS_EXP_MS,
+                REFRESH_EXP_MS))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("default tutorial secret");
     }
 }

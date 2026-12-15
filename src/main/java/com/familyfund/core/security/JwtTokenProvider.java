@@ -25,31 +25,48 @@ import java.util.Set;
 @Component
 public class JwtTokenProvider {
 
-    private final String secretKeyPlain;
+    private static final String FORBIDDEN_DEFAULT_SECRET =
+            "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
+
+    private final SecretKey signingKey;
     private final long accessTokenExpirationMs;
     private final long refreshTokenExpirationMs;
 
     public JwtTokenProvider(
-            @Value("${app.jwt.secret:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}") String secretKeyPlain,
+            @Value("${app.jwt.secret:}") String secretKeyPlain,
             @Value("${app.jwt.access-token-expiration-ms:3600000}") long accessTokenExpirationMs,
             @Value("${app.jwt.refresh-token-expiration-ms:604800000}") long refreshTokenExpirationMs
     ) {
-        this.secretKeyPlain = secretKeyPlain;
+        if (secretKeyPlain == null || secretKeyPlain.isBlank()) {
+            throw new IllegalStateException("app.jwt.secret (JWT_SECRET) must be configured and non-blank");
+        }
+        String trimmed = secretKeyPlain.trim();
+        if (FORBIDDEN_DEFAULT_SECRET.equalsIgnoreCase(trimmed)) {
+            throw new IllegalStateException("app.jwt.secret must not use the well-known default tutorial secret");
+        }
+        this.signingKey = resolveAndValidateSigningKey(trimmed);
         this.accessTokenExpirationMs = accessTokenExpirationMs;
         this.refreshTokenExpirationMs = refreshTokenExpirationMs;
     }
 
-    private SecretKey getSigningKey() {
+    private static SecretKey resolveAndValidateSigningKey(String secret) {
         try {
-            byte[] keyBytes = Decoders.BASE64.decode(secretKeyPlain);
-            if (keyBytes.length >= 32) {
-                return Keys.hmacShaKeyFor(keyBytes);
+            byte[] decoded = Decoders.BASE64.decode(secret);
+            if (decoded.length >= 32) {
+                return Keys.hmacShaKeyFor(decoded);
             }
         } catch (Exception ignored) {
-            // Fallback to UTF-8 bytes if not valid Base64
+            // Fall back to UTF-8 raw bytes if not Base64-encoded
         }
-        byte[] rawBytes = secretKeyPlain.getBytes(StandardCharsets.UTF_8);
+        byte[] rawBytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (rawBytes.length < 32) {
+            throw new IllegalStateException("app.jwt.secret must be at least 32 bytes (256 bits)");
+        }
         return Keys.hmacShaKeyFor(rawBytes);
+    }
+
+    private SecretKey getSigningKey() {
+        return signingKey;
     }
 
     /**
