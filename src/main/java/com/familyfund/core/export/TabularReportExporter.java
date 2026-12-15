@@ -104,6 +104,21 @@ public class TabularReportExporter {
         };
     }
 
+    /**
+     * Prevents CSV/XLSX formula injection (CWE-1236) by prefixing an apostrophe to string values starting with
+     * {@code =}, {@code +}, {@code -}, {@code @}, tab, or carriage return.
+     */
+    public static String sanitizeFormula(String value) {
+        if (value == null || value.isEmpty()) {
+            return value == null ? "" : value;
+        }
+        char first = value.charAt(0);
+        if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+            return "'" + value;
+        }
+        return value;
+    }
+
     // ------------------------------------------------------------------ CSV
 
     public byte[] toCsv(ReportDocument document) {
@@ -111,16 +126,19 @@ public class TabularReportExporter {
              OutputStreamWriter writer = new OutputStreamWriter(out, StandardCharsets.UTF_8)) {
             writer.write('\uFEFF'); // BOM để Excel trên Windows đọc đúng tiếng Việt
             try (CSVPrinter printer = new CSVPrinter(writer, CSVFormat.DEFAULT.builder().build())) {
-                printer.printRecord(document.title());
+                printer.printRecord(sanitizeFormula(document.title()));
                 for (String meta : document.metaLines()) {
-                    printer.printRecord(meta);
+                    printer.printRecord(sanitizeFormula(meta));
                 }
                 for (ReportSection section : document.sections()) {
                     printer.printRecord();
                     if (section.heading() != null) {
-                        printer.printRecord(section.heading());
+                        printer.printRecord(sanitizeFormula(section.heading()));
                     }
-                    printer.printRecord(section.columns().stream().map(ReportColumn::header).toArray());
+                    printer.printRecord(section.columns().stream()
+                            .map(ReportColumn::header)
+                            .map(TabularReportExporter::sanitizeFormula)
+                            .toArray());
                     for (List<ReportCell> row : section.rows()) {
                         printer.printRecord(row.stream().map(this::plain).toArray());
                     }
@@ -146,7 +164,7 @@ public class TabularReportExporter {
 
             Row titleRow = sheet.createRow(rowIndex++);
             Cell titleCell = titleRow.createCell(0);
-            titleCell.setCellValue(document.title());
+            titleCell.setCellValue(sanitizeFormula(document.title()));
             titleCell.setCellStyle(styles.title());
             if (maxColumns > 1) {
                 sheet.addMergedRegion(new CellRangeAddress(0, 0, 0, maxColumns - 1));
@@ -154,7 +172,7 @@ public class TabularReportExporter {
             for (String meta : document.metaLines()) {
                 Row metaRow = sheet.createRow(rowIndex++);
                 Cell metaCell = metaRow.createCell(0);
-                metaCell.setCellValue(meta);
+                metaCell.setCellValue(sanitizeFormula(meta));
                 metaCell.setCellStyle(styles.meta());
                 if (maxColumns > 1) {
                     sheet.addMergedRegion(new CellRangeAddress(rowIndex - 1, rowIndex - 1, 0, maxColumns - 1));
@@ -166,7 +184,7 @@ public class TabularReportExporter {
                 if (section.heading() != null) {
                     Row headingRow = sheet.createRow(rowIndex++);
                     Cell headingCell = headingRow.createCell(0);
-                    headingCell.setCellValue(section.heading());
+                    headingCell.setCellValue(sanitizeFormula(section.heading()));
                     headingCell.setCellStyle(styles.heading());
                     if (maxColumns > 1) {
                         sheet.addMergedRegion(new CellRangeAddress(rowIndex - 1, rowIndex - 1, 0, maxColumns - 1));
@@ -175,7 +193,7 @@ public class TabularReportExporter {
                 Row headerRow = sheet.createRow(rowIndex++);
                 for (int c = 0; c < section.columns().size(); c++) {
                     Cell cell = headerRow.createCell(c);
-                    cell.setCellValue(section.columns().get(c).header());
+                    cell.setCellValue(sanitizeFormula(section.columns().get(c).header()));
                     cell.setCellStyle(styles.header());
                 }
                 for (List<ReportCell> row : section.rows()) {
@@ -191,7 +209,7 @@ public class TabularReportExporter {
                         if (value.kind() != CellKind.TEXT && value.value() instanceof Number number) {
                             cell.setCellValue(number.doubleValue());
                         } else {
-                            cell.setCellValue(string(value));
+                            cell.setCellValue(sanitizeFormula(string(value)));
                         }
                         cell.setCellStyle(styles.totals(value.kind()));
                     }
@@ -215,7 +233,7 @@ public class TabularReportExporter {
             if (value.kind() != CellKind.TEXT && value.value() instanceof Number number) {
                 cell.setCellValue(number.doubleValue());
             } else {
-                cell.setCellValue(string(value));
+                cell.setCellValue(sanitizeFormula(string(value)));
             }
             cell.setCellStyle(styles.forKind(value.kind()));
         }
@@ -350,7 +368,11 @@ public class TabularReportExporter {
     }
 
     private String plain(ReportCell cell) {
-        return string(cell);
+        String text = string(cell);
+        if (cell.kind() != CellKind.TEXT && cell.value() instanceof Number) {
+            return text;
+        }
+        return sanitizeFormula(text);
     }
 
     private int maxColumns(ReportDocument document) {

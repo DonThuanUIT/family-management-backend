@@ -13,6 +13,8 @@ import com.familyfund.event.internal.repository.EventRepository;
 import com.familyfund.event.internal.repository.EventTaskRepository;
 import com.familyfund.event.internal.repository.TaskProgressAlertRepository;
 import com.familyfund.event.internal.util.AlertIdGenerator;
+import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.BranchSummaryDto;
 import com.familyfund.identity.api.IdentityRoleCommandService;
 import com.familyfund.identity.api.dto.AccountSummaryDto;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 
 /**
@@ -41,12 +45,15 @@ public class TaskProgressWarningIssuer {
     public static final Duration WARNING_WINDOW = Duration.ofHours(24);
 
     private static final int MAX_TITLE_LENGTH = 200;
+    private static final DateTimeFormatter DEADLINE_FORMATTER =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     private final EventTaskRepository eventTaskRepository;
     private final EventRepository eventRepository;
     private final TaskProgressAlertRepository taskProgressAlertRepository;
     private final AlertIdGenerator alertIdGenerator;
     private final IdentityRoleCommandService identityRoleCommandService;
+    private final GenealogyQueryService genealogyQueryService;
     private final NotificationSender notificationSender;
     private final ApplicationEventPublisher applicationEventPublisher;
 
@@ -75,24 +82,31 @@ public class TaskProgressWarningIssuer {
             return false;
         }
 
-        // Idempotency: one Reminder24H warning per task.
-        if (taskProgressAlertRepository.existsByTaskIdAndAlertLevel(task.getTaskId(), TaskAlertLevel.Reminder24H)) {
-            log.debug("US-08: task [{}] already received a 24h progress warning, skipping", task.getTaskId());
-            return false;
-        }
-
         Event event = eventRepository.findById(task.getEventId()).orElse(null);
         if (event == null || event.getStatus() == EventStatus.Closed) {
             log.debug("US-08: event [{}] of task [{}] is closed or missing, skipping", task.getEventId(), task.getTaskId());
             return false;
         }
 
-        String memberId = task.getAssignedMemberId().trim();
+        String memberId = resolveRecipientMemberId(task, event);
+        if (memberId == null) {
+            log.debug("US-08: task [{}] has no resolvable recipient member, skipping", task.getTaskId());
+            return false;
+        }
+
         Optional<AccountSummaryDto> account = identityRoleCommandService.findAccountByMemberId(memberId);
         if (account.isEmpty()) {
             // `task_progress_alerts.recipient_account_id` is NOT NULL: no account means no channel.
-            log.warn("US-08: assigned member [{}] of task [{}] has no linked user account, cannot warn",
+            log.warn("US-08: recipient member [{}] of task [{}] has no linked user account, cannot warn",
                     memberId, task.getTaskId());
+            return false;
+        }
+
+        String recipientAccountId = account.get().accountId();
+        // Idempotency: one Reminder24H warning per (taskId, alertLevel, recipientAccountId).
+        if (taskProgressAlertRepository.existsByTaskIdAndAlertLevelAndRecipientAccountId(
+                task.getTaskId(), TaskAlertLevel.Reminder24H, recipientAccountId)) {
+            log.debug("US-08: task [{}] already warned recipient [{}], skipping", task.getTaskId(), recipientAccountId);
             return false;
         }
 
@@ -103,7 +117,7 @@ public class TaskProgressWarningIssuer {
                 .alertId(alertIdGenerator.generate())
                 .taskId(task.getTaskId())
                 .alertLevel(TaskAlertLevel.Reminder24H)
-                .recipientAccountId(account.get().accountId())
+                .recipientAccountId(recipientAccountId)
                 .alertContent(content)
                 .sentTime(referenceInstant)
                 .isRead(Boolean.FALSE)
@@ -145,8 +159,11 @@ public class TaskProgressWarningIssuer {
             log.debug("US-08: task [{}] is completed, skipping", task.getTaskId());
             return false;
         }
-        if (task.getAssignedMemberId() == null || task.getAssignedMemberId().isBlank()) {
-            log.debug("US-08: task [{}] has no assigned member, nothing to notify", task.getTaskId());
+        boolean hasAssignee = task.getAssignedMemberId() != null && !task.getAssignedMemberId().isBlank();
+        boolean hasBranch = task.getAssignedBranchId() != null && !task.getAssignedBranchId().isBlank();
+        if (!hasAssignee && !hasBranch) {
+            log.debug("US-08: task [{}] has neither assigned member nor assigned branch, nothing to notify",
+                    task.getTaskId());
             return false;
         }
         Instant deadline = task.getDeadline();
@@ -174,7 +191,7 @@ public class TaskProgressWarningIssuer {
             contentBuilder.append(" của sự kiện '").append(event.getEventName()).append("'");
         }
         contentBuilder.append(" sắp đến hạn chót.\n");
-        contentBuilder.append("- Hạn chót: ").append(task.getDeadline()).append("\n");
+        contentBuilder.append("- Hạn chót: ").append(DEADLINE_FORMATTER.format(task.getDeadline())).append(" (GMT+7)\n");
         contentBuilder.append("- Thời gian còn lại: ")
                 .append(formatRemaining(Duration.between(now, task.getDeadline()))).append("\n");
         if (task.getAdvanceBudget() != null) {
@@ -184,9 +201,27 @@ public class TaskProgressWarningIssuer {
         if (task.getAssignedBranchId() != null && !task.getAssignedBranchId().isBlank()) {
             contentBuilder.append("- Nhánh phụ trách: ").append(task.getAssignedBranchId().trim()).append("\n");
         }
-        contentBuilder.append("- Cá nhân phụ trách: ").append(task.getAssignedMemberId().trim()).append("\n");
+        if (task.getAssignedMemberId() != null && !task.getAssignedMemberId().isBlank()) {
+            contentBuilder.append("- Cá nhân phụ trách: ").append(task.getAssignedMemberId().trim()).append("\n");
+        } else {
+            contentBuilder.append("- Cá nhân phụ trách: Chưa phân công cá nhân\n");
+        }
         contentBuilder.append("Vui lòng cập nhật tiến độ hoặc đánh dấu hoàn thành công việc trước khi hết hạn.");
         return contentBuilder.toString();
+    }
+
+    private String resolveRecipientMemberId(EventTask task, Event event) {
+        if (task.getAssignedMemberId() != null && !task.getAssignedMemberId().isBlank()) {
+            return task.getAssignedMemberId().trim();
+        }
+        if (task.getAssignedBranchId() == null || task.getAssignedBranchId().isBlank()) {
+            return null;
+        }
+        return genealogyQueryService.findBranchByIdAndClanId(task.getAssignedBranchId().trim(), event.getClanId())
+                .map(BranchSummaryDto::representativeMemberId)
+                .map(String::trim)
+                .filter(id -> !id.isEmpty())
+                .orElse(null);
     }
 
     private String formatRemaining(Duration remaining) {

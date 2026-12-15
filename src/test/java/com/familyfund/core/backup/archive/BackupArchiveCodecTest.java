@@ -148,4 +148,15 @@ class BackupArchiveCodecTest {
         assertThat(restored.manifest().tableCount()).isEqualTo(2);
         assertThat(restored.manifest().ledger().valid()).isTrue();
     }
+
+    @Test
+    @DisplayName("gunzip rejects decompressed payload exceeding maxUncompressedBytes limit")
+    void gunzipEnforcesSizeLimit() {
+        byte[] payload = "A".repeat(20_000).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] compressed = codec.gzip(payload);
+
+        assertThatThrownBy(() -> codec.gunzip(compressed, 1024))
+                .isInstanceOf(BackupException.class)
+                .hasMessageContaining("vượt quá giới hạn");
+    }
 }

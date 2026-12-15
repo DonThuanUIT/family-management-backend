@@ -11,7 +11,7 @@ import java.util.List;
  *
  * <p>Two entry points:</p>
  * <ul>
- *   <li>{@link #scanAndSendReminders(LocalDate)} — the cron pass. Converts every deceased member's lunar
+ *   <li>{@link #scanAndSendReminders(LocalDate)} — the cron pass (every clan). Converts every deceased member's lunar
  *       anniversary into this year's solar date, and when the distance to that date hits a configured milestone
  *       (default 14 and 3 days) writes the notification into the inbox of the branch representative and of every
  *       member of the branch, then records the send in `death_anniversary_reminders` so it never repeats.</li>
@@ -32,6 +32,18 @@ public interface DeathAnniversaryService {
      * @return number of reminders actually sent (members × milestones)
      */
     int scanAndSendReminders(LocalDate today);
+
+    /**
+     * Runs one reminder pass restricted to a single clan.
+     *
+     * <p>This is what the manual HTTP trigger uses: a clan head may re-run a missed pass for <b>their</b> clan, and
+     * nothing else. The cross-clan pass above stays reserved for the scheduler, which has no tenant of its own.</p>
+     *
+     * @param clanId clan to process; blank is rejected instead of silently widening to every clan
+     * @param today  reference day in the clan timezone; {@code null} means "today"
+     * @return number of reminders actually sent inside that clan
+     */
+    int scanAndSendRemindersForClan(String clanId, LocalDate today);
 
     /**
      * Upcoming death anniversaries inside the current tenant, ordered by anniversary date.

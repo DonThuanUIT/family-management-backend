@@ -36,7 +36,7 @@ public class EventLogisticsController {
             "/api/v1/events/{eventId}/registration-summary",
             "/api/events/{eventId}/registration-summary"
     })
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember', 'EventTreasurer')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualReadRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember', 'EventTreasurer')")
     public ResponseEntity<ApiResponse<EventLogisticsSummaryResponse>> getEventLogisticsSummary(
             @PathVariable String eventId,
             @RequestParam(required = false) String branchId) {
@@ -48,7 +48,7 @@ public class EventLogisticsController {
             "/api/v1/events/{eventId}/registration-summary/export",
             "/api/events/{eventId}/registration-summary/export"
     })
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember', 'EventTreasurer')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualReadRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember', 'EventTreasurer')")
     public ResponseEntity<byte[]> exportEventLogisticsSummary(
             @PathVariable String eventId,
             @RequestParam(required = false) String branchId,

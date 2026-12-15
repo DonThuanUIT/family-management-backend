@@ -222,6 +222,11 @@ public class MemberServiceImpl implements MemberService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @com.familyfund.core.audit.annotation.Audited(
+            action = com.familyfund.core.audit.model.AuditAction.STATUS_CHANGE,
+            entityType = com.familyfund.core.audit.model.AuditEntityType.MEMBER,
+            entityId = "#rawMemberId",
+            description = "Cập nhật tình trạng sống/đã mất và ngày giỗ âm lịch thành viên")
     public MemberResponse updateLifeStatus(String rawMemberId, UpdateLifeStatusRequest request) {
         String clanId = TenantContext.getClanId();
         currentUserProvider.currentJwtPrincipal().ifPresent(principal -> {

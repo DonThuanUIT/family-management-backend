@@ -5,6 +5,7 @@ import com.familyfund.core.audit.model.AuditAction;
 import com.familyfund.core.audit.model.AuditEntityType;
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.BusinessRuleException;
+import com.familyfund.core.exception.InviteCodeException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.api.CreateOnboardingBranchCommand;
@@ -17,6 +18,7 @@ import com.familyfund.identity.api.dto.ApproveJoinRequest;
 import com.familyfund.identity.api.dto.RejectJoinRequest;
 import com.familyfund.identity.api.dto.SubmitJoinRequest;
 import com.familyfund.identity.api.event.JoinRequestReviewedDomainEvent;
+import com.familyfund.identity.api.event.JoinRequestSubmittedDomainEvent;
 import com.familyfund.identity.internal.entity.AccountRole;
 import com.familyfund.identity.internal.entity.AccountRoleId;
 import com.familyfund.identity.internal.entity.AccountStatus;
@@ -161,6 +163,20 @@ public class BranchJoinRequestServiceImpl implements BranchJoinRequestService {
                 requestId, accountId, clanId, targetBranchId);
 
         String targetBranchName = genealogyQueryService.getBranchName(clanId, targetBranchId).orElse(null);
+
+        // 6. Notify clan heads, admins, and the target branch representative after commit
+        eventPublisher.publishEvent(new JoinRequestSubmittedDomainEvent(
+                savedRequest.getRequestId(),
+                savedAccount.getAccountId(),
+                savedRequest.getFullName(),
+                savedAccount.getPhoneNumber(),
+                clanId,
+                targetBranchId,
+                targetBranchName,
+                savedRequest.getProposalType() != null ? savedRequest.getProposalType().name() : null,
+                savedRequest.getCreatedAt() != null ? savedRequest.getCreatedAt() : Instant.now()
+        ));
+
         return JoinRequestResponse.fromEntity(savedRequest, targetBranchName);
     }
 
@@ -227,10 +243,27 @@ public class BranchJoinRequestServiceImpl implements BranchJoinRequestService {
         }
 
         // 0. Resolve the position actually used: the approver may correct what the applicant proposed.
+        String originalTargetBranchId = joinRequest.getTargetBranchId();
         String targetBranchId = resolveTargetBranchId(clanId, joinRequest, request);
         String newBranchName = resolveNewBranchName(joinRequest, request);
 
-        verifyReviewerBranchAuthority(clanId, targetBranchId, authentication);
+        // Enforce authority on BOTH the original requested branch and any overridden target branch
+        verifyReviewerBranchAuthority(clanId, originalTargetBranchId, authentication);
+        if (targetBranchId != null && !targetBranchId.equals(originalTargetBranchId)) {
+            verifyReviewerBranchAuthority(clanId, targetBranchId, authentication);
+        }
+
+        // 0.5 Lock InvitationCode row with PESSIMISTIC_WRITE and check maxUses before creating member/branch
+        InvitationCode lockedInvite = null;
+        if (joinRequest.getInviteCode() != null && !joinRequest.getInviteCode().isBlank()) {
+            lockedInvite = invitationCodeRepository.findByInviteCodeForUpdate(joinRequest.getInviteCode()).orElse(null);
+            if (lockedInvite != null) {
+                int used = lockedInvite.getUsedCount() != null ? lockedInvite.getUsedCount() : 0;
+                if (lockedInvite.getMaxUses() != null && used >= lockedInvite.getMaxUses()) {
+                    throw InviteCodeException.exhausted(InviteCodeGuard.ONBOARDING_LABEL, lockedInvite.getInviteCode());
+                }
+            }
+        }
 
         // Record the corrected position on the request so the approved row matches the created member
         joinRequest.setTargetBranchId(targetBranchId);
@@ -269,19 +302,27 @@ public class BranchJoinRequestServiceImpl implements BranchJoinRequestService {
         account.setAccountStatus(AccountStatus.Active);
         userAccountRepository.save(account);
 
-        // 3. Assign ROLE_MEMBER
+        // 3. Assign ROLE_MEMBER (and ROLE_BRANCH_HEAD when founding a new child branch)
+        Instant roleAssignedAt = Instant.now();
         AccountRole memberRole = AccountRole.builder()
                 .id(new AccountRoleId(account.getAccountId(), "ROLE_MEMBER"))
-                .assignedAt(Instant.now())
+                .assignedAt(roleAssignedAt)
                 .build();
         accountRoleRepository.save(memberRole);
 
-        // 4. Increment usedCount on InvitationCode
-        invitationCodeRepository.findByInviteCodeAndIsActiveTrue(joinRequest.getInviteCode())
-                .ifPresent(inv -> {
-                    inv.setUsedCount((inv.getUsedCount() != null ? inv.getUsedCount() : 0) + 1);
-                    invitationCodeRepository.save(inv);
-                });
+        if (joinRequest.getProposalType() == ProposalType.NewChildBranch) {
+            AccountRole branchHeadRole = AccountRole.builder()
+                    .id(new AccountRoleId(account.getAccountId(), "ROLE_BRANCH_HEAD"))
+                    .assignedAt(roleAssignedAt)
+                    .build();
+            accountRoleRepository.save(branchHeadRole);
+        }
+
+        // 4. Increment usedCount on the locked InvitationCode
+        if (lockedInvite != null) {
+            lockedInvite.setUsedCount((lockedInvite.getUsedCount() != null ? lockedInvite.getUsedCount() : 0) + 1);
+            invitationCodeRepository.save(lockedInvite);
+        }
 
         // 5. Update BranchJoinRequest status
         joinRequest.setApprovalStatus(JoinRequestApprovalStatus.Approved);

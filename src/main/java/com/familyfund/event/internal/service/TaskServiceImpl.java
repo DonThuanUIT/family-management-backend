@@ -58,13 +58,12 @@ public class TaskServiceImpl implements TaskService {
         Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
 
-        if (event.getStatus() == EventStatus.Closed) {
-            throw new BusinessRuleException("Sự kiện đã kết thúc và khóa sổ, không thể tạo hoặc phân công công việc");
-        }
+        Instant now = timestamp();
+        requirePlanningWindow(event, now);
 
         // Deadline validation: must be in the future AND before event time
-        if (request.deadline() == null || !request.deadline().isAfter(Instant.now())) {
-            throw new BadRequestException("Hạn chót công việc phải là thời điểm trong tương lai");
+        if (request.deadline() == null || !request.deadline().isAfter(now)) {
+            throw new BadRequestException("Hãy chọn hạn hoàn thành sau thời điểm hiện tại.");
         }
         if (event.getEventDatetime() != null && !request.deadline().isBefore(event.getEventDatetime())) {
             throw new BusinessRuleException("Hạn chót công việc phải trước thời gian diễn ra sự kiện");
@@ -84,6 +83,9 @@ public class TaskServiceImpl implements TaskService {
                     .orElseThrow(() -> new ResourceNotFoundException("Thành viên không tồn tại trong gia phả: " + assignedMemberId));
             if (!clanId.equals(member.clanId())) {
                 throw new BusinessRuleException(String.format("Thành viên %s không thuộc dòng họ hiện tại", assignedMemberId));
+            }
+            if (!genealogyQueryService.getMemberIdsByBranch(clanId, member.branchId()).contains(assignedMemberId)) {
+                throw new BusinessRuleException("Chỉ có thể giao việc cho thành viên còn sống và có hồ sơ chính thức.");
             }
             memberName = member.fullName();
         }
@@ -147,9 +149,7 @@ public class TaskServiceImpl implements TaskService {
         Event event = eventRepository.findByEventIdAndClanId(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
 
-        if (event.getStatus() == EventStatus.Closed) {
-            throw new BusinessRuleException("Sự kiện đã kết thúc và khóa sổ, không thể phân công công việc");
-        }
+        requirePlanningWindow(event, timestamp());
 
         EventTask task = findTaskForUpdate(eventId, taskId, clanId);
 
@@ -161,7 +161,7 @@ public class TaskServiceImpl implements TaskService {
         String assignedBranchId = normalizeIdentifier(request.assignedBranchId());
 
         if (assignedMemberId == null && assignedBranchId == null) {
-            throw new BadRequestException("Phải chỉ định ít nhất cá nhân hoặc nhánh gia đình phụ trách");
+            throw new BadRequestException("Hãy chọn người hoặc nhánh gia đình phụ trách công việc.");
         }
 
         String memberName = null;
@@ -170,6 +170,9 @@ public class TaskServiceImpl implements TaskService {
                     .orElseThrow(() -> new ResourceNotFoundException("Thành viên không tồn tại trong gia phả: " + assignedMemberId));
             if (!clanId.equals(member.clanId())) {
                 throw new BusinessRuleException(String.format("Thành viên %s không thuộc dòng họ hiện tại", assignedMemberId));
+            }
+            if (!genealogyQueryService.getMemberIdsByBranch(clanId, member.branchId()).contains(assignedMemberId)) {
+                throw new BusinessRuleException("Chỉ có thể giao việc cho thành viên còn sống và có hồ sơ chính thức.");
             }
             memberName = member.fullName();
         }
@@ -347,6 +350,15 @@ public class TaskServiceImpl implements TaskService {
         task.setProgressUpdatedAt(timestamp());eventTaskRepository.saveAndFlush(task);
         return response(task,resolveBranchName(clan,task.getAssignedBranchId()),resolveMemberName(task.getAssignedMemberId()));
     }
+    static void requirePlanningWindow(Event event, Instant now) {
+        boolean planning = event.getStatus() == EventStatus.Draft
+                || event.getStatus() == EventStatus.RegistrationOpen
+                || event.getStatus() == EventStatus.RegistrationClosed;
+        if (!planning || event.getEventDatetime() == null || !event.getEventDatetime().isAfter(now)) {
+            throw new BusinessRuleException("Chỉ có thể tạo hoặc phân công việc trước khi sự kiện diễn ra và chưa kết thúc hoặc khóa sổ.");
+        }
+    }
+
     private static Instant timestamp() {
         return Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     }

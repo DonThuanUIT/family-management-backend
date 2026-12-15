@@ -148,4 +148,43 @@ class TabularReportExporterTest {
         String csv = new String(exporter.render(doc, "csv").content(), StandardCharsets.UTF_8);
         assertThat(csv).doesNotContain("null");
     }
+
+    @Test
+    @DisplayName("csv and xlsx prefix apostrophe to formula-like text cells while keeping negative numbers numeric")
+    void sanitizesFormulaInjection() throws Exception {
+        assertThat(TabularReportExporter.sanitizeFormula("=1+1")).isEqualTo("'=1+1");
+        assertThat(TabularReportExporter.sanitizeFormula("+SUM(A1:A2)")).isEqualTo("'+SUM(A1:A2)");
+        assertThat(TabularReportExporter.sanitizeFormula("-1+1")).isEqualTo("'-1+1");
+        assertThat(TabularReportExporter.sanitizeFormula("@cmd")).isEqualTo("'@cmd");
+        assertThat(TabularReportExporter.sanitizeFormula("\t=1")).isEqualTo("'\t=1");
+        assertThat(TabularReportExporter.sanitizeFormula("\r=1")).isEqualTo("'\r=1");
+        assertThat(TabularReportExporter.sanitizeFormula("Nguyễn Văn A")).isEqualTo("Nguyễn Văn A");
+        assertThat(TabularReportExporter.sanitizeFormula(null)).isEmpty();
+
+        ReportDocument doc = new ReportDocument("sec", "=TITLE", List.of("@meta"), List.of(new ReportSection(
+                "+HEAD",
+                List.of(new ReportColumn("Text", 10f, CellKind.TEXT), new ReportColumn("Amount", 10f, CellKind.MONEY)),
+                List.of(List.of(ReportCell.text("=CMD|' /C calc'!A0"), ReportCell.money(new BigDecimal("-500000")))),
+                List.of(ReportCell.text("-TOTAL"), ReportCell.money(new BigDecimal("-500000"))))));
+
+        String csv = new String(exporter.render(doc, "csv").content(), StandardCharsets.UTF_8);
+        assertThat(csv)
+                .contains("'=TITLE")
+                .contains("'@meta")
+                .contains("'+HEAD")
+                .contains("'=CMD|' /C calc'!A0")
+                .contains("'-TOTAL")
+                .contains("-500,000");
+
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(exporter.render(doc, "xlsx").content()))) {
+            Sheet sheet = workbook.getSheetAt(0);
+            assertThat(sheet.getRow(0).getCell(0).getStringCellValue()).isEqualTo("'=TITLE");
+            assertThat(sheet.getRow(1).getCell(0).getStringCellValue()).isEqualTo("'@meta");
+            assertThat(sheet.getRow(3).getCell(0).getStringCellValue()).isEqualTo("'+HEAD");
+            assertThat(sheet.getRow(5).getCell(0).getStringCellValue()).isEqualTo("'=CMD|' /C calc'!A0");
+            assertThat(sheet.getRow(5).getCell(1).getNumericCellValue()).isEqualTo(-500000d);
+            assertThat(sheet.getRow(6).getCell(0).getStringCellValue()).isEqualTo("'-TOTAL");
+            assertThat(sheet.getRow(6).getCell(1).getNumericCellValue()).isEqualTo(-500000d);
+        }
+    }
 }

@@ -93,16 +93,30 @@ public class BackupArtifactStore {
     }
 
     public boolean delete(String absolutePath) {
+        if (absolutePath == null || absolutePath.isBlank()) {
+            return false;
+        }
+        Path path = Path.of(absolutePath).toAbsolutePath().normalize();
+        if (!path.startsWith(directory())) {
+            throw new BackupException("Tệp sao lưu nằm ngoài thư mục cấu hình: " + absolutePath);
+        }
         try {
-            return Files.deleteIfExists(Path.of(absolutePath).toAbsolutePath().normalize());
+            return Files.deleteIfExists(path);
         } catch (IOException e) {
             return false;
         }
     }
 
     public long sizeOf(String absolutePath) {
+        if (absolutePath == null || absolutePath.isBlank()) {
+            return -1L;
+        }
+        Path path = Path.of(absolutePath).toAbsolutePath().normalize();
+        if (!path.startsWith(directory())) {
+            throw new BackupException("Tệp sao lưu nằm ngoài thư mục cấu hình: " + absolutePath);
+        }
         try {
-            return Files.size(Path.of(absolutePath).toAbsolutePath().normalize());
+            return Files.size(path);
         } catch (IOException e) {
             return -1L;
         }

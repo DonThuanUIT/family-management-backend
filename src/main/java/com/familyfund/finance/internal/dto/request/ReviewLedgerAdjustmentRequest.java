@@ -24,5 +24,18 @@ public record ReviewLedgerAdjustmentRequest(
 
         @Size(max = 2000, message = "Mô tả bút toán không được vượt quá 2000 ký tự")
         @JsonAlias({"review_note", "ledger_description"})
-        String description
-) {}
+        String description,
+
+        @Size(max = 128, message = "Mật khẩu xác nhận không được vượt quá 128 ký tự")
+        @JsonAlias({"confirm_password", "password"})
+        String confirmPassword
+) {
+    public ReviewLedgerAdjustmentRequest(
+            String requestId,
+            Boolean approved,
+            String rejectionReason,
+            String description
+    ) {
+        this(requestId, approved, rejectionReason, description, null);
+    }
+}

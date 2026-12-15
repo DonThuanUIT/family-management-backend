@@ -126,6 +126,11 @@ tasks.withType<Test>().configureEach {
         setEnvironment(System.getenv().filterKeys { it.uppercase() in osKeys || it in testKeys })
     }
     systemProperty("spring.profiles.active", "isolated-test")
+    // The JDBC driver sends the JVM's default zone as the connection's TimeZone. On a Windows host that is often
+    // the legacy alias "Asia/Saigon"; PostgreSQL 16.16 ships a tzdata where that alias is no longer a valid zone
+    // name, so every Spring context dies with "invalid value for parameter TimeZone". Pin the test JVM to the
+    // canonical zone so the suite does not depend on the host's tz database.
+    systemProperty("user.timezone", "Asia/Ho_Chi_Minh")
     extensions.configure<JacocoTaskExtension> {
         destinationFile = layout.buildDirectory.file("jacoco/$name-$ciSuite.exec").get().asFile
     }

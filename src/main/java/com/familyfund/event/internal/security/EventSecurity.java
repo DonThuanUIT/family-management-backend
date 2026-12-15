@@ -41,6 +41,17 @@ public class EventSecurity {
      * @return true if the caller is authorized, false otherwise
      */
     public boolean hasContextualRole(String eventId, String... roles) {
+        return checkContextualRole(eventId, true, roles);
+    }
+
+    /**
+     * Read-only contextual RBAC check for an event (allows viewing by assigned personnel even when Closed or isReadOnly).
+     */
+    public boolean hasContextualReadRole(String eventId, String... roles) {
+        return checkContextualRole(eventId, false, roles);
+    }
+
+    private boolean checkContextualRole(String eventId, boolean writeOperation, String... roles) {
         if (eventId == null || eventId.isBlank()) {
             return false;
         }
@@ -73,8 +84,8 @@ public class EventSecurity {
         }
         Event event = eventOpt.get();
 
-        // 5. If the event is closed, all modifications are blocked (read-only mode)
-        if (event.getStatus() == EventStatus.Closed) {
+        // 5. If the event is closed, contextual write modifications are blocked (read-only endpoints stay accessible)
+        if (writeOperation && event.getStatus() == EventStatus.Closed) {
             log.debug("Access denied: event {} is Closed, contextual write permissions are frozen", eventId);
             return false;
         }
@@ -88,7 +99,7 @@ public class EventSecurity {
 
         Set<String> requiredRoleSet = Arrays.stream(roles).collect(Collectors.toSet());
         boolean hasMatchingRole = personnelList.stream()
-                .filter(p -> !Boolean.TRUE.equals(p.getIsReadOnly()))
+                .filter(p -> !writeOperation || !Boolean.TRUE.equals(p.getIsReadOnly()))
                 .anyMatch(p -> requiredRoleSet.contains(p.getEventRole().name()));
 
         if (!hasMatchingRole) {
@@ -100,16 +111,26 @@ public class EventSecurity {
     }
 
     /**
-     * Overload accepting typed EventRole enum values.
+     * Overload accepting typed EventRole enum values (write operations).
      */
     public boolean hasContextualRole(String eventId, EventRole... roles) {
+        return checkContextualRole(eventId, true, toRoleNames(roles));
+    }
+
+    /**
+     * Overload accepting typed EventRole enum values (read-only operations).
+     */
+    public boolean hasContextualReadRole(String eventId, EventRole... roles) {
+        return checkContextualRole(eventId, false, toRoleNames(roles));
+    }
+
+    private String[] toRoleNames(EventRole... roles) {
         if (roles == null || roles.length == 0) {
-            return false;
+            return new String[0];
         }
-        String[] stringRoles = Arrays.stream(roles)
+        return Arrays.stream(roles)
                 .map(EventRole::name)
                 .toArray(String[]::new);
-        return hasContextualRole(eventId, stringRoles);
     }
 
     /**

@@ -492,4 +492,51 @@ class CreatorRegistrationServiceImplTest {
 
         verify(userAccountRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("#270: Verify and consume creator registration OTP when RegistrationOtpService is wired")
+    void registerCreator_WithOtpService_VerifiesOtpAndSucceeds() {
+        RegistrationOtpService otpService = org.mockito.Mockito.mock(RegistrationOtpService.class);
+        CreatorRegistrationServiceImpl serviceWithOtp = new CreatorRegistrationServiceImpl(
+                userAccountRepository,
+                systemRoleRepository,
+                genealogyBootstrapService,
+                passwordEncoder,
+                accountIdGenerator,
+                otpService
+        );
+
+        RegisterCreatorRequest request = new RegisterCreatorRequest(
+                "Dòng họ Lê",
+                "Chi 1",
+                "Thanh Hóa",
+                1600,
+                null,
+                "Lê Lợi",
+                "0912000111",
+                "Secret@123",
+                "Male",
+                "leloi@example.com",
+                LocalDate.of(1985, 5, 1),
+                4,
+                "OTP_CHG_01",
+                "654321"
+        );
+
+        when(userAccountRepository.existsByPhoneNumber("0912000111")).thenReturn(false);
+        when(userAccountRepository.existsByEmail("leloi@example.com")).thenReturn(false);
+        when(genealogyBootstrapService.bootstrapClanAndCreator(any(ClanBootstrapCommand.class)))
+                .thenReturn(new ClanBootstrapResult(
+                        "CLAN_LE001", "Dòng họ Lê", "Chi 1", "Thanh Hóa", 1600, null,
+                        "BR_ROOT01", "Nhánh Gốc", "MEM_LE01", "Lê Lợi", "Male", 4, LocalDate.of(1985, 5, 1)));
+        when(systemRoleRepository.findById("ROLE_CLAN_HEAD"))
+                .thenReturn(Optional.of(new SystemRole("ROLE_CLAN_HEAD", "Trưởng Tộc", "Admin")));
+        when(passwordEncoder.encode("Secret@123")).thenReturn("$2a$encoded");
+        when(userAccountRepository.save(any(UserAccount.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        CreatorRegistrationResponse response = serviceWithOtp.registerCreator(request);
+
+        assertThat(response.clan().clanId()).isEqualTo("CLAN_LE001");
+        verify(otpService).verifyAndConsume("OTP_CHG_01", "0912000111", "leloi@example.com", "654321");
+    }
 }

@@ -8,6 +8,7 @@ import com.familyfund.notification.api.dto.DeviceTokenResponse;
 import com.familyfund.notification.api.dto.NotificationResponse;
 import com.familyfund.notification.api.dto.RegisterDeviceTokenRequest;
 import com.familyfund.notification.api.dto.UnreadCountResponse;
+import com.familyfund.notification.api.dto.UnregisterDeviceTokenRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -100,8 +101,9 @@ public class NotificationController {
 
     /** Deactivates the caller's device token (called on logout). */
     @DeleteMapping("/device-tokens")
-    public ResponseEntity<ApiResponse<Void>> unregisterDeviceToken(@RequestParam(name = "fcmToken") String fcmToken) {
-        notificationService.unregisterDeviceToken(fcmToken);
+    public ResponseEntity<ApiResponse<Void>> unregisterDeviceToken(
+            @Valid @RequestBody UnregisterDeviceTokenRequest request) {
+        notificationService.unregisterDeviceToken(request.fcmToken());
         return ResponseEntity.ok(ApiResponse.success(null, "Đã huỷ đăng ký thiết bị nhận thông báo"));
     }
 

@@ -121,6 +121,10 @@ public class InvitationServiceImpl implements InvitationService {
 
         InvitationCode invitation = loadClanInvite(inviteCode);
 
+        if (invitation.getInviteType() == InviteType.PositionLinkCode) {
+            throw new BadRequestException("Không thể cập nhật mã liên kết vị trí (mã dùng một lần)");
+        }
+
         if (request.getMaxUses() != null) {
             int used = invitation.getUsedCount() != null ? invitation.getUsedCount() : 0;
             if (request.getMaxUses() < used) {
@@ -161,10 +165,8 @@ public class InvitationServiceImpl implements InvitationService {
         int maxUses = request != null && request.getMaxUses() != null
                 ? request.getMaxUses()
                 : (current.getMaxUses() != null ? current.getMaxUses() : DEFAULT_MAX_USES);
-        int used = current.getUsedCount() != null ? current.getUsedCount() : 0;
-        if (maxUses < used) {
-            throw new BadRequestException(
-                    "Số lượt sử dụng tối đa không được nhỏ hơn số lượt đã dùng hiện tại (" + used + ")");
+        if (maxUses < 1) {
+            throw new BadRequestException("Số lượt sử dụng tối đa phải lớn hơn hoặc bằng 1");
         }
         Instant expiresAt = resolveRegeneratedExpiry(current, request);
 
@@ -272,6 +274,11 @@ public class InvitationServiceImpl implements InvitationService {
 
     private InviteCodeResponse toResponse(InvitationCode entity) {
         InviteCodeResponse response = InviteCodeResponse.fromEntity(entity);
+        if (entity.getInviteCode() != null) {
+            response.setShareableUrl(entity.getInviteType() == InviteType.PositionLinkCode
+                    ? inviteCodeGenerator.buildPositionLinkUrl(entity.getInviteCode())
+                    : inviteCodeGenerator.buildShareableUrl(entity.getInviteCode()));
+        }
         if (entity.getClanId() != null) {
             genealogyQueryService.getClanName(entity.getClanId()).ifPresent(response::setClanName);
         }

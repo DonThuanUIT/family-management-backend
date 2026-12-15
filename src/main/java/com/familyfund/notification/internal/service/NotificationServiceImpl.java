@@ -198,7 +198,17 @@ public class NotificationServiceImpl implements NotificationService {
                 accountId, clanId, NotificationCategory.Task);
         long finance = notificationRepository.countByRecipientAccountIdAndClanIdAndCategoryAndIsReadFalse(
                 accountId, clanId, NotificationCategory.Finance);
-        return new UnreadCountResponse(event + task + finance, new UnreadCountResponse.CategoryCount(event, task, finance));
+        long totalEvent = notificationRepository.countByRecipientAccountIdAndClanIdAndCategory(
+                accountId, clanId, NotificationCategory.Event);
+        long totalTask = notificationRepository.countByRecipientAccountIdAndClanIdAndCategory(
+                accountId, clanId, NotificationCategory.Task);
+        long totalFinance = notificationRepository.countByRecipientAccountIdAndClanIdAndCategory(
+                accountId, clanId, NotificationCategory.Finance);
+        return new UnreadCountResponse(
+                event + task + finance,
+                new UnreadCountResponse.CategoryCount(event, task, finance),
+                totalEvent + totalTask + totalFinance,
+                new UnreadCountResponse.CategoryCount(totalEvent, totalTask, totalFinance));
     }
 
     @Override

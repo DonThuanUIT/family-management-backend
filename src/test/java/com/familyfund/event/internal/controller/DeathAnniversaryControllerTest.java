@@ -8,6 +8,7 @@ import com.familyfund.event.api.DeathAnniversaryService;
 import com.familyfund.event.api.dto.DeathAnniversaryDto;
 import com.familyfund.event.api.dto.DeathAnniversaryReminderDto;
 import com.familyfund.event.api.dto.EventSuggestionDto;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,8 @@ class DeathAnniversaryControllerTest {
 
     @BeforeEach
     void setUp() {
+        // issue #283: the manual scan is clan-scoped, so the request always carries a tenant
+        com.familyfund.core.tenant.TenantContext.setClanId("CLAN_GIO");
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
@@ -161,25 +164,44 @@ class DeathAnniversaryControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/v1/events/death-anniversaries/scan - 200 with the number of reminders sent")
+    @DisplayName("POST /api/v1/events/death-anniversaries/scan - 200, scoped to the caller's clan (#283)")
     void scan_ReturnsCount() throws Exception {
-        when(deathAnniversaryService.scanAndSendReminders(null)).thenReturn(3);
+        when(deathAnniversaryService.scanAndSendRemindersForClan("CLAN_GIO", null)).thenReturn(3);
 
         mockMvc.perform(post(PATH + "/scan"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.remindersSent").value(3))
+                .andExpect(jsonPath("$.data.clanId").value("CLAN_GIO"))
                 .andExpect(jsonPath("$.data.referenceDate").isNotEmpty());
+
+        // the cross-clan pass must never be reached from HTTP
+        verify(deathAnniversaryService, org.mockito.Mockito.never()).scanAndSendReminders(any());
     }
 
     @Test
     @DisplayName("POST /api/v1/events/death-anniversaries/scan?date=... - 200 replays a past day")
     void scan_WithExplicitDate() throws Exception {
-        when(deathAnniversaryService.scanAndSendReminders(LocalDate.of(2026, 3, 20))).thenReturn(1);
+        when(deathAnniversaryService.scanAndSendRemindersForClan("CLAN_GIO", LocalDate.of(2026, 3, 20)))
+                .thenReturn(1);
 
         mockMvc.perform(post(PATH + "/scan").param("date", "2026-03-20"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.remindersSent").value(1))
                 .andExpect(jsonPath("$.data.referenceDate").value("2026-03-20"));
+    }
+
+    @Test
+    @DisplayName("POST .../scan - 400 when the request carries no clan context (#283)")
+    void scan_RejectsMissingTenant() throws Exception {
+        com.familyfund.core.tenant.TenantContext.clear();
+
+        mockMvc.perform(post(PATH + "/scan"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(
+                        org.hamcrest.Matchers.containsString("X-Clan-Id")));
+
+        verify(deathAnniversaryService, org.mockito.Mockito.never())
+                .scanAndSendRemindersForClan(any(), any());
     }
 
     @Test

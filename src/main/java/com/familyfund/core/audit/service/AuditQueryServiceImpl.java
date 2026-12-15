@@ -24,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 
@@ -234,6 +234,8 @@ public class AuditQueryServiceImpl implements AuditQueryService {
         return result;
     }
 
+    private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
     private Instant parseFromDate(String from) {
         if (from == null || from.isBlank()) return null;
         try {
@@ -241,7 +243,7 @@ public class AuditQueryServiceImpl implements AuditQueryService {
         } catch (DateTimeParseException ignored) {
             try {
                 LocalDate date = LocalDate.parse(from.trim());
-                return date.atStartOfDay(ZoneOffset.UTC).toInstant();
+                return date.atStartOfDay(VN_ZONE).toInstant();
             } catch (DateTimeParseException e) {
                 log.warn("Invalid from date format: {}", from);
                 return null;
@@ -256,8 +258,8 @@ public class AuditQueryServiceImpl implements AuditQueryService {
         } catch (DateTimeParseException ignored) {
             try {
                 LocalDate date = LocalDate.parse(to.trim());
-                // Inclusive end of day: 23:59:59.999Z
-                return date.atTime(23, 59, 59, 999_000_000).toInstant(ZoneOffset.UTC);
+                // Inclusive end of day in Vietnam time (GMT+7)
+                return date.atTime(23, 59, 59, 999_999_999).atZone(VN_ZONE).toInstant();
             } catch (DateTimeParseException e) {
                 log.warn("Invalid to date format: {}", to);
                 return null;

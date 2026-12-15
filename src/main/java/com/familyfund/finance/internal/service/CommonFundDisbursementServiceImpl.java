@@ -152,6 +152,11 @@ public class CommonFundDisbursementServiceImpl implements CommonFundDisbursement
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @com.familyfund.core.audit.annotation.Audited(
+            action = com.familyfund.core.audit.model.AuditAction.APPROVE,
+            entityType = com.familyfund.core.audit.model.AuditEntityType.FINANCE_DISBURSEMENT,
+            entityId = "#result.disbursementRequest.requestId",
+            description = "Ký duyệt / từ chối đề xuất chi Quỹ chung")
     public ReviewCommonFundDisbursementResponse reviewDisbursement(
             String pathRequestId,
             ReviewCommonFundDisbursementRequest request) {
@@ -193,6 +198,11 @@ public class CommonFundDisbursementServiceImpl implements CommonFundDisbursement
             throw new BusinessRuleException(
                     "Đề xuất chi Quỹ chung " + requestId + " đã được xử lý trước đó (trạng thái hiện tại: "
                             + entity.getApprovalStatus() + ")");
+        }
+
+        if (approved && reviewerAccountId.equalsIgnoreCase(entity.getProposedByAccountId())) {
+            throw new BusinessRuleException(
+                    "Không thể tự phê duyệt đề xuất chi Quỹ chung do chính mình lập (nguyên tắc kiểm soát chéo Maker-Checker)");
         }
 
         if (approved) {

@@ -1,0 +1,12 @@
+spring:
+  flyway:
+    validate-on-migrate: true
+
+app:
+  security:
+    disable-demo-accounts: true
+  swagger:
+    enabled: false
+  otp:
+    expose-debug-code: false
+    require-creator-registration-otp: true

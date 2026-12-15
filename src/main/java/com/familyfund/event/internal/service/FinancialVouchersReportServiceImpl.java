@@ -57,7 +57,7 @@ public class FinancialVouchersReportServiceImpl implements FinancialVouchersRepo
     private static final Set<String> PENDING_SETTLEMENT_STATUSES =
             Set.of("ChoDoiSoat", "PendingReview", "NeedsExplanation");
     private static final Set<String> SETTLED_IN_KIND_STATUSES = Set.of("Consumed", "AddedToCommonAssets", "Returned");
-    private static final Set<String> PENDING_ADVANCE_STATUSES = Set.of("PendingSettlement", "Overdue");
+    private static final Set<String> SETTLED_ADVANCE_STATUSES = Set.of("Valid", "Settled", "DaTatToan");
 
     private static final ZoneId CLAN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(CLAN_ZONE);
@@ -228,7 +228,7 @@ public class FinancialVouchersReportServiceImpl implements FinancialVouchersRepo
         }
         return switch (type) {
             case TYPE_SETTLEMENT -> SPENT_SETTLEMENT_STATUSES.contains(status);
-            case TYPE_ADVANCE -> !PENDING_ADVANCE_STATUSES.contains(status);
+            case TYPE_ADVANCE -> SETTLED_ADVANCE_STATUSES.contains(status);
             case TYPE_CONTRIBUTION -> "Received".equals(status) || SETTLED_IN_KIND_STATUSES.contains(status);
             default -> false;
         };
@@ -270,7 +270,7 @@ public class FinancialVouchersReportServiceImpl implements FinancialVouchersRepo
         List<ReportCell> totals = List.of(
                 ReportCell.empty(),
                 ReportCell.text("TỔNG CỘNG"),
-                ReportCell.text(report.summary().voucherCount() + " chứng từ"),
+                ReportCell.text(report.vouchers().size() + " chứng từ"),
                 ReportCell.empty(),
                 ReportCell.empty(),
                 // cộng mọi loại chứng từ: chỉ để đối chiếu số dòng, cân đối thu-chi nằm ở khối trên

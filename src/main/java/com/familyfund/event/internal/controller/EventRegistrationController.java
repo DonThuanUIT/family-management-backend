@@ -48,7 +48,7 @@ public class EventRegistrationController {
      * Lấy số liệu tổng hợp cộng dồn cỗ bàn và người tham dự cho Ban tổ chức.
      */
     @GetMapping("/summary")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember', 'EventTreasurer')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualReadRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember', 'EventTreasurer')")
     public ResponseEntity<ApiResponse<RegistrationSummaryResponse>> getRegistrationSummary(
             @PathVariable String eventId
     ) {
@@ -60,7 +60,7 @@ public class EventRegistrationController {
      * Lấy danh sách tất cả các hộ gia đình đã đăng ký tham gia sự kiện (phân trang).
      */
     @GetMapping
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualReadRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember')")
     public ResponseEntity<ApiResponse<Page<RegistrationResponse>>> listRegistrations(
             @PathVariable String eventId,
             @PageableDefault(size = 20, sort = "registrationDate", direction = Sort.Direction.DESC) Pageable pageable

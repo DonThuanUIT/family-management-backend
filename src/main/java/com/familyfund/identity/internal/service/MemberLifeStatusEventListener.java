@@ -43,6 +43,7 @@ public class MemberLifeStatusEventListener {
         if (event.isDeceased()) {
             if (account.getAccountStatus() != AccountStatus.Deactivated) {
                 account.setAccountStatus(AccountStatus.Deactivated);
+                account.setSessionVersion(account.getSessionVersion() + 1);
                 userAccountRepository.save(account);
                 log.info("Locked user account [{}] (status set to Deactivated) for deceased member [{}]",
                         account.getAccountId(), memberId);

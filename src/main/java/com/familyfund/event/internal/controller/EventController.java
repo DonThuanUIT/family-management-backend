@@ -97,7 +97,7 @@ public class EventController {
      * Bị chặn nếu còn khoản chi NeedsExplanation chưa giải trình hợp lệ.
      */
     @RequestMapping(path = "/{eventId}/close", method = {RequestMethod.PUT, RequestMethod.POST})
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'EventTreasurer')")
     public ResponseEntity<ApiResponse<EventResponse>> closeEvent(@PathVariable String eventId) {
         UpdateEventStatusRequest request = new UpdateEventStatusRequest(EventStatus.Closed);
         EventResponse response = eventService.updateEventStatus(eventId, request);
@@ -114,7 +114,7 @@ public class EventController {
             "/{eventId}/precheck-close",
             "/{eventId}/close-precheck"
     })
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualReadRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer')")
     public ResponseEntity<ApiResponse<EventLockPrecheckResponse>> getLockPrecheck(@PathVariable String eventId) {
         EventLockPrecheckResponse response = eventService.getLockPrecheck(eventId);
         return ResponseEntity.ok(ApiResponse.success(response, "Quét kiểm tra điều kiện khóa sổ thành công"));

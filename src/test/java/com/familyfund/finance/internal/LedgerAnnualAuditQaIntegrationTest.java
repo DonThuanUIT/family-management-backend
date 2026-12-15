@@ -547,7 +547,7 @@ class LedgerAnnualAuditQaIntegrationTest {
                 .andExpect(jsonPath("$.data.auditYear").value(currentVnYear))
                 .andExpect(jsonPath("$.data.nextPeriodYear").value(currentVnYear + 1));
 
-        // 3E. Exact 2000-char notes containing 4-byte emoji surrogate pairs ("🎉".repeat(1000)) on Discrepancy (Defect #2 verification!)
+        // 3E. Future year (2100) rejected per #269 guard; exact 2000-char notes containing 4-byte emoji surrogate pairs ("🎉".repeat(1000)) on Discrepancy tested on past year
         String surrogateNotes = "🎉".repeat(1000);
         String url500 = "https://cdn.example.com/" + "a".repeat(500 - "https://cdn.example.com/".length());
         mockMvc.perform(post("/api/ledger/annual-audit")
@@ -562,9 +562,24 @@ class LedgerAnnualAuditQaIntegrationTest {
                                   "evidenceAttachmentUrl": "%s"
                                 }
                                 """.formatted(surrogateNotes, url500)))
+                .andExpect(status().isBadRequest());
+
+        int pastAuditYear = currentVnYear - 1;
+        mockMvc.perform(post("/api/ledger/annual-audit")
+                        .with(authentication(headAuth))
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN_A)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "actualBalance": 95000000.00,
+                                  "auditYear": %d,
+                                  "notes": "%s",
+                                  "evidenceAttachmentUrl": "%s"
+                                }
+                                """.formatted(pastAuditYear, surrogateNotes, url500)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.auditStatus").value("DiscrepancyDetected"))
-                .andExpect(jsonPath("$.data.auditYear").value(2100));
+                .andExpect(jsonPath("$.data.auditYear").value(pastAuditYear));
 
         // Empty GET query params -> 200 OK
         mockMvc.perform(get("/api/ledger/annual-audits")
@@ -779,44 +794,45 @@ class LedgerAnnualAuditQaIntegrationTest {
     @DisplayName("QA Group 7: Deficit (-15M) + Surplus (+5M) Reconciliations Do Not Distort US-62 Cash-Flow Totals")
     void qaGroup7_deficitAndSurplusReconciliations_zeroDistortionInUs62() throws Exception {
         Authentication headAuth = auth(ACC_A_HEAD, MEM_A_HEAD, "CLAN_HEAD");
+        Authentication adminAuth = auth(ACC_A_ADMIN, MEM_A_ADMIN, "ADMIN");
 
-        // 2026 Deficit: 85M vs 100M (-15M) -> Approve -> Re-audit Match
+        // 2025 Deficit: 85M vs 100M (-15M) -> Approve (Maker-Checker + confirmPassword) -> Re-audit Match
         String r1 = mockMvc.perform(post("/api/ledger/annual-audit")
                         .with(authentication(headAuth))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_A)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"actualBalance\": 85000000.00, \"auditYear\": 2026}"))
+                        .content("{\"actualBalance\": 85000000.00, \"auditYear\": 2025}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String lar1 = JsonPath.read(r1, "$.data.adjustmentRequestId");
         mockMvc.perform(post("/api/ledger/review-adjustment")
-                        .with(authentication(headAuth)).header(TenantFilter.HEADER_CLAN_ID, CLAN_A)
+                        .with(authentication(adminAuth)).header(TenantFilter.HEADER_CLAN_ID, CLAN_A)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"requestId\": \"" + lar1 + "\", \"approved\": true}"))
+                        .content("{\"requestId\": \"" + lar1 + "\", \"approved\": true, \"confirmPassword\": \"" + RAW_PASSWORD + "\"}"))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/ledger/annual-audit")
                         .with(authentication(headAuth)).header(TenantFilter.HEADER_CLAN_ID, CLAN_A)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"actualBalance\": 85000000.00, \"auditYear\": 2026}"))
+                        .content("{\"actualBalance\": 85000000.00, \"auditYear\": 2025}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.auditStatus").value("Matched"));
 
-        // 2027 Surplus: 90M vs 85M (+5M) -> Approve -> Re-audit Match
+        // 2026 Surplus: 90M vs 85M (+5M) -> Approve (Maker-Checker + confirmPassword) -> Re-audit Match
         String r2 = mockMvc.perform(post("/api/ledger/annual-audit")
                         .with(authentication(headAuth))
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN_A)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"actualBalance\": 90000000.00, \"auditYear\": 2027}"))
+                        .content("{\"actualBalance\": 90000000.00, \"auditYear\": 2026}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String lar2 = JsonPath.read(r2, "$.data.adjustmentRequestId");
         mockMvc.perform(post("/api/ledger/review-adjustment")
-                        .with(authentication(headAuth)).header(TenantFilter.HEADER_CLAN_ID, CLAN_A)
+                        .with(authentication(adminAuth)).header(TenantFilter.HEADER_CLAN_ID, CLAN_A)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"requestId\": \"" + lar2 + "\", \"approved\": true}"))
+                        .content("{\"requestId\": \"" + lar2 + "\", \"approved\": true, \"confirmPassword\": \"" + RAW_PASSWORD + "\"}"))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/ledger/annual-audit")
                         .with(authentication(headAuth)).header(TenantFilter.HEADER_CLAN_ID, CLAN_A)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"actualBalance\": 90000000.00, \"auditYear\": 2027}"))
+                        .content("{\"actualBalance\": 90000000.00, \"auditYear\": 2026}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.auditStatus").value("Matched"));
 

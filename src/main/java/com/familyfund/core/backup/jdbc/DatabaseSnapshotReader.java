@@ -4,6 +4,8 @@ import com.familyfund.core.backup.AesGcmArchiveCipher;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.sql.Array;
@@ -100,8 +102,9 @@ public class DatabaseSnapshotReader {
     }
 
     /**
-     * Reads every table of the payload.
+     * Reads every table of the payload inside a consistent REPEATABLE READ snapshot.
      */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<TableSnapshot> readAll() {
         List<TableSnapshot> snapshots = new ArrayList<>();
         for (String table : listTables()) {

@@ -59,12 +59,12 @@ public class ProfileServiceImpl implements ProfileService {
 
         // 1. Chống trùng số điện thoại với tài khoản khác
         if (userAccountRepository.existsByPhoneNumberAndAccountIdNot(newPhone, accountId)) {
-            throw new DuplicateResourceException("Số điện thoại này đã được sử dụng bởi tài khoản khác trong hệ thống");
+            throw new DuplicateResourceException("Số điện thoại này đã được dùng cho tài khoản khác.");
         }
 
         // 2. Chống trùng email với tài khoản khác
         if (newEmail != null && userAccountRepository.existsByEmailAndAccountIdNot(newEmail, accountId)) {
-            throw new DuplicateResourceException("Hòm thư điện tử (email) này đã được sử dụng bởi tài khoản khác trong hệ thống");
+            throw new DuplicateResourceException("Email này đã được dùng cho tài khoản khác.");
         }
 
         account.setPhoneNumber(newPhone);
@@ -84,7 +84,7 @@ public class ProfileServiceImpl implements ProfileService {
 
         // 1. Kiểm tra xác nhận mật khẩu
         if (!request.newPassword().equals(request.confirmPassword())) {
-            throw new BadRequestException("Xác nhận mật khẩu mới không trùng khớp với mật khẩu mới");
+            throw new BadRequestException("Hai lần nhập mật khẩu mới chưa giống nhau.");
         }
 
         // 2. Kiểm tra mật khẩu hiện tại
@@ -97,8 +97,9 @@ public class ProfileServiceImpl implements ProfileService {
             throw new BadRequestException("Mật khẩu mới không được trùng với mật khẩu hiện tại");
         }
 
-        // 4. Mã hóa và lưu mật khẩu mới
+        // 4. Mã hóa và lưu mật khẩu mới, đồng thời vô hiệu hóa toàn bộ token phiên cũ
         account.setPasswordHash(passwordEncoder.encode(request.newPassword().trim()));
+        account.setSessionVersion(account.getSessionVersion() + 1);
         userAccountRepository.save(account);
         log.info("Đổi mật khẩu thành công cho tài khoản accountId={}", account.getAccountId());
     }

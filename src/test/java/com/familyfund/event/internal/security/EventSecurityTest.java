@@ -194,6 +194,32 @@ class EventSecurityTest {
                     .thenReturn(List.of(personnel));
 
             assertFalse(security.hasContextualRole(EVENT_ID, "HeadOfOrganizer"));
+            assertTrue(security.hasContextualReadRole(EVENT_ID, "HeadOfOrganizer"));
+            assertTrue(security.hasContextualReadRole(EVENT_ID, EventRole.HeadOfOrganizer));
+        }
+
+        @Test
+        @DisplayName("Closed event still allows contextual read role when assigned as read-only")
+        void closedEventAllowsContextualReadRole() {
+            Event closedEvent = Event.builder()
+                    .eventId(EVENT_ID)
+                    .clanId(CLAN_ID)
+                    .status(EventStatus.Closed)
+                    .build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(closedEvent));
+
+            EventPersonnel personnel = EventPersonnel.builder()
+                    .eventId(EVENT_ID)
+                    .memberId(MEMBER_ID)
+                    .eventRole(EventRole.EventTreasurer)
+                    .isReadOnly(true)
+                    .build();
+            when(eventPersonnelRepository.findAllByEventIdAndMemberId(EVENT_ID, MEMBER_ID))
+                    .thenReturn(List.of(personnel));
+
+            assertFalse(security.hasContextualRole(EVENT_ID, "EventTreasurer"));
+            assertTrue(security.hasContextualReadRole(EVENT_ID, "EventTreasurer"));
+            assertFalse(security.hasContextualReadRole(EVENT_ID, "HeadOfOrganizer"));
         }
     }
 

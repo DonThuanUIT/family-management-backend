@@ -43,7 +43,7 @@ class DatabaseMigrationTest {
 
         MigrateResult result = flyway.migrate();
         flyway.validate();
-        assertEquals(43, flyway.info().applied().length, "All V1-V43 migrations must be applied");
+        assertEquals(44, flyway.info().applied().length, "All V1-V44 migrations must be applied");
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement();
              var extensions = statement.executeQuery("SELECT count(*) FROM pg_extension WHERE extname IN ('uuid-ossp','pgcrypto','unaccent')")) {
             assertTrue(extensions.next());
@@ -155,6 +155,28 @@ class DatabaseMigrationTest {
             // Verify US-08 progress warning table exists (created by V1)
             assertTrue(tables.contains("task_progress_alerts"),
                     "task_progress_alerts table (US-08 progress warnings) must be present");
+
+            // Verify V43 security & audit schema additions
+            assertTrue(tables.contains("registration_otp_challenges"),
+                    "registration_otp_challenges table (V43) must be present");
+            var lockoutCols = stmt.executeQuery(
+                    "SELECT column_name FROM information_schema.columns " +
+                    "WHERE table_schema = 'public' AND table_name = 'user_accounts' " +
+                    "AND column_name IN ('failed_login_attempts', 'locked_until')"
+            );
+            Set<String> lockoutNames = new HashSet<>();
+            while (lockoutCols.next()) {
+                lockoutNames.add(lockoutCols.getString("column_name"));
+            }
+            assertEquals(Set.of("failed_login_attempts", "locked_until"), lockoutNames,
+                    "user_accounts must have V43 lockout columns");
+            var auditEntityIdCol = stmt.executeQuery(
+                    "SELECT character_maximum_length FROM information_schema.columns " +
+                    "WHERE table_schema = 'public' AND table_name = 'audit_logs' AND column_name = 'entity_id'"
+            );
+            assertTrue(auditEntityIdCol.next(), "audit_logs.entity_id column must exist");
+            assertEquals(64, auditEntityIdCol.getInt("character_maximum_length"),
+                    "audit_logs.entity_id must be widened to VARCHAR(64) by V43");
 
             System.out.println("\n=== VERIFYING SEEDED ROLES IN system_roles ===");
             var rolesRs = stmt.executeQuery("SELECT role_id, role_name, description FROM system_roles ORDER BY role_id");

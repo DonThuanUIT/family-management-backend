@@ -115,14 +115,19 @@ public class AuditAspect {
             }
         }
 
-        // 6. Avoid logging if no state change occurred (except CREATE / DELETE)
-        if (action != AuditAction.CREATE && action != AuditAction.DELETE && Objects.equals(oldValue, newValue)) {
+        // 6. Avoid logging if snapshot provider confirms no state change occurred (except CREATE / DELETE)
+        if (provider != null && action != AuditAction.CREATE && action != AuditAction.DELETE && Objects.equals(oldValue, newValue)) {
             log.debug("Skipping audit log for {} {} as state is identical", action, entityId);
             return result;
         }
 
-        // 7. Extract Actor & IP
-        String actorAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
+        // 7. Extract Actor & IP (skip persisting when no authenticated user account exists to satisfy FK)
+        Optional<String> currentActor = currentUserProvider.currentAccountId();
+        if (currentActor.isEmpty() || currentActor.get().isBlank()) {
+            log.debug("Skipping audit log for {} {} — no authenticated actor", action, entityId);
+            return result;
+        }
+        String actorAccountId = currentActor.get();
         String ipAddress = getClientIp();
 
         // 8. Determine target member ID if available
@@ -203,10 +208,7 @@ public class AuditAspect {
         try {
             if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
                 HttpServletRequest request = attributes.getRequest();
-                String xff = request.getHeader("X-Forwarded-For");
-                if (xff != null && !xff.isBlank()) {
-                    return xff.split(",")[0].trim();
-                }
+                // Do not trust spoofable X-Forwarded-For headers directly; use authenticated socket remoteAddr.
                 return request.getRemoteAddr();
             }
         } catch (Exception ignored) {

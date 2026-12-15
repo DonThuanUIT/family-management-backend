@@ -466,9 +466,10 @@ class ImmutableLedgerProtectionIntegrationTest {
                         .content("""
                                 {
                                     "requestId": "%s",
-                                    "approved": true
+                                    "approved": true,
+                                    "confirmPassword": "%s"
                                 }
-                                """.formatted(adjReqId)))
+                                """.formatted(adjReqId, HEAD_RAW_PASSWORD)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.ledgerEntry.previousHash").value(baseHash))
                 .andExpect(jsonPath("$.data.ledgerEntry.runningBalance").value(95000000.00));

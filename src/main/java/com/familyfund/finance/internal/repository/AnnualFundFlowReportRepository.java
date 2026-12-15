@@ -109,19 +109,35 @@ public interface AnnualFundFlowReportRepository extends Repository<ImmutableLedg
 
     @Query(value = """
             SELECT
-                CAST(EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Ho_Chi_Minh') AS integer) AS year,
-                COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) AS totalIncome,
-                COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0) AS totalExpense,
-                COALESCE(SUM(CASE WHEN transaction_type = 'SurplusTransfer' THEN amount ELSE 0 END), 0) AS eventSurplusTotal,
-                COALESCE(SUM(CASE WHEN transaction_type = 'CommonFundDisbursement' THEN -amount ELSE 0 END), 0) AS commonFundExpense,
-                COALESCE(SUM(CASE WHEN transaction_type = 'AdjustmentTransaction' THEN amount ELSE 0 END), 0) AS adjustmentTotal,
-                CAST(COUNT(*) AS integer) AS entryCount,
-                CAST(COUNT(DISTINCT CASE WHEN transaction_type = 'SurplusTransfer' THEN event_id END) AS integer) AS eventCount,
-                COALESCE(BOOL_OR(transaction_type = 'OpeningBalanceCarryForward'), FALSE) AS sealed
-            FROM immutable_ledgers
-            WHERE clan_id = :clanId
-            GROUP BY EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')
-            ORDER BY year
+                y.year AS year,
+                y.totalIncome AS totalIncome,
+                y.totalExpense AS totalExpense,
+                y.eventSurplusTotal AS eventSurplusTotal,
+                y.commonFundExpense AS commonFundExpense,
+                y.adjustmentTotal AS adjustmentTotal,
+                y.entryCount AS entryCount,
+                y.eventCount AS eventCount,
+                EXISTS (
+                    SELECT 1 FROM ledger_annual_audits laa
+                    WHERE laa.clan_id = :clanId
+                      AND laa.audit_year = y.year
+                      AND laa.audit_status = 'Matched'
+                ) AS sealed
+            FROM (
+                SELECT
+                    CAST(EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Ho_Chi_Minh') AS integer) AS year,
+                    COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) AS totalIncome,
+                    COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0) AS totalExpense,
+                    COALESCE(SUM(CASE WHEN transaction_type = 'SurplusTransfer' THEN amount ELSE 0 END), 0) AS eventSurplusTotal,
+                    COALESCE(SUM(CASE WHEN transaction_type = 'CommonFundDisbursement' THEN -amount ELSE 0 END), 0) AS commonFundExpense,
+                    COALESCE(SUM(CASE WHEN transaction_type = 'AdjustmentTransaction' THEN amount ELSE 0 END), 0) AS adjustmentTotal,
+                    CAST(COUNT(*) AS integer) AS entryCount,
+                    CAST(COUNT(DISTINCT CASE WHEN transaction_type = 'SurplusTransfer' THEN event_id END) AS integer) AS eventCount
+                FROM immutable_ledgers
+                WHERE clan_id = :clanId
+                GROUP BY EXTRACT(YEAR FROM created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')
+            ) y
+            ORDER BY y.year
             """, nativeQuery = true)
     List<AnnualFundFlowProjection> aggregateByYear(@Param("clanId") String clanId);
 

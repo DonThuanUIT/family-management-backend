@@ -107,6 +107,22 @@ class Feature03TaskTest {
         }
         throw new AssertionError("Committed task notification missing");
     }
+    @Test void expiredWorkPreservesProgressAndCanStillFinish() throws Exception {
+        String id = create(people[1], null).path("taskId").asText();
+        data(send("POST", path(id,"progress"), Map.of("progressPercent",40,"note","Test"),1,"MEMBER"),200);
+        jdbc.update("UPDATE event_tasks SET deadline=CURRENT_TIMESTAMP-INTERVAL '1 minute' WHERE task_id=?",id);
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            new ExpiredTaskTransition(taskRows).markOverdue();
+            new ExpiredTaskTransition(taskRows).markOverdue();
+        });
+        var late = task(id,1,"MEMBER");
+        assertThat(late.path("status").asText()).isEqualTo("Overdue");
+        assertThat(late.path("progressPercent").asInt()).isEqualTo(40);
+        assertThat(late.path("progressNote").asText()).isEqualTo("Test");
+        data(send("POST",path(id,"progress"),Map.of("progressPercent",80,"note","Updated"),1,"MEMBER"),200);
+        assertThat(data(send("POST",path(id,"complete"),null,1,"MEMBER"),200).path("status").asText()).isEqualTo("Completed");
+    }
+
     @Test void memberRoundTrip() throws Exception {
         JsonNode created=create(people[1],null);String id=created.path("taskId").asText();
         assertThat(created.path("status").asText()).isEqualTo("InProgress");

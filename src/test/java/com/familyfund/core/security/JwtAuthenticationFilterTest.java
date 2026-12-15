@@ -153,8 +153,8 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    @DisplayName("Edge case: When TenantContext already has explicit non-default clan, valid token should not overwrite it")
-    void doFilter_ValidToken_DoesNotOverwriteExplicitCustomTenantContext() throws ServletException, IOException {
+    @DisplayName("Security (#266): Conflicting explicit TenantContext (X-Clan-Id spoofing) must be rejected with 403 Forbidden")
+    void doFilter_ValidToken_RejectsConflictingExplicitTenantContextWith403() throws ServletException, IOException {
         TenantContext.setClanId("CLAN_CUSTOM_TENANT");
 
         String token = "valid.clan.token";
@@ -170,8 +170,33 @@ class JwtAuthenticationFilterTest {
 
         jwtAuthenticationFilter.doFilter(request, response, filterChain);
 
-        // Tenancy was already explicitly established upstream, preserve it
-        assertThat(TenantContext.getClanId()).isEqualTo("CLAN_CUSTOM_TENANT");
+        assertThat(response.getStatus()).isEqualTo(MockHttpServletResponse.SC_FORBIDDEN);
+        assertThat(response.getContentAsString()).contains("Tenant mismatch");
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(filterChain, never()).doFilter(any(), any());
+    }
+
+    @Test
+    @DisplayName("Normal: Matching explicit TenantContext equal to JWT clanId proceeds normally")
+    void doFilter_ValidToken_AllowsMatchingExplicitTenantContext() throws ServletException, IOException {
+        TenantContext.setClanId("CLAN_TRAN");
+
+        String token = "valid.clan.token";
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        when(jwtTokenProvider.validateToken(token)).thenReturn(true);
+        when(jwtTokenProvider.getAccountId(token)).thenReturn("ACC_003");
+        when(jwtTokenProvider.getMemberId(token)).thenReturn("MEM_003");
+        when(jwtTokenProvider.getRoles(token)).thenReturn(Set.of("ROLE_CLAN_HEAD"));
+        when(jwtTokenProvider.getClanId(token)).thenReturn("CLAN_TRAN");
+
+        jwtAuthenticationFilter.doFilter(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+        assertThat(TenantContext.getClanId()).isEqualTo("CLAN_TRAN");
+        verify(filterChain).doFilter(request, response);
     }
 
     @Test

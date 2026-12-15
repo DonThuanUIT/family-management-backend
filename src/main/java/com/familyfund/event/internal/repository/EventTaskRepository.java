@@ -6,6 +6,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
@@ -311,4 +312,10 @@ public interface EventTaskRepository extends JpaRepository<EventTask, String> {
               AND esv.status IN ('ChoDoiSoat', 'PendingReview', 'NeedsExplanation', 'CanGiaiTrinh')
             """, nativeQuery = true)
     PendingExpenseSummaryProjection summarizePendingExpensesByEventId(@Param("eventId") String eventId);
+
+    // Background lifecycle scan across clans. A concurrent completion or refusal wins.
+    @Modifying
+    @Query("update EventTask t set t.status = :target where t.status = :source and t.deadline < :now")
+    int transitionExpired(@Param("source") TaskStatus source, @Param("target") TaskStatus target,
+                          @Param("now") Instant now);
 }

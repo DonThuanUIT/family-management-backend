@@ -22,6 +22,7 @@ import com.familyfund.finance.internal.repository.LedgerAdjustmentRequestReposit
 import com.familyfund.finance.internal.util.ImmutableLedgerHashCalculator;
 import com.familyfund.finance.internal.util.ImmutableLedgerIdGenerator;
 import com.familyfund.finance.internal.util.LedgerAdjustmentRequestIdGenerator;
+import com.familyfund.identity.api.AccountPasswordVerificationService;
 import com.familyfund.identity.api.IdentityRoleCommandService;
 import com.familyfund.identity.api.dto.AccountSummaryDto;
 import com.familyfund.notification.api.NotificationCategory;
@@ -78,6 +79,9 @@ class LedgerAdjustmentServiceImplTest {
 
     @Mock
     private IdentityRoleCommandService identityRoleCommandService;
+
+    @Mock
+    private AccountPasswordVerificationService accountPasswordVerificationService;
 
     @Mock
     private NotificationService notificationService;
@@ -389,7 +393,7 @@ class LedgerAdjustmentServiceImplTest {
                 .build();
 
         ReviewLedgerAdjustmentRequest request = new ReviewLedgerAdjustmentRequest(
-                "LAR_REV_01", true, null, "Bù trừ giảm chi phí thuê rạp theo biên bản"
+                "LAR_REV_01", true, null, "Bù trừ giảm chi phí thuê rạp theo biên bản", "ClanHead@123"
         );
 
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
@@ -398,6 +402,8 @@ class LedgerAdjustmentServiceImplTest {
                 .thenReturn(Optional.of(pendingRequest));
         when(immutableLedgerRepository.findById(TX_ID)).thenReturn(Optional.of(originalLedger));
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(CLAN_HEAD_ACCOUNT_ID));
+        when(accountPasswordVerificationService.verifyActiveAccountPassword(CLAN_HEAD_ACCOUNT_ID, "ClanHead@123"))
+                .thenReturn(true);
         when(immutableLedgerRepository.acquireClanLedgerLock(CLAN_ID)).thenReturn(1);
         when(immutableLedgerRepository.findFirstByClanIdOrderByCreatedAtDescTransactionIdDesc(CLAN_ID))
                 .thenReturn(Optional.of(latestLedger));
@@ -440,28 +446,30 @@ class LedgerAdjustmentServiceImplTest {
     }
 
     @Test
-    @DisplayName("US-59: Trưởng tộc tự duyệt đề xuất dương (+) do chính mình lập thành công")
-    void reviewAdjustment_approvePositive_selfApproval_success() {
-        LedgerAdjustmentRequest selfProposal = LedgerAdjustmentRequest.builder()
-                .requestId("LAR_SELF_01")
+    @DisplayName("US-59: Trưởng tộc phê duyệt đề xuất dương (+) do thành viên khác lập thành công với mật khẩu xác nhận")
+    void reviewAdjustment_approvePositive_distinctMakerChecker_success() {
+        LedgerAdjustmentRequest treasurerProposal = LedgerAdjustmentRequest.builder()
+                .requestId("LAR_POS_01")
                 .originalTransactionId(TX_ID)
                 .proposedAdjustmentAmount(new BigDecimal("3250000.00"))
                 .adjustmentReason("Bổ sung khoản hoàn cọc")
-                .proposedByAccountId(CLAN_HEAD_ACCOUNT_ID)
+                .proposedByAccountId(CALLER_ACCOUNT_ID)
                 .approvalStatus(LedgerAdjustmentStatus.Pending)
                 .createdAt(Instant.now().minus(5, ChronoUnit.MINUTES))
                 .build();
 
         ReviewLedgerAdjustmentRequest request = new ReviewLedgerAdjustmentRequest(
-                "LAR_SELF_01", true, null, null
+                "LAR_POS_01", true, null, null, "ClanHead@123"
         );
 
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
-        when(ledgerAdjustmentRequestRepository.findByIdForUpdate("LAR_SELF_01"))
-                .thenReturn(Optional.of(selfProposal));
+        when(ledgerAdjustmentRequestRepository.findByIdForUpdate("LAR_POS_01"))
+                .thenReturn(Optional.of(treasurerProposal));
         when(immutableLedgerRepository.findById(TX_ID)).thenReturn(Optional.of(originalLedger));
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(CLAN_HEAD_ACCOUNT_ID));
+        when(accountPasswordVerificationService.verifyActiveAccountPassword(CLAN_HEAD_ACCOUNT_ID, "ClanHead@123"))
+                .thenReturn(true);
         when(immutableLedgerRepository.acquireClanLedgerLock(CLAN_ID)).thenReturn(1);
         when(immutableLedgerRepository.findFirstByClanIdOrderByCreatedAtDescTransactionIdDesc(CLAN_ID))
                 .thenReturn(Optional.of(originalLedger));
@@ -478,7 +486,74 @@ class LedgerAdjustmentServiceImplTest {
         assertThat(response.ledgerEntry()).isNotNull();
         assertThat(response.ledgerEntry().runningBalance()).isEqualByComparingTo("123250000.00");
         assertThat(response.ledgerEntry().description())
-                .isEqualTo("Bù trừ giao dịch LDG_001 (LAR_SELF_01): Bổ sung khoản hoàn cọc");
+                .isEqualTo("Bù trừ giao dịch LDG_001 (LAR_POS_01): Bổ sung khoản hoàn cọc");
+    }
+
+    @Test
+    @DisplayName("US-59 (#269): Maker-Checker chặn Trưởng tộc tự phê duyệt đề xuất bù trừ do chính mình lập")
+    void reviewAdjustment_selfApproval_throwsBusinessRule() {
+        LedgerAdjustmentRequest selfProposal = LedgerAdjustmentRequest.builder()
+                .requestId("LAR_SELF_01")
+                .originalTransactionId(TX_ID)
+                .proposedAdjustmentAmount(new BigDecimal("3250000.00"))
+                .adjustmentReason("Bổ sung khoản hoàn cọc")
+                .proposedByAccountId(CLAN_HEAD_ACCOUNT_ID)
+                .approvalStatus(LedgerAdjustmentStatus.Pending)
+                .createdAt(Instant.now().minus(5, ChronoUnit.MINUTES))
+                .build();
+
+        ReviewLedgerAdjustmentRequest request = new ReviewLedgerAdjustmentRequest(
+                "LAR_SELF_01", true, null, null, "ClanHead@123"
+        );
+
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(ledgerAdjustmentRequestRepository.findByIdForUpdate("LAR_SELF_01"))
+                .thenReturn(Optional.of(selfProposal));
+        when(immutableLedgerRepository.findById(TX_ID)).thenReturn(Optional.of(originalLedger));
+        when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(CLAN_HEAD_ACCOUNT_ID));
+
+        assertThatThrownBy(() -> service.reviewAdjustment(request))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Maker-Checker");
+
+        verify(immutableLedgerRepository, never()).saveAndFlush(any());
+        verify(ledgerAdjustmentRequestRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("US-59 (#269): Thiếu hoặc sai mật khẩu xác nhận khi duyệt bù trừ -> ném BusinessRuleException")
+    void reviewAdjustment_missingOrWrongPassword_throwsBusinessRule() {
+        LedgerAdjustmentRequest pending = LedgerAdjustmentRequest.builder()
+                .requestId("LAR_PWD_01")
+                .originalTransactionId(TX_ID)
+                .proposedAdjustmentAmount(new BigDecimal("1000000.00"))
+                .adjustmentReason("Bổ sung")
+                .proposedByAccountId(CALLER_ACCOUNT_ID)
+                .approvalStatus(LedgerAdjustmentStatus.Pending)
+                .createdAt(Instant.now())
+                .build();
+
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(ledgerAdjustmentRequestRepository.findByIdForUpdate("LAR_PWD_01"))
+                .thenReturn(Optional.of(pending));
+        when(immutableLedgerRepository.findById(TX_ID)).thenReturn(Optional.of(originalLedger));
+        when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(CLAN_HEAD_ACCOUNT_ID));
+
+        assertThatThrownBy(() -> service.reviewAdjustment(
+                new ReviewLedgerAdjustmentRequest("LAR_PWD_01", true, null, null, "  ")))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Mật khẩu xác nhận");
+
+        when(accountPasswordVerificationService.verifyActiveAccountPassword(CLAN_HEAD_ACCOUNT_ID, "WrongPass"))
+                .thenReturn(false);
+        assertThatThrownBy(() -> service.reviewAdjustment(
+                new ReviewLedgerAdjustmentRequest("LAR_PWD_01", true, null, null, "WrongPass")))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("không chính xác");
+
+        verify(immutableLedgerRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -499,12 +574,14 @@ class LedgerAdjustmentServiceImplTest {
                 .thenReturn(Optional.of(largeNegative));
         when(immutableLedgerRepository.findById(TX_ID)).thenReturn(Optional.of(originalLedger));
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of("ACC_ADMIN"));
+        when(accountPasswordVerificationService.verifyActiveAccountPassword("ACC_ADMIN", "Admin@123"))
+                .thenReturn(true);
         when(immutableLedgerRepository.acquireClanLedgerLock(CLAN_ID)).thenReturn(1);
         when(immutableLedgerRepository.findFirstByClanIdOrderByCreatedAtDescTransactionIdDesc(CLAN_ID))
                 .thenReturn(Optional.of(originalLedger));
 
         ReviewLedgerAdjustmentRequest request = new ReviewLedgerAdjustmentRequest(
-                "LAR_NEG_01", true, null, null
+                "LAR_NEG_01", true, null, null, "Admin@123"
         );
 
         assertThatThrownBy(() -> service.reviewAdjustment(request))
@@ -673,6 +750,8 @@ class LedgerAdjustmentServiceImplTest {
                 .thenReturn(Optional.of(pendingRequest));
         when(immutableLedgerRepository.findById(TX_ID)).thenReturn(Optional.of(originalLedger));
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(CLAN_HEAD_ACCOUNT_ID));
+        when(accountPasswordVerificationService.verifyActiveAccountPassword(CLAN_HEAD_ACCOUNT_ID, "ClanHead@123"))
+                .thenReturn(true);
         when(immutableLedgerRepository.acquireClanLedgerLock(CLAN_ID)).thenReturn(1);
         when(immutableLedgerRepository.findFirstByClanIdOrderByCreatedAtDescTransactionIdDesc(CLAN_ID))
                 .thenReturn(Optional.of(originalLedger));
@@ -686,7 +765,7 @@ class LedgerAdjustmentServiceImplTest {
                 .when(notificationService).notify(any(NotificationCommand.class));
 
         ReviewLedgerAdjustmentResponse response = service.reviewAdjustment(
-                new ReviewLedgerAdjustmentRequest("LAR_NOTIF_ERR", true, null, null)
+                new ReviewLedgerAdjustmentRequest("LAR_NOTIF_ERR", true, null, null, "ClanHead@123")
         );
 
         assertThat(response.adjustmentRequest().approvalStatus()).isEqualTo(LedgerAdjustmentStatus.Approved);

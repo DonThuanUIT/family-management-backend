@@ -10,5 +10,10 @@ public enum AuditEntityType {
     MEMBER,
     EVENT,
     EVENT_PERSONNEL,
+    CLAN,
+    SECURITY,
+    BACKUP,
+    FINANCE_DISBURSEMENT,
+    LEDGER_ADJUSTMENT,
     CLAN_ASSET
 }

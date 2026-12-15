@@ -34,7 +34,7 @@ public class EventItemBenchmarkController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer', 'OrganizerMember')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN') or @eventSecurity.hasContextualReadRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer', 'OrganizerMember')")
     public ResponseEntity<ApiResponse<List<EventItemBenchmarkResponse>>> getBenchmarksByEvent(
             @PathVariable String eventId) {
         List<EventItemBenchmarkResponse> response = benchmarkService.getBenchmarksByEvent(eventId);

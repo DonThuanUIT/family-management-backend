@@ -1,5 +1,6 @@
 package com.familyfund.event.internal.anniversary;
 
+import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.DeathAnniversaryService;
@@ -48,6 +49,31 @@ public class DeathAnniversaryServiceImpl implements DeathAnniversaryService {
         TenantContext.clear();
 
         List<DeceasedMemberDto> candidates = genealogyQueryService.findAllDeceasedMembersWithAnniversary();
+        return runPass(candidates, referenceDay);
+    }
+
+    @Override
+    public int scanAndSendRemindersForClan(String clanId, LocalDate today) {
+        if (clanId == null || clanId.isBlank() || TenantContext.DEFAULT_CLAN_ID.equals(clanId.trim())) {
+            // No tenant to scope to: refuse rather than fall back to the cross-clan pass, which is exactly the
+            // behaviour issue #283 removed from the HTTP entry point.
+            throw new BusinessRuleException("Thiếu ngữ cảnh dòng họ (clanId) để chạy đối chiếu ngày giỗ");
+        }
+        LocalDate referenceDay = today != null ? today : LocalDate.now(zone());
+        TenantContext.setClanId(clanId.trim());
+
+        List<DeceasedMemberDto> candidates =
+                genealogyQueryService.findDeceasedMembersWithAnniversary(clanId.trim());
+        return runPass(candidates, referenceDay);
+    }
+
+    /**
+     * One reminder pass over an already-resolved candidate list.
+     *
+     * <p>Shared by the cross-clan cron pass and the clan-scoped manual pass so both behave identically — the only
+     * difference is which members they were handed.</p>
+     */
+    private int runPass(List<DeceasedMemberDto> candidates, LocalDate referenceDay) {
         if (candidates.isEmpty()) {
             log.debug("US-40 scan {}: no deceased member with a lunar anniversary", referenceDay);
             return 0;

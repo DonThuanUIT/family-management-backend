@@ -111,6 +111,25 @@ class AnnualFundFlowReportIntegrationTest {
                 "Chi sửa mái từ đường");
         insertLedger("LDG_71_6", "AdjustmentTransaction", null, "-500000.00", "5000000.00", "2026-09-12T02:00:00Z",
                 "Bù trừ sai sót ghi sổ");
+
+        // US-71 (#287): sealing 2025 in early 2026 must mark audit_year 2025 (not 2026) as sealed.
+        entityManager.createNativeQuery("""
+                        INSERT INTO ledger_annual_audits (
+                            audit_id, clan_id, audit_year, next_period_year, audit_date,
+                            system_balance, actual_balance, discrepancy_amount, audit_status,
+                            closing_transaction_id, opening_balance_next_period, auditor_account_id, created_at
+                        ) VALUES (
+                            'AUD_71_2025', :clan, 2025, 2026, :auditDate,
+                            3000000.00, 3000000.00, 0.00, 'Matched',
+                            'LDG_71_3', 3000000.00, :auditor, :auditDate
+                        )
+                        """)
+                .setParameter("clan", CLAN)
+                .setParameter("auditDate", java.sql.Timestamp.from(Instant.parse("2026-01-02T02:00:00Z")))
+                .setParameter("auditor", HEAD_ACCOUNT)
+                .executeUpdate();
+        entityManager.flush();
+        entityManager.clear();
     }
 
     private void insertLedger(String transactionId, String type, String eventId, String amount, String runningBalance,
@@ -181,14 +200,14 @@ class AnnualFundFlowReportIntegrationTest {
                 .andExpect(jsonPath("$.data.years[0].eventSurplusTotal").value(5000000.00))
                 .andExpect(jsonPath("$.data.years[0].commonFundExpense").value(2000000.00))
                 .andExpect(jsonPath("$.data.years[0].closingBalance").value(3000000.00))
-                .andExpect(jsonPath("$.data.years[0].sealed").value(false))
+                .andExpect(jsonPath("$.data.years[0].sealed").value(true))
                 .andExpect(jsonPath("$.data.years[1].year").value(2026))
                 .andExpect(jsonPath("$.data.years[1].openingBalance").value(3000000.00))
                 .andExpect(jsonPath("$.data.years[1].eventSurplusTotal").value(4000000.00))
                 .andExpect(jsonPath("$.data.years[1].commonFundExpense").value(1500000.00))
                 .andExpect(jsonPath("$.data.years[1].adjustmentTotal").value(-500000.00))
                 .andExpect(jsonPath("$.data.years[1].closingBalance").value(5000000.00))
-                .andExpect(jsonPath("$.data.years[1].sealed").value(true))
+                .andExpect(jsonPath("$.data.years[1].sealed").value(false))
                 .andExpect(jsonPath("$.data.years[1].eventCount").value(1));
     }
 

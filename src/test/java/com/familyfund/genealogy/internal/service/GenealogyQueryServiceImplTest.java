@@ -281,6 +281,33 @@ class GenealogyQueryServiceImplTest {
         assertThat(genealogyQueryService.getMemberIdsByBranch(CLAN_A, "   ")).isEmpty();
     }
 
+    // ------------------------------------------------------------------ US-40 candidates (issue #283)
+
+    @Test
+    @DisplayName("US-40 candidates include deceased placeholders — unclaimed profiles still have a giỗ (#283)")
+    void anniversaryCandidatesIncludePlaceholders() {
+        FamilyBranch branch = FamilyBranch.builder().branchId("BR_001").clanId(CLAN_A).build();
+        Member claimed = Member.builder()
+                .memberId("MEM_CLAIMED").fullName("Cụ Tổ Đã Nhận").status("Deceased")
+                .deathDateLunar("15/02 Giáp Thìn").isPlaceholder(false).branch(branch).build();
+        // the founding ancestor created at clan bootstrap is a placeholder with a real lunar death date
+        Member placeholder = Member.builder()
+                .memberId("MEM_PLACEHOLDER").fullName("Cụ Tổ Khai Thiên").status("Deceased")
+                .deathDateLunar("10/08 Ất Tỵ").isPlaceholder(true).branch(branch).build();
+        Member living = Member.builder()
+                .memberId("MEM_LIVING").fullName("Còn Sống").status("Living").branch(branch).build();
+        Member noLunar = Member.builder()
+                .memberId("MEM_NO_LUNAR").fullName("Thiếu Ngày Âm").status("Deceased")
+                .isPlaceholder(true).branch(branch).build();
+
+        when(memberRepository.findByBranch_ClanId(CLAN_A))
+                .thenReturn(List.of(claimed, placeholder, living, noLunar));
+
+        assertThat(genealogyQueryService.findDeceasedMembersWithAnniversary(CLAN_A))
+                .extracting(com.familyfund.genealogy.api.dto.DeceasedMemberDto::memberId)
+                .containsExactly("MEM_CLAIMED", "MEM_PLACEHOLDER");
+    }
+
     @Test
     @DisplayName("getClanBankingInfo returns clan banking details when clan exists")
     void testGetClanBankingInfo_Success() {

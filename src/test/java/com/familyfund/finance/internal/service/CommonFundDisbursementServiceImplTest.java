@@ -460,6 +460,40 @@ class CommonFundDisbursementServiceImplTest {
         assertThat(ok.ledgerEntry().transactionId()).isEqualTo("LDG0002NOTIF");
     }
 
+    @Test
+    @DisplayName("reviewDisbursement: Maker-Checker chặn Trưởng tộc tự phê duyệt đề xuất do chính mình lập")
+    void reviewDisbursement_selfApproval_throwsBusinessRule() {
+        CommonFundDisbursementRequest selfProposal = CommonFundDisbursementRequest.builder()
+                .requestId("CFD_SELF_01")
+                .clanId(CLAN_ID)
+                .title("Tu sửa nhà thờ")
+                .category(CommonFundExpenseCategory.TempleMaintenance)
+                .amount(new BigDecimal("5000000.00"))
+                .purpose("Thử tự duyệt")
+                .proposedByAccountId(ACC_HEAD)
+                .approvalStatus(CommonFundDisbursementStatus.Pending)
+                .createdAt(Instant.now().minus(5, ChronoUnit.MINUTES))
+                .build();
+
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(ACC_HEAD));
+        when(accountPasswordVerificationService.verifyActiveAccountPassword(ACC_HEAD, "ClanHead@123"))
+                .thenReturn(true);
+        when(disbursementRepository.findByIdForUpdate("CFD_SELF_01")).thenReturn(Optional.of(selfProposal));
+
+        ReviewCommonFundDisbursementRequest review = new ReviewCommonFundDisbursementRequest(
+                "CFD_SELF_01", true, "ClanHead@123", null, null
+        );
+
+        assertThatThrownBy(() -> service.reviewDisbursement("CFD_SELF_01", review))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Maker-Checker");
+
+        verify(immutableLedgerRepository, never()).saveAndFlush(any());
+        verify(disbursementRepository, never()).save(any());
+    }
+
     private static CommonFundDisbursementRequest buildPendingRequest(String requestId, BigDecimal amount) {
         return CommonFundDisbursementRequest.builder()
                 .requestId(requestId)

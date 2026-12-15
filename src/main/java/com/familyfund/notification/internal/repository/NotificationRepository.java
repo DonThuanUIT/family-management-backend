@@ -42,6 +42,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Stri
     long countByRecipientAccountIdAndClanIdAndCategoryAndIsReadFalse(
             String recipientAccountId, String clanId, NotificationCategory category);
 
+    long countByRecipientAccountIdAndClanIdAndCategory(
+            String recipientAccountId, String clanId, NotificationCategory category);
+
     /**
      * Marks every unread notification of one account as read (optionally limited to one category).
      *

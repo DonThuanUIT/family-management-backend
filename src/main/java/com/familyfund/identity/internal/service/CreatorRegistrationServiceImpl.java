@@ -16,8 +16,9 @@ import com.familyfund.identity.internal.entity.UserAccount;
 import com.familyfund.identity.internal.repository.SystemRoleRepository;
 import com.familyfund.identity.internal.repository.UserAccountRepository;
 import com.familyfund.identity.internal.util.AccountIdGenerator;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +30,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class CreatorRegistrationServiceImpl implements CreatorRegistrationService {
 
     public static final String ROLE_CLAN_HEAD = "ROLE_CLAN_HEAD";
@@ -40,6 +40,49 @@ public class CreatorRegistrationServiceImpl implements CreatorRegistrationServic
     private final PasswordEncoder passwordEncoder;
     private final AccountIdGenerator accountIdGenerator;
     private final EmailOtpService emailOtpService;
+    private final RegistrationOtpService registrationOtpService;
+
+    @Value("${app.otp.require-creator-registration-otp:true}")
+    private boolean requireCreatorRegistrationOtp = true;
+
+    public CreatorRegistrationServiceImpl(
+            UserAccountRepository userAccountRepository,
+            SystemRoleRepository systemRoleRepository,
+            GenealogyBootstrapService genealogyBootstrapService,
+            PasswordEncoder passwordEncoder,
+            AccountIdGenerator accountIdGenerator) {
+        this(userAccountRepository, systemRoleRepository, genealogyBootstrapService,
+                passwordEncoder, accountIdGenerator, null, null);
+    }
+
+    public CreatorRegistrationServiceImpl(
+            UserAccountRepository userAccountRepository,
+            SystemRoleRepository systemRoleRepository,
+            GenealogyBootstrapService genealogyBootstrapService,
+            PasswordEncoder passwordEncoder,
+            AccountIdGenerator accountIdGenerator,
+            RegistrationOtpService registrationOtpService) {
+        this(userAccountRepository, systemRoleRepository, genealogyBootstrapService,
+                passwordEncoder, accountIdGenerator, null, registrationOtpService);
+    }
+
+    @Autowired
+    public CreatorRegistrationServiceImpl(
+            UserAccountRepository userAccountRepository,
+            SystemRoleRepository systemRoleRepository,
+            GenealogyBootstrapService genealogyBootstrapService,
+            PasswordEncoder passwordEncoder,
+            AccountIdGenerator accountIdGenerator,
+            EmailOtpService emailOtpService,
+            RegistrationOtpService registrationOtpService) {
+        this.userAccountRepository = userAccountRepository;
+        this.systemRoleRepository = systemRoleRepository;
+        this.genealogyBootstrapService = genealogyBootstrapService;
+        this.passwordEncoder = passwordEncoder;
+        this.accountIdGenerator = accountIdGenerator;
+        this.emailOtpService = emailOtpService;
+        this.registrationOtpService = registrationOtpService;
+    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -53,6 +96,7 @@ public class CreatorRegistrationServiceImpl implements CreatorRegistrationServic
         if (cleanEmail != null && userAccountRepository.existsByEmail(cleanEmail)) {
             throw new BadRequestException("Địa chỉ email '" + cleanEmail + "' đã được đăng ký tài khoản");
         }
+        boolean verifiedByEmailOtp = false;
         String cleanOtp = cleanString(request.emailOtp());
         if (cleanOtp != null && emailOtpService != null) {
             if (cleanEmail == null) {
@@ -62,6 +106,18 @@ public class CreatorRegistrationServiceImpl implements CreatorRegistrationServic
                     cleanEmail,
                     cleanOtp,
                     EmailOtpVerification.PURPOSE_REGISTER_CREATOR
+            );
+            verifiedByEmailOtp = true;
+        }
+
+        boolean hasOtpPayload = (request.otpChallengeId() != null && !request.otpChallengeId().isBlank())
+                || (request.otpCode() != null && !request.otpCode().isBlank());
+        if (!verifiedByEmailOtp && registrationOtpService != null && (requireCreatorRegistrationOtp || hasOtpPayload)) {
+            registrationOtpService.verifyAndConsume(
+                    request.otpChallengeId(),
+                    cleanPhone,
+                    cleanEmail,
+                    request.otpCode()
             );
         }
 

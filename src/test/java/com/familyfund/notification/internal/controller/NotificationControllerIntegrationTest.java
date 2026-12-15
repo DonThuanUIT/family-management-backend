@@ -314,12 +314,25 @@ class NotificationControllerIntegrationTest {
                 .andExpect(status().isCreated());
 
         mockMvc.perform(delete(PATH + "/device-tokens")
-                        .param("fcmToken", "fcm-it-token-3")
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN)
-                        .with(authentication(auth(ACCOUNT))))
+                        .with(authentication(auth(ACCOUNT)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fcmToken\":\"fcm-it-token-3\"}"))
                 .andExpect(status().isOk());
 
         assertThat(deviceTokenRepository.findByFcmToken("fcm-it-token-3").orElseThrow().getIsActive()).isFalse();
+    }
+
+    @Test
+    @DisplayName("DELETE /api/v1/notifications/device-tokens - 400 when fcmToken is blank")
+    void unregisterDeviceTokenRejectsBlankToken() throws Exception {
+        mockMvc.perform(delete(PATH + "/device-tokens")
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                        .with(authentication(auth(ACCOUNT)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fcmToken\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
     }
 
     // ------------------------------------------------------------------ push payload

@@ -85,7 +85,7 @@ public class ClanAssetServiceImpl implements ClanAssetService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @Audited(action = AuditAction.UPDATE, entityType = AuditEntityType.CLAN_ASSET, entityId = "#assetId", description = "Kiểm kê tài sản dòng họ")
+    @Audited(action = AuditAction.UPDATE, entityType = AuditEntityType.CLAN_ASSET, entityId = "#assetId", description = "Kiểm kê tài sản chung của dòng họ")
     public AuditClanAssetResultResponse auditAsset(String assetId, AuditClanAssetRequest request) {
         String clanId = TenantContext.getClanId();
         if (clanId == null || clanId.isBlank()) {

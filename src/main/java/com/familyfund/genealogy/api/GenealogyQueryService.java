@@ -97,6 +97,16 @@ public interface GenealogyQueryService {
     List<String> getMemberIdsByBranch(String clanId, String branchId);
 
     /**
+     * Retrieves all member IDs belonging to a specific branch within a clan, including placeholder and deceased
+     * members (for historical reports such as US-68 and contribution history).
+     *
+     * @param clanId   ID of the clan
+     * @param branchId ID of the branch
+     * @return list of all member IDs in the branch
+     */
+    List<String> getAllMemberIdsByBranch(String clanId, String branchId);
+
+    /**
      * Finds branch summary details by branch ID and clan ID.
      */
     Optional<BranchSummaryDto> findBranchByIdAndClanId(String branchId, String clanId);

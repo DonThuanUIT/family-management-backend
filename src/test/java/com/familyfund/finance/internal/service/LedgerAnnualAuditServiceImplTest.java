@@ -370,6 +370,13 @@ class LedgerAnnualAuditServiceImplTest {
                 new AnnualLedgerAuditRequest(new BigDecimal("100000000.00"), 2026, null, null, null)))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("US-60");
+
+        // 5. Future audit year -> 400 BusinessRuleException (#269)
+        int futureYear = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).getYear() + 1;
+        assertThatThrownBy(() -> service.performAnnualAudit(
+                new AnnualLedgerAuditRequest(new BigDecimal("100000000.00"), futureYear, null, null, null)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("tương lai");
     }
 
     @Test
