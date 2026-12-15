@@ -63,7 +63,7 @@ public class TaskServiceImpl implements TaskService {
 
         // Deadline validation: must be in the future AND before event time
         if (request.deadline() == null || !request.deadline().isAfter(now)) {
-            throw new BadRequestException("Hạn chót công việc phải là thời điểm trong tương lai");
+            throw new BadRequestException("Hãy chọn hạn hoàn thành sau thời điểm hiện tại.");
         }
         if (event.getEventDatetime() != null && !request.deadline().isBefore(event.getEventDatetime())) {
             throw new BusinessRuleException("Hạn chót công việc phải trước thời gian diễn ra sự kiện");
@@ -161,7 +161,7 @@ public class TaskServiceImpl implements TaskService {
         String assignedBranchId = normalizeIdentifier(request.assignedBranchId());
 
         if (assignedMemberId == null && assignedBranchId == null) {
-            throw new BadRequestException("Phải chỉ định ít nhất cá nhân hoặc nhánh gia đình phụ trách");
+            throw new BadRequestException("Hãy chọn người hoặc nhánh gia đình phụ trách công việc.");
         }
 
         String memberName = null;
