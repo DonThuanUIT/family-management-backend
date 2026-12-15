@@ -131,6 +131,7 @@ class TaskServiceImplTest {
             );
 
             when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
+            when(genealogyQueryService.getMemberIdsByBranch(CLAN_ID, BRANCH_ID)).thenReturn(java.util.List.of(MEMBER_ID));
             when(genealogyQueryService.findMemberSummary(MEMBER_ID)).thenReturn(
                     Optional.of(new MemberSummaryDto(MEMBER_ID, "Nguyễn Văn An", CLAN_ID, BRANCH_ID))
             );
@@ -292,6 +293,7 @@ class TaskServiceImplTest {
 
             when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
             when(eventTaskRepository.findForUpdate(TASK_ID, CLAN_ID)).thenReturn(Optional.of(unassignedTask));
+            when(genealogyQueryService.getMemberIdsByBranch(CLAN_ID, BRANCH_ID)).thenReturn(java.util.List.of(MEMBER_ID));
             when(genealogyQueryService.findMemberSummary(MEMBER_ID)).thenReturn(
                     Optional.of(new MemberSummaryDto(MEMBER_ID, "Nguyễn Văn An", CLAN_ID, BRANCH_ID))
             );
@@ -476,5 +478,33 @@ class TaskServiceImplTest {
             assertThrows(ResourceNotFoundException.class, () -> taskService.getTaskDetail(EVENT_ID, "TSK_UNKNOWN"));
         }
     }
-}
 
+    @Test
+    void planningClosesAtTheExactStart() {
+        Instant start = activeEvent.getEventDatetime();
+        TaskServiceImpl.requirePlanningWindow(activeEvent, start.minusNanos(1));
+        assertThrows(BusinessRuleException.class, () -> TaskServiceImpl.requirePlanningWindow(activeEvent, start));
+        assertThrows(BusinessRuleException.class, () -> TaskServiceImpl.requirePlanningWindow(activeEvent, start.plusSeconds(1)));
+    }
+
+    @Test
+    void startedEventsBlockBothEntryPointsEvenWithFutureDate() {
+        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
+        for (EventStatus status : java.util.List.of(EventStatus.Ongoing, EventStatus.Ended, EventStatus.Closed)) {
+            activeEvent.setStatus(status);
+            assertThrows(BusinessRuleException.class, () -> taskService.createTask(EVENT_ID,
+                    new CreateTaskRequest("Test", null, BigDecimal.ZERO, Instant.now().plusSeconds(60), null, null)));
+            assertThrows(BusinessRuleException.class, () -> taskService.assignTask(EVENT_ID, TASK_ID,
+                    new AssignTaskRequest(BRANCH_ID, MEMBER_ID)));
+        }
+    }
+
+    @Test
+    void rejectsMemberOutsideLivingNonPlaceholderList() {
+        when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
+        when(genealogyQueryService.findMemberSummary(MEMBER_ID)).thenReturn(
+                Optional.of(new MemberSummaryDto(MEMBER_ID, "Test", CLAN_ID, BRANCH_ID)));
+        assertThrows(BusinessRuleException.class, () -> taskService.createTask(EVENT_ID,
+                new CreateTaskRequest("Test", null, BigDecimal.ZERO, Instant.now().plusSeconds(60), null, MEMBER_ID)));
+    }
+}
