@@ -20,7 +20,6 @@ import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -275,14 +274,10 @@ public class BackupServiceImpl implements BackupService {
     }
 
     private void persistBackupFailure(DatabaseBackupRun run) {
-        try {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            statusPersister.markBackupFailedInCurrentTx(run);
+        } else {
             statusPersister.markBackupFailedRequiresNew(run);
-        } catch (DataIntegrityViolationException fkEx) {
-            if (TransactionSynchronizationManager.isActualTransactionActive()) {
-                statusPersister.markBackupFailedInCurrentTx(run);
-            } else {
-                throw fkEx;
-            }
         }
     }
 

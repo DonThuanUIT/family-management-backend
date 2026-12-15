@@ -17,7 +17,6 @@ import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -183,14 +182,10 @@ public class DisasterRecoveryServiceImpl implements DisasterRecoveryService {
     }
 
     private void persistRecoveryFailure(DatabaseRecoveryRun run) {
-        try {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            statusPersister.markRecoveryFailedInCurrentTx(run);
+        } else {
             statusPersister.markRecoveryFailedRequiresNew(run);
-        } catch (DataIntegrityViolationException fkEx) {
-            if (TransactionSynchronizationManager.isActualTransactionActive()) {
-                statusPersister.markRecoveryFailedInCurrentTx(run);
-            } else {
-                throw fkEx;
-            }
         }
     }
 
