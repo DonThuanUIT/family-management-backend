@@ -205,6 +205,29 @@ class BranchJoinRequestServiceTest {
     }
 
     @Test
+    @DisplayName("Submit join request rejects generation <= branch level when target branch has representative")
+    void submitJoinRequest_BranchWithRepresentative_RejectsSameOrLowerGeneration() {
+        SubmitJoinRequest request = requestBuilder
+                .targetBranchId("BR_CHI2")
+                .proposedGeneration(2)
+                .build();
+
+        when(invitationCodeRepository.findByInviteCodeAndIsActiveTrue(INVITE_CODE)).thenReturn(Optional.of(mockInvitation));
+        when(userAccountRepository.existsByPhoneNumber("0912345678")).thenReturn(false);
+        when(userAccountRepository.existsByEmail("test.user@familyfund.vn")).thenReturn(false);
+        when(genealogyQueryService.existsBranch(CLAN_ID, "BR_CHI2")).thenReturn(true);
+        when(genealogyQueryService.findBranchByIdAndClanId("BR_CHI2", CLAN_ID)).thenReturn(Optional.of(
+                new com.familyfund.genealogy.api.dto.BranchSummaryDto(
+                        "BR_CHI2", CLAN_ID, "Chi 2 - Nhánh Giáp", 2, "MEM_REP_2", "Nguyễn Văn An"
+                )
+        ));
+
+        assertThrows(BadRequestException.class,
+                () -> branchJoinRequestService.submitJoinRequest(INVITE_CODE, request));
+        verify(branchJoinRequestRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("Submit join request for NewChildBranch should require proposedNewBranchName")
     void submitJoinRequest_NewChildBranch_Success() {
         SubmitJoinRequest request = requestBuilder

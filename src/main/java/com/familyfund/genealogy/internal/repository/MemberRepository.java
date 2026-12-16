@@ -56,6 +56,15 @@ public interface MemberRepository extends JpaRepository<Member, String> {
     int updateDemographics(String clanId, String memberId, String branchId, String fullName,
                            LocalDate dateOfBirth, String gender, Integer generation);
 
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Member m SET m.fullName = :fullName, m.dateOfBirth = :dateOfBirth,
+              m.gender = :gender, m.generation = :generation, m.parentMemberId = :parentMemberId
+            WHERE m.memberId = :memberId AND m.branch.clanId = :clanId AND m.branch.branchId = :branchId
+            """)
+    int updateDemographicsWithParent(String clanId, String memberId, String branchId, String fullName,
+                                     LocalDate dateOfBirth, String gender, Integer generation, String parentMemberId);
+
     /**
      * Every member whose life status is {@code Deceased} and who carries a lunar anniversary string — the input of
      * the daily death-anniversary job (US-40) and of the "upcoming anniversaries" API.

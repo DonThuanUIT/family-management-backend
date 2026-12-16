@@ -117,6 +117,22 @@ public class BranchJoinRequestServiceImpl implements BranchJoinRequestService {
             throw new BadRequestException("Đời thứ đề xuất phải lớn hơn hoặc bằng 1");
         }
 
+        genealogyQueryService.findBranchByIdAndClanId(targetBranchId, clanId).ifPresent(branch -> {
+            if (branch.generationLevel() == null) {
+                return;
+            }
+            boolean hasRepresentative = branch.representativeMemberId() != null
+                    && !branch.representativeMemberId().isBlank();
+            int minGeneration = (request.proposalType() == ProposalType.NewChildBranch || hasRepresentative)
+                    ? branch.generationLevel() + 1
+                    : branch.generationLevel();
+            if (request.proposedGeneration() < minGeneration) {
+                throw new BadRequestException(
+                        "Nhánh " + branch.branchName() + " (Đời " + branch.generationLevel()
+                                + ") yêu cầu chọn từ Đời thứ " + minGeneration + " trở xuống");
+            }
+        });
+
         String proposedNewBranchName = null;
         if (request.proposalType() == ProposalType.NewChildBranch) {
             if (request.proposedNewBranchName() == null || request.proposedNewBranchName().trim().isBlank()) {

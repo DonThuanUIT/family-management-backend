@@ -112,6 +112,7 @@ public class PositionLinkServiceImpl implements PositionLinkService {
                 .generation(request.generation())
                 .status("Living")
                 .deathDateLunar(null)
+                .parentMemberId(request.parentMemberId())
                 .build());
 
         // 5. Bind exactly one one-time code to that position. target_member_id is UNIQUE, so a position can never

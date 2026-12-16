@@ -256,6 +256,52 @@ class MemberServiceImplTest {
         }
 
         @Test
+        @DisplayName("Branch with existing representative rejects member at same generation level")
+        void generationEqualToRepBranchLevel_Rejected() {
+            FamilyBranch staffedBranch = FamilyBranch.builder()
+                    .branchId(MY_BRANCH)
+                    .clanId(CLAN)
+                    .branchName("Chi 2 - Nhánh Giáp")
+                    .generationLevel(2)
+                    .representative(Member.builder().memberId("MEM_REP_01").fullName("Trưởng Chi 2").build())
+                    .build();
+            when(branchRepository.findByClanIdAndBranchId(CLAN, MY_BRANCH)).thenReturn(Optional.of(staffedBranch));
+
+            CreateMemberRequest sameLevel = CreateMemberRequest.builder()
+                    .fullName("Cùng Đời 2").gender("Male").generation(2).build();
+            assertThrows(InvalidGenerationException.class, () -> memberService.createMember(MY_BRANCH, sameLevel));
+            verify(memberRepository, never()).saveAndFlush(any());
+
+            CreateMemberRequest descendantLevel = CreateMemberRequest.builder()
+                    .fullName("Hậu Duệ Đời 3").gender("Male").generation(3).build();
+            MemberResponse created = memberService.createMember(MY_BRANCH, descendantLevel);
+            assertEquals(3, created.generation());
+        }
+
+        @Test
+        @DisplayName("Optional parentMemberId requires child generation == parent.generation + 1")
+        void createMemberWithParent_EnforcesParentGenerationPlusOne() {
+            Member parent = Member.builder()
+                    .memberId("MEM_PARENT_01")
+                    .fullName("Nguyễn Văn An")
+                    .generation(2)
+                    .branch(branch(MY_BRANCH))
+                    .build();
+            when(memberRepository.findByBranch_ClanIdAndMemberId(CLAN, "MEM_PARENT_01"))
+                    .thenReturn(Optional.of(parent));
+
+            CreateMemberRequest mismatch = CreateMemberRequest.builder()
+                    .fullName("Con sai đời").gender("Male").generation(4).parentMemberId("MEM_PARENT_01").build();
+            assertThrows(InvalidGenerationException.class, () -> memberService.createMember(MY_BRANCH, mismatch));
+            verify(memberRepository, never()).saveAndFlush(any());
+
+            CreateMemberRequest validChild = CreateMemberRequest.builder()
+                    .fullName("Con đúng đời").gender("Male").generation(3).parentMemberId("MEM_PARENT_01").build();
+            MemberResponse saved = memberService.createMember(MY_BRANCH, validChild);
+            assertEquals("MEM_PARENT_01", saved.parentMemberId());
+        }
+
+        @Test
         @DisplayName("Duplicate profile (same name/gender/generation/DOB in clan) is rejected with 409")
         void duplicateProfile_Rejected() {
             when(memberRepository.existsByBranch_ClanIdAndFullNameIgnoreCaseAndGenderAndGenerationAndDateOfBirth(

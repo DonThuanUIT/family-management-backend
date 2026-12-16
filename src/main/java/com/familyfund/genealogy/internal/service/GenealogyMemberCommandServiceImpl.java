@@ -53,9 +53,13 @@ public class GenealogyMemberCommandServiceImpl implements GenealogyMemberCommand
                 .orElseThrow(() -> new ResourceNotFoundException("Nhánh gia phả", "branchId", command.branchId()));
 
         Integer branchLevel = branch.getGenerationLevel();
-        if (command.generation() == null || (branchLevel != null && command.generation() < branchLevel)) {
+        Integer minGeneration = null;
+        if (branchLevel != null) {
+            minGeneration = branch.getRepresentative() != null ? branchLevel + 1 : branchLevel;
+        }
+        if (command.generation() == null || (minGeneration != null && command.generation() < minGeneration)) {
             throw new BadRequestException("Đời thứ đề xuất (" + command.generation()
-                    + ") phải lớn hơn hoặc bằng đời thứ của chi nhánh (" + branchLevel + ")");
+                    + ") phải từ Đời " + minGeneration + " trở xuống của chi nhánh");
         }
 
         String memberId = memberIdGenerator.generate();
@@ -160,6 +164,7 @@ public class GenealogyMemberCommandServiceImpl implements GenealogyMemberCommand
                 .generation(command.generation())
                 .status(command.status())
                 .deathDateLunar(command.deathDateLunar())
+                .parentMemberId(command.parentMemberId())
                 .build());
 
         log.info("Đã tạo hồ sơ ảo (placeholder) cho vị trí lá: memberId={}, branchId={}, clanId={}",
@@ -177,7 +182,8 @@ public class GenealogyMemberCommandServiceImpl implements GenealogyMemberCommand
                 created.branchName(),
                 created.clanId(),
                 created.isPlaceholder(),
-                created.createdAt()
+                created.createdAt(),
+                created.parentMemberId()
         );
     }
 

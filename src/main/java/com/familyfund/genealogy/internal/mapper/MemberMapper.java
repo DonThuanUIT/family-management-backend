@@ -24,5 +24,6 @@ public interface MemberMapper {
     @Mapping(target = "clanId", source = "entity.branch.clanId")
     @Mapping(target = "isPlaceholder", source = "entity.isPlaceholder")
     @Mapping(target = "createdAt", source = "entity.createdAt")
+    @Mapping(target = "parentMemberId", source = "entity.parentMemberId")
     MemberResponse toResponse(Member entity);
 }

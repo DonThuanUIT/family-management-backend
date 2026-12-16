@@ -29,5 +29,19 @@ public record CreateVirtualMemberCommand(
         String gender,
         Integer generation,
         String status,
-        String deathDateLunar
-) {}
+        String deathDateLunar,
+        String parentMemberId
+) {
+    public CreateVirtualMemberCommand(
+            String clanId,
+            String branchId,
+            String fullName,
+            LocalDate dateOfBirth,
+            String gender,
+            Integer generation,
+            String status,
+            String deathDateLunar
+    ) {
+        this(clanId, branchId, fullName, dateOfBirth, gender, generation, status, deathDateLunar, null);
+    }
+}

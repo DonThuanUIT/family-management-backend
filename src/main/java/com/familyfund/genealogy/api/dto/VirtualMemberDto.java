@@ -23,5 +23,24 @@ public record VirtualMemberDto(
         String branchName,
         String clanId,
         Boolean isPlaceholder,
-        Instant createdAt
-) {}
+        Instant createdAt,
+        String parentMemberId
+) {
+    public VirtualMemberDto(
+            String memberId,
+            String fullName,
+            LocalDate dateOfBirth,
+            String gender,
+            Integer generation,
+            String status,
+            String deathDateLunar,
+            String branchId,
+            String branchName,
+            String clanId,
+            Boolean isPlaceholder,
+            Instant createdAt
+    ) {
+        this(memberId, fullName, dateOfBirth, gender, generation, status, deathDateLunar, branchId, branchName, clanId,
+                isPlaceholder, createdAt, null);
+    }
+}

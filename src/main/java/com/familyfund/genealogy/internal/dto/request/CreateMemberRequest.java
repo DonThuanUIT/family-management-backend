@@ -51,15 +51,22 @@ public record CreateMemberRequest(
         String deathDateLunar,
         @Pattern(regexp = "0[35789][0-9]{8}", message = "Số điện thoại phải có 10 chữ số hợp lệ")
         String phoneNumber,
-        @jakarta.validation.constraints.Email(message="Email không hợp lệ") @Size(max = 100, message="Email không được vượt quá 100 ký tự") String email
+        @jakarta.validation.constraints.Email(message="Email không hợp lệ") @Size(max = 100, message="Email không được vượt quá 100 ký tự") String email,
+        @Size(max = 20, message = "Parent member ID must not exceed 20 characters")
+        String parentMemberId
 ) {
     public CreateMemberRequest {
         phoneNumber = phoneNumber == null || phoneNumber.isBlank() ? null : phoneNumber.trim();
         email = email == null || email.isBlank() ? null : email.trim();
+        parentMemberId = parentMemberId == null || parentMemberId.isBlank() ? null : parentMemberId.trim();
     }
     public CreateMemberRequest(String fullName, LocalDate dateOfBirth, String gender,
             Integer generation, String status, String deathDateLunar) {
-        this(fullName, dateOfBirth, gender, generation, status, deathDateLunar, null, null);
+        this(fullName, dateOfBirth, gender, generation, status, deathDateLunar, null, null, null);
+    }
+    public CreateMemberRequest(String fullName, LocalDate dateOfBirth, String gender,
+            Integer generation, String status, String deathDateLunar, String phoneNumber, String email) {
+        this(fullName, dateOfBirth, gender, generation, status, deathDateLunar, phoneNumber, email, null);
     }
     @Override public String toString() { return "CreateMemberRequest[redacted]"; }
 }
