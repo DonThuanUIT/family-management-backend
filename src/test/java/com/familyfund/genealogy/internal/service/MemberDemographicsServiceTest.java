@@ -83,4 +83,18 @@ class MemberDemographicsServiceTest {
     @Test void concurrentBranchChangeIsConflict() {
         assertThrows(DuplicateResourceException.class, () -> service.updateDemographics("M", request));
     }
+    @Test void rejectsSelfParentAndValidatesParentGenerationPlusOne() {
+        assertThrows(BadRequestException.class, () -> service.updateDemographics("M",
+                new UpdateMemberDemographicsRequest("New Name", null, "Male", 3, "M", true)));
+
+        Member parent = Member.builder().memberId("P1").generation(2)
+                .branch(member.getBranch()).build();
+        when(members.findByBranch_ClanIdAndMemberId("C", "P1")).thenReturn(Optional.of(parent));
+        assertThrows(InvalidGenerationException.class, () -> service.updateDemographics("M",
+                new UpdateMemberDemographicsRequest("New Name", null, "Male", 4, "P1", true)));
+
+        when(members.updateDemographicsWithParent("C", "M", "B", "New Name", null, "Male", 3, "P1")).thenReturn(1);
+        service.updateDemographics("M", new UpdateMemberDemographicsRequest("New Name", null, "Male", 3, "P1", true));
+        verify(members).updateDemographicsWithParent("C", "M", "B", "New Name", null, "Male", 3, "P1");
+    }
 }
