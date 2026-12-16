@@ -60,6 +60,7 @@ public class EventQueryServiceImpl implements EventQueryService {
     @Transactional(readOnly = true)
     public Set<EventRole> getMemberRolesInEvent(String eventId, String memberId) {
         return eventPersonnelRepository.findAllByEventIdAndMemberId(eventId, memberId).stream()
+                .filter(p -> !Boolean.TRUE.equals(p.getIsReadOnly()))
                 .map(EventPersonnel::getEventRole)
                 .collect(Collectors.toSet());
     }

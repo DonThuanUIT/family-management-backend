@@ -49,7 +49,7 @@ public class SettlementController {
      * và gửi thông báo cho Thủ quỹ (US-54) - Hỗ trợ Content-Type: application/json.
      */
     @PostMapping(value = "/submit-receipts", consumes = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> submitReceiptsJson(
             @Valid @RequestBody SubmitReceiptsRequest request) {
         SettlementResponse response = settlementService.submitReceipts(request);
@@ -62,7 +62,7 @@ public class SettlementController {
      * và gửi thông báo cho Thủ quỹ (US-54) - Hỗ trợ Content-Type: multipart/form-data.
      */
     @PostMapping(value = "/submit-receipts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> submitReceiptsMultipart(
             @RequestParam("advanceVoucherId") String advanceVoucherId,
             @RequestParam("actualExpenseAmount") BigDecimal actualExpenseAmount,
@@ -105,7 +105,7 @@ public class SettlementController {
      * tự động sinh EXPENSE_SETTLEMENT_VOUCHER và cập nhật trạng thái đã tất toán (US-12).
      */
     @PostMapping("/reconcile")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> reconcileSettlement(
             @Valid @RequestBody ReconcileSettlementRequest request) {
         SettlementResponse response = settlementService.reconcileSettlement(request);
@@ -116,7 +116,7 @@ public class SettlementController {
      * API đối soát chứng từ chi theo mã phiếu (hỗ trợ cả advanceVoucherId và settlementVoucherId) (US-12).
      */
     @PostMapping("/{id}/reconcile")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> reconcileSettlementById(
             @PathVariable("id") String id,
             @Valid @RequestBody(required = false) ReconcileSettlementRequest request) {
@@ -134,7 +134,7 @@ public class SettlementController {
      * Alias phê duyệt đối soát quyết toán (US-12).
      */
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> approveSettlementById(
             @PathVariable("id") String id,
             @Valid @RequestBody(required = false) ReconcileSettlementRequest request) {
@@ -146,7 +146,7 @@ public class SettlementController {
      * bật cờ chặn khóa sổ sự kiện và gửi thông báo yêu cầu nộp lại minh chứng hoặc hoàn ứng (US-55).
      */
     @PostMapping("/reject")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> rejectSettlement(
             @Valid @RequestBody RejectSettlementRequest request) {
         SettlementResponse response = settlementService.rejectSettlement(request);
@@ -157,7 +157,7 @@ public class SettlementController {
      * API từ chối chứng từ chi theo mã phiếu (US-55).
      */
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> rejectSettlementById(
             @PathVariable("id") String id,
             @Valid @RequestBody RejectSettlementRequest request) {
@@ -175,7 +175,7 @@ public class SettlementController {
      * đóng khoản tạm ứng sang 'Settled' (Đã tất toán) (US-56).
      */
     @PostMapping("/confirm-balance")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> confirmSettlementBalance(
             @Valid @RequestBody ConfirmSettlementBalanceRequest request) {
         SettlementResponse response = settlementService.confirmSettlementBalance(request);
@@ -186,7 +186,7 @@ public class SettlementController {
      * API xác nhận đã nhận lại tiền thừa (hoàn ứng) hoặc đã chi bù tiền thiếu theo mã phiếu (US-56).
      */
     @PostMapping({"/{id}/confirm-balance", "/{id}/settle"})
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> confirmSettlementBalanceById(
             @PathVariable("id") String id,
             @Valid @RequestBody(required = false) ConfirmSettlementBalanceRequest request) {
@@ -205,14 +205,14 @@ public class SettlementController {
      * Tra cứu chi tiết phiếu quyết toán theo settlementVoucherId.
      */
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> getSettlementById(@PathVariable("id") String id) {
         SettlementResponse response = settlementService.getSettlementById(id);
         return ResponseEntity.ok(ApiResponse.success(response, "Tra cứu phiếu quyết toán thành công"));
     }
 
     @GetMapping("/{id}/receipts/{fileName}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<InputStreamResource> downloadReceipt(
             @PathVariable("id") String id, @PathVariable("fileName") String fileName) {
         SettlementService.ReceiptDownload receipt = settlementService.downloadReceipt(id, fileName);
@@ -228,7 +228,7 @@ public class SettlementController {
      * Tra cứu phiếu quyết toán gắn với phiếu tạm ứng advanceVoucherId.
      */
     @GetMapping("/by-advance/{advanceVoucherId}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<SettlementResponse>> getSettlementByAdvanceVoucherId(
             @PathVariable("advanceVoucherId") String advanceVoucherId) {
         SettlementResponse response = settlementService.getSettlementByAdvanceVoucherId(advanceVoucherId);

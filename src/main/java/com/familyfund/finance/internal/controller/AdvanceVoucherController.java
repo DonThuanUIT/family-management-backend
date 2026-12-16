@@ -44,7 +44,7 @@ public class AdvanceVoucherController {
      * API cho BTC lập phiếu tạm ứng kinh phí (US-46).
      */
     @PostMapping
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<AdvanceVoucherResponse>> createAdvanceVoucher(
             @Valid @RequestBody CreateAdvanceVoucherRequest request) {
         AdvanceVoucherResponse response = advanceVoucherService.createAdvanceVoucher(request);
@@ -56,7 +56,7 @@ public class AdvanceVoucherController {
      * API cho Thủ quỹ xác nhận đã giao tiền, đánh dấu trạng thái ChuaTatToan (US-46).
      */
     @PostMapping({"/{id}/disburse", "/{id}/confirm-disbursement", "/{id}/confirm"})
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN', 'MEMBER')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN', 'MEMBER')")
     public ResponseEntity<ApiResponse<AdvanceVoucherResponse>> confirmDisbursement(
             @PathVariable("id") String id,
             @Valid @RequestBody(required = false) ConfirmDisbursementRequest request) {
