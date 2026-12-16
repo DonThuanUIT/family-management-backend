@@ -64,6 +64,8 @@ server:
 
 app:
   storage:
+    provider: ${APP_STORAGE_PROVIDER:supabase}
+    local-dir: ${APP_STORAGE_LOCAL_DIR:./uploads}
     supabase-url: ${SUPABASE_URL:}
     supabase-service-key: ${SUPABASE_SERVICE_ROLE_KEY:}
     bucket: ${APP_STORAGE_BUCKET:member-media}

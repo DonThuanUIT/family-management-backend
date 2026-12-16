@@ -418,36 +418,25 @@ public class SettlementServiceImpl implements SettlementService {
         String currentAccountId = currentUserProvider.currentAccountId().orElse("SYSTEM");
         String rejectionReason = request.rejectionReason().trim();
 
-        // 5. Cập nhật hoặc tạo mới EXPENSE_SETTLEMENT_VOUCHER với status = 'NeedsExplanation'
-        // Bật cờ chặn khóa sổ sự kiện (bất kỳ settlement nào có status 'NeedsExplanation' sẽ chặn EventStatus.Closed)
+        // 5. Cập nhật EXPENSE_SETTLEMENT_VOUCHER với status = 'NeedsExplanation'
+        // Yêu cầu phải đã có hồ sơ quyết toán được nộp trước đó; bật cờ chặn khóa sổ sự kiện
         Optional<ExpenseSettlementVoucher> existingSettlementOpt =
                 expenseSettlementVoucherRepository.findByAdvanceVoucherId(voucher.getAdvanceVoucherId());
 
-        ExpenseSettlementVoucher settlement = existingSettlementOpt
-                .map(existing -> {
-                    if (existing.getStatus() == ExpenseSettlementStatus.Valid
-                            || existing.getStatus() == ExpenseSettlementStatus.Settled) {
-                        throw new BusinessRuleException("Phiếu quyết toán đã được duyệt, không thể từ chối chứng từ");
-                    }
-                    existing.setStatus(ExpenseSettlementStatus.NeedsExplanation);
-                    existing.setRejectionReason(rejectionReason);
-                    existing.setTreasurerAccountId(currentAccountId);
-                    existing.setUpdatedAt(Instant.now());
-                    return existing;
-                })
-                .orElseGet(() -> ExpenseSettlementVoucher.builder()
-                        .settlementVoucherId(generateUniqueSettlementVoucherId())
-                        .advanceVoucherId(voucher.getAdvanceVoucherId())
-                        .clanId(effectiveClanId)
-                        .actualExpenseAmount(BigDecimal.ZERO)
-                        .differenceAmount(voucher.getAdvanceAmount().negate())
-                        .status(ExpenseSettlementStatus.NeedsExplanation)
-                        .rejectionReason(rejectionReason)
-                        .submittedByAccountId(voucher.getCreatedByAccountId())
-                        .treasurerAccountId(currentAccountId)
-                        .build());
+        ExpenseSettlementVoucher existing = existingSettlementOpt.orElseThrow(() ->
+                new BusinessRuleException("Chưa có chứng từ quyết toán nào được nộp cho phiếu tạm ứng "
+                        + voucher.getAdvanceVoucherId() + ", không thể từ chối"));
 
-        ExpenseSettlementVoucher savedSettlement = expenseSettlementVoucherRepository.save(settlement);
+        if (existing.getStatus() == ExpenseSettlementStatus.Valid
+                || existing.getStatus() == ExpenseSettlementStatus.Settled) {
+            throw new BusinessRuleException("Phiếu quyết toán đã được duyệt, không thể từ chối chứng từ");
+        }
+        existing.setStatus(ExpenseSettlementStatus.NeedsExplanation);
+        existing.setRejectionReason(rejectionReason);
+        existing.setTreasurerAccountId(currentAccountId);
+        existing.setUpdatedAt(Instant.now());
+
+        ExpenseSettlementVoucher savedSettlement = expenseSettlementVoucherRepository.save(existing);
 
         log.info("US-55: Thủ quỹ {} đã từ chối chứng từ chi cho phiếu tạm ứng {} (phiếu quyết toán: {}), lý do: '{}', trạng thái: NeedsExplanation (đã kích hoạt cờ chặn khóa sổ)",
                 currentAccountId, voucher.getAdvanceVoucherId(), savedSettlement.getSettlementVoucherId(), rejectionReason);
@@ -484,6 +473,10 @@ public class SettlementServiceImpl implements SettlementService {
 
         // 3. Phân quyền: Chỉ Thủ quỹ sự kiện (EventTreasurer) hoặc Trưởng tộc / Admin
         validateTreasurerAuthorization(task.eventId());
+
+        if (currentUserProvider.currentMemberId().filter(id -> id.equals(voucher.getRecipientMemberId())).isPresent()) {
+            throw new AccessDeniedException("Không thể tự xác nhận hoàn ứng/chi bù cho khoản tạm ứng của mình");
+        }
 
         // 4. Lấy phiếu quyết toán
         ExpenseSettlementVoucher settlement = expenseSettlementVoucherRepository.findByAdvanceVoucherId(voucher.getAdvanceVoucherId())

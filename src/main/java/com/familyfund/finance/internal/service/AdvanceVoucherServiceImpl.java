@@ -9,6 +9,7 @@ import com.familyfund.event.api.EventQueryService;
 import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventSummaryDto;
 import com.familyfund.event.api.dto.EventTaskSummaryDto;
+import com.familyfund.event.api.dto.TaskStatus;
 import com.familyfund.finance.api.dto.AdvanceVoucherStatus;
 import com.familyfund.finance.internal.dto.request.ConfirmDisbursementRequest;
 import com.familyfund.finance.internal.dto.request.CreateAdvanceVoucherRequest;
@@ -29,6 +30,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -65,19 +67,41 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
         }
         String effectiveClanId = task.clanId() != null ? task.clanId() : clanId;
 
-        // 2. Kiểm tra trạng thái sự kiện: không cho phép tạo phiếu khi sự kiện đã đóng
+        // 2. Kiểm tra trạng thái sự kiện & công việc: không cho lập phiếu khi sự kiện đã đóng hoặc công việc chưa giao / đã xong
         if (eventQueryService.isEventClosed(task.eventId())) {
             throw new BusinessRuleException("Không thể lập phiếu tạm ứng cho sự kiện đã đóng (Closed)");
+        }
+        if (task.status() == TaskStatus.Unassigned) {
+            throw new BusinessRuleException("Công việc chưa được phân công, không thể lập phiếu tạm ứng");
+        }
+        if (task.status() == TaskStatus.Completed) {
+            throw new BusinessRuleException("Công việc đã hoàn thành, không thể lập thêm phiếu tạm ứng");
         }
 
         // 3. Phân quyền theo ngữ cảnh BTC: CLAN_HEAD / ADMIN hoặc nhân sự BTC sự kiện (HeadOfOrganizer, OrganizerMember, EventTreasurer)
         validateBtcAuthorization(task.eventId(), effectiveClanId);
 
-        // 4. Kiểm tra thành viên nhận tiền (recipientMemberId) tồn tại trong cùng dòng họ
+        // 4. Kiểm tra thành viên nhận tiền (recipientMemberId) tồn tại trong cùng dòng họ và khớp người được giao việc (nếu giao cá nhân)
         MemberSummaryDto recipientMember = genealogyQueryService.findMemberSummary(request.recipientMemberId())
                 .orElseThrow(() -> new ResourceNotFoundException("Thành viên nhận tiền tạm ứng", "recipientMemberId", request.recipientMemberId()));
         if (effectiveClanId != null && !effectiveClanId.equals(recipientMember.clanId())) {
             throw new ResourceNotFoundException("Thành viên nhận tiền tạm ứng", "recipientMemberId", request.recipientMemberId());
+        }
+        if (task.assignedMemberId() != null && !task.assignedMemberId().isBlank()
+                && !task.assignedMemberId().equals(recipientMember.memberId())) {
+            throw new BusinessRuleException("Người nhận tạm ứng phải là người được phân công thực hiện công việc này");
+        }
+
+        // 4b. Kiểm tra tổng số tiền tạm ứng không vượt quá định mức tạm ứng của công việc (nếu có định mức > 0)
+        if (task.advanceBudget() != null && task.advanceBudget().compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal existingTotal = advanceVoucherRepository.findAllByTaskIdOrderByCreatedAtDesc(task.taskId()).stream()
+                    .filter(v -> v.getStatus() != AdvanceVoucherStatus.DaHuy)
+                    .map(AdvanceVoucher::getAdvanceAmount)
+                    .filter(java.util.Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (existingTotal.add(request.advanceAmount()).compareTo(task.advanceBudget()) > 0) {
+                throw new BusinessRuleException("Tổng số tiền tạm ứng vượt quá định mức tạm ứng của công việc");
+            }
         }
 
         // 5. Kiểm tra tính hợp lệ của mốc thời gian: hạn nộp chứng từ phải sau ngày nhận tiền
@@ -143,6 +167,10 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
 
         // Phân quyền Thủ quỹ: CLAN_HEAD, ADMIN hoặc vai trò EventTreasurer trong sự kiện
         validateTreasurerAuthorization(task.eventId(), voucher.getClanId());
+
+        if (currentUserProvider.currentMemberId().filter(id -> id.equals(voucher.getRecipientMemberId())).isPresent()) {
+            throw new AccessDeniedException("Không thể tự xác nhận giải ngân cho khoản tạm ứng của chính mình");
+        }
 
         // Kiểm tra trạng thái: chỉ phiếu đang ở ChoGiaoTien mới được xác nhận giao tiền (allowlist)
         if (voucher.getStatus() != AdvanceVoucherStatus.ChoGiaoTien) {

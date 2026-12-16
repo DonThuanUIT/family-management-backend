@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component;
 @org.springframework.validation.annotation.Validated
 @Getter @Setter
 public class StorageProperties {
+    private String provider = "supabase";
+    private String localDir = "./uploads";
     private String supabaseUrl = "";
     private String supabaseServiceKey = "";
     @jakarta.validation.constraints.Pattern(regexp="[a-zA-Z0-9_-]{1,100}")
