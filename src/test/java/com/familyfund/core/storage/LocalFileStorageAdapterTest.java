@@ -1,5 +1,6 @@
 package com.familyfund.core.storage;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -9,6 +10,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("unit")
 class LocalFileStorageAdapterTest {
 
     @Test
