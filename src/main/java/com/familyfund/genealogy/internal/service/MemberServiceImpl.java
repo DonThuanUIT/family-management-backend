@@ -91,10 +91,14 @@ public class MemberServiceImpl implements MemberService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy dòng họ"));
         Member member = memberRepository.findByBranch_ClanIdAndMemberId(clanId, memberId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thành viên"));
-        String branchId = member.getBranch().getBranchId();
+        FamilyBranch branch = member.getBranch();
+        String branchId = branch.getBranchId();
         demographicsAuthorization.requireBranchScope(clanId, branchId);
-        if (request.generation() < member.getBranch().getGenerationLevel()) {
-            throw new InvalidGenerationException("Đời thành viên không được nhỏ hơn đời của nhánh");
+        int minGeneration = resolveMinimumGeneration(branch, memberId);
+        if (request.generation() < minGeneration) {
+            throw new InvalidGenerationException(
+                    "Đời thành viên (" + request.generation() + ") phải lớn hơn hoặc bằng Đời " + minGeneration
+                            + " của nhánh");
         }
         if (request.dateOfBirth() != null && member.getDeathDate() != null
                 && request.dateOfBirth().isAfter(member.getDeathDate())) {
@@ -105,9 +109,21 @@ public class MemberServiceImpl implements MemberService {
                 request.gender(), request.generation(), request.dateOfBirth())) {
             throw new DuplicateResourceException("Thông tin nhân khẩu trùng với thành viên khác");
         }
-        if (memberRepository.updateDemographics(clanId, memberId, branchId, name,
-                request.dateOfBirth(), request.gender(), request.generation()) != 1) {
-            throw new DuplicateResourceException("Thông tin thành viên đã thay đổi, vui lòng tải lại");
+        if (request.parentMemberIdProvided()) {
+            String resolvedParentId = resolveAndValidateParentMemberId(
+                    clanId, memberId, request.parentMemberId(), request.generation());
+            if (memberRepository.updateDemographicsWithParent(clanId, memberId, branchId, name,
+                    request.dateOfBirth(), request.gender(), request.generation(), resolvedParentId) != 1) {
+                throw new DuplicateResourceException("Thông tin thành viên đã thay đổi, vui lòng tải lại");
+            }
+        } else {
+            if (member.getParentMemberId() != null) {
+                resolveAndValidateParentMemberId(clanId, memberId, member.getParentMemberId(), request.generation());
+            }
+            if (memberRepository.updateDemographics(clanId, memberId, branchId, name,
+                    request.dateOfBirth(), request.gender(), request.generation()) != 1) {
+                throw new DuplicateResourceException("Thông tin thành viên đã thay đổi, vui lòng tải lại");
+            }
         }
         Member updated = memberRepository.findByBranch_ClanIdAndMemberId(clanId, memberId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thành viên"));
@@ -142,13 +158,18 @@ public class MemberServiceImpl implements MemberService {
         // 2. Role scope: CLAN_HEAD/ADMIN -> any branch; BRANCH_HEAD -> only the branch they represent
         authorizeBranchScope(clanId, branchId);
 
-        // 3. A member cannot belong to an older generation than its branch
-        if (request.generation() < branch.getGenerationLevel()) {
+        // 3. A descendant added under an existing branch with a representative starts at branchLevel + 1
+        int minGeneration = resolveMinimumGeneration(branch, null);
+        if (request.generation() < minGeneration) {
             throw new InvalidGenerationException(
                     "Generation level mismatch: Member generation (" + request.generation() +
-                            ") cannot be less than branch generation level (" + branch.getGenerationLevel() + ")"
+                            ") must be at least Đời " + minGeneration + " for branch " + branch.getBranchName()
             );
         }
+
+        // 3.5 Validate optional direct parent link inside this clan
+        String parentMemberId = resolveAndValidateParentMemberId(
+                clanId, null, request.parentMemberId(), request.generation());
 
         // 4. Duplicate profile guard within the clan
         if (isDuplicateProfile(clanId, fullName, request.gender(), request.generation(), request.dateOfBirth())) {
@@ -170,6 +191,7 @@ public class MemberServiceImpl implements MemberService {
                 .status(request.status() != null ? request.status() : Member.STATUS_LIVING)
                 .deathDateLunar(deathDateLunar)
                 .branch(branch)
+                .parentMemberId(parentMemberId)
                 .isPlaceholder(true)
                 .phoneNumber(request.phoneNumber()).email(request.email())
                 .build();
@@ -395,6 +417,63 @@ public class MemberServiceImpl implements MemberService {
      * Layer 1: timestamp + CSPRNG suffix; Layer 2: existsByMemberId with bounded retries;
      * Layer 3: PRIMARY KEY constraint.
      */
+    private static int resolveMinimumGeneration(FamilyBranch branch, String editingMemberId) {
+        if (branch == null || branch.getGenerationLevel() == null) {
+            return 1;
+        }
+        int branchLevel = branch.getGenerationLevel();
+        if (branch.getRepresentative() == null) {
+            return branchLevel;
+        }
+        if (editingMemberId != null && editingMemberId.equals(branch.getRepresentative().getMemberId())) {
+            return branchLevel;
+        }
+        return branchLevel + 1;
+    }
+
+    private String resolveAndValidateParentMemberId(
+            String clanId,
+            String selfMemberId,
+            String rawParentId,
+            Integer childGeneration
+    ) {
+        if (rawParentId == null || rawParentId.isBlank()) {
+            return null;
+        }
+        String parentId = rawParentId.trim();
+        if (parentId.length() > BRANCH_ID_MAX_LENGTH) {
+            throw new BadRequestException("Mã cha/mẹ không được vượt quá " + BRANCH_ID_MAX_LENGTH + " ký tự");
+        }
+        if (selfMemberId != null && parentId.equals(selfMemberId)) {
+            throw new BadRequestException("Thành viên không thể là cha/mẹ của chính mình");
+        }
+        Member parent = memberRepository.findByBranch_ClanIdAndMemberId(clanId, parentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ cha/mẹ trong dòng họ"));
+        if (childGeneration == null || parent.getGeneration() == null
+                || !childGeneration.equals(parent.getGeneration() + 1)) {
+            int expected = parent.getGeneration() != null ? parent.getGeneration() + 1 : 1;
+            throw new InvalidGenerationException(
+                    "Đời của con (" + childGeneration + ") phải bằng Đời của cha/mẹ cộng thêm 1 (Đời " + expected + ")");
+        }
+        if (selfMemberId != null) {
+            Set<String> visited = new HashSet<>();
+            String cursorParentId = parent.getParentMemberId();
+            int guard = 0;
+            while (cursorParentId != null && !cursorParentId.isBlank() && guard++ < 32) {
+                if (selfMemberId.equals(cursorParentId)) {
+                    throw new BadRequestException("Liên kết cha/mẹ tạo vòng lặp phả hệ không hợp lệ");
+                }
+                if (!visited.add(cursorParentId)) {
+                    break;
+                }
+                cursorParentId = memberRepository.findByBranch_ClanIdAndMemberId(clanId, cursorParentId)
+                        .map(Member::getParentMemberId)
+                        .orElse(null);
+            }
+        }
+        return parent.getMemberId();
+    }
+
     String generateUniqueMemberId() {
         for (int attempt = 0; attempt < MAX_MEMBER_ID_ATTEMPTS; attempt++) {
             String candidate = memberIdGenerator.generate();

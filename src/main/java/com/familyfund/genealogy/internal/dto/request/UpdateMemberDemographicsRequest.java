@@ -13,17 +13,30 @@ public record UpdateMemberDemographicsRequest(
         @NotBlank @Size(max = 100) String fullName,
         @PastOrPresent LocalDate dateOfBirth,
         @NotNull @Pattern(regexp = "Male|Female|Other") String gender,
-        @NotNull @Min(1) Integer generation) {
+        @NotNull @Min(1) Integer generation,
+        @Size(max = 20) String parentMemberId,
+        boolean parentMemberIdProvided) {
+
+    public UpdateMemberDemographicsRequest(
+            String fullName,
+            LocalDate dateOfBirth,
+            String gender,
+            Integer generation
+    ) {
+        this(fullName, dateOfBirth, gender, generation, null, false);
+    }
 
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public static UpdateMemberDemographicsRequest fromJson(JsonNode node) {
-        Set<String> fields = Set.of("fullName", "dateOfBirth", "gender", "generation");
-        if (!node.isObject() || node.size() != fields.size()
-                || !fields.stream().allMatch(node::has)
+        Set<String> requiredFields = Set.of("fullName", "dateOfBirth", "gender", "generation");
+        int expectedSize = requiredFields.size() + (node.has("parentMemberId") ? 1 : 0);
+        if (!node.isObject()
+                || node.size() != expectedSize
+                || !requiredFields.stream().allMatch(node::has)
                 || !node.get("fullName").isString() || !node.get("gender").isString()
                 || !node.get("generation").isIntegralNumber()
                 || !node.get("generation").canConvertToInt()) {
-            throw new IllegalArgumentException("Expected exactly four demographics fields with valid JSON types");
+            throw new IllegalArgumentException("Expected four core demographics fields (and optional parentMemberId) with valid JSON types");
         }
         JsonNode dob = node.get("dateOfBirth");
         LocalDate date = null;
@@ -37,7 +50,24 @@ public record UpdateMemberDemographicsRequest(
                 throw new IllegalArgumentException("dateOfBirth must be a valid ISO date");
             }
         }
+        String parentMemberId = null;
+        boolean parentProvided = false;
+        if (node.has("parentMemberId")) {
+            parentProvided = true;
+            JsonNode parentNode = node.get("parentMemberId");
+            if (!parentNode.isNull()) {
+                if (!parentNode.isString()) {
+                    throw new IllegalArgumentException("parentMemberId must be a string or null");
+                }
+                String trimmed = parentNode.asString().trim();
+                if (trimmed.length() > 20) {
+                    throw new IllegalArgumentException("parentMemberId must not exceed 20 characters");
+                }
+                parentMemberId = trimmed.isEmpty() ? null : trimmed;
+            }
+        }
         return new UpdateMemberDemographicsRequest(node.get("fullName").asString().trim(),
-                date, node.get("gender").asString(), node.get("generation").intValue());
+                date, node.get("gender").asString(), node.get("generation").intValue(),
+                parentMemberId, parentProvided);
     }
 }

@@ -29,5 +29,31 @@ public record MemberResponse(
         String phoneNumber,
         String email,
         MemberFieldVisibility fieldVisibility,
-        String avatarUrl
-) {}
+        String avatarUrl,
+        String parentMemberId
+) {
+    public MemberResponse(
+            String memberId,
+            String fullName,
+            LocalDate dateOfBirth,
+            String gender,
+            Integer generation,
+            String status,
+            LocalDate deathDate,
+            String deathDateLunar,
+            String burialPlace,
+            String branchId,
+            String branchName,
+            String clanId,
+            Boolean isPlaceholder,
+            Instant createdAt,
+            String phoneNumber,
+            String email,
+            MemberFieldVisibility fieldVisibility,
+            String avatarUrl
+    ) {
+        this(memberId, fullName, dateOfBirth, gender, generation, status, deathDate, deathDateLunar, burialPlace,
+                branchId, branchName, clanId, isPlaceholder, createdAt, phoneNumber, email, fieldVisibility,
+                avatarUrl, null);
+    }
+}

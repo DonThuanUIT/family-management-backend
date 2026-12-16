@@ -87,6 +87,10 @@ public class Member {
     @Column(name = "avatar_url", insertable = false, updatable = false)
     private String avatarUrl;
 
+    // Optional direct parent link inside the clan genealogy tree (Flyway V46).
+    @Column(name = "parent_member_id", length = 20)
+    private String parentMemberId;
+
     @PrePersist
     public void prePersist() {
         // Mirror DB defaults so explicit NULLs from the builder never override them

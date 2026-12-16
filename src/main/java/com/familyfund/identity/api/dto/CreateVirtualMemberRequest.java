@@ -66,8 +66,29 @@ public record CreateVirtualMemberRequest(
         // Relative validity of the position link code, in days
         @Min(value = 1, message = "Validity must be at least 1 day")
         @Max(value = 365, message = "Validity must not exceed 365 days")
-        Integer validityDays
-) {}
+        Integer validityDays,
+
+        // Optional direct parent member ID inside the clan tree (Flyway V46)
+        @Size(max = 20, message = "Parent member ID must not exceed 20 characters")
+        String parentMemberId
+) {
+    public CreateVirtualMemberRequest {
+        parentMemberId = parentMemberId == null || parentMemberId.isBlank() ? null : parentMemberId.trim();
+    }
+
+    public CreateVirtualMemberRequest(
+            String fullName,
+            LocalDate dateOfBirth,
+            String gender,
+            Integer generation,
+            String status,
+            String deathDateLunar,
+            Instant expiresAt,
+            Integer validityDays
+    ) {
+        this(fullName, dateOfBirth, gender, generation, status, deathDateLunar, expiresAt, validityDays, null);
+    }
+}
 // branch_id VARCHAR(20) NOT NULL comes from the request path and is validated by PositionLinkService.
 // is_placeholder is not accepted: the genealogy module always persists a virtual profile as a placeholder.
 // max_uses / used_count are server-forced to 1 / 0 because a PositionLinkCode is one-time use.
