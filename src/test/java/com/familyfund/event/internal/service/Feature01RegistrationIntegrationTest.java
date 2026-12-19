@@ -35,6 +35,7 @@ class Feature01RegistrationIntegrationTest {
     @Autowired com.familyfund.identity.internal.repository.AccountRoleRepository roles;
     @Autowired EventService eventService;
     @Autowired RegistrationService service;
+    @Autowired EventPersonnelRepository personnel;
     @Autowired EventRepository events;
     @Autowired FamilyRegistrationRepository registrations;
     @Autowired ClanRepository clans;
@@ -127,11 +128,50 @@ class Feature01RegistrationIntegrationTest {
         configure(Instant.now().plusSeconds(3600),EventStatus.RegistrationClosed);
         assertThatThrownBy(() -> service.updateRegistration(first.registrationId(),update(3))).hasMessageContaining("chốt");
     }
+    private java.net.http.HttpResponse<String> readDetail(String registrationId, int index, String role)
+            throws Exception {
+        String accountId = index == 0 ? account : account + index;
+        String token = tokens.generateAccessToken(accountId, clan, people[index], "Synthetic member", Set.of(role));
+        var url = java.net.URI.create("http://127.0.0.1:" + port + "/api/v1/events/" + event
+                + "/registrations/" + registrationId);
+        var request = java.net.http.HttpRequest.newBuilder(url).timeout(java.time.Duration.ofSeconds(20))
+                .header("Authorization", "Bearer " + token).header("X-Clan-Id", clan).GET().build();
+        return java.net.http.HttpClient.newHttpClient().send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test void registrationDetailRequiresHouseholdMembershipOrEventAccess() throws Exception {
+        for (int i = 1; i <= 2; i++) {
+            accounts.save(UserAccount.builder().accountId(account + i).memberId(people[i])
+                    .phoneNumber(account.substring(4) + i).passwordHash("synthetic-not-a-login-hash")
+                    .accountStatus(AccountStatus.Active).build());
+            roles.save(new AccountRole(new AccountRoleId(account + i, "ROLE_MEMBER"), Instant.now()));
+        }
+        caller(1);
+        String id = service.registerAttendees(event, request(2, List.of(people[2]))).registrationId();
+        assertThat(readDetail(id, 1, "ROLE_MEMBER").statusCode()).isEqualTo(200);
+        assertThat(readDetail(id, 2, "ROLE_MEMBER").statusCode()).isEqualTo(200);
+        assertThat(readDetail(id, 0, "ROLE_CLAN_HEAD").statusCode()).isEqualTo(200);
+        caller(2);
+        assertThatThrownBy(() -> service.cancelRegistration(id))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+
+        String other = register(1).registrationId();
+        var denied = readDetail(other, 1, "ROLE_MEMBER");
+        assertThat(denied.statusCode()).isEqualTo(403);
+        assertThat(denied.body()).doesNotContain(other, people[2], "Synthetic meals", "attendingMembers");
+        personnel.save(EventPersonnel.builder().eventId(event).memberId(people[1])
+                .eventRole(EventRole.OrganizerMember).isReadOnly(true).build());
+        assertThat(readDetail(other, 1, "ROLE_MEMBER").statusCode()).isEqualTo(200);
+        assertThat(readDetail("UNKNOWN", 1, "ROLE_MEMBER").statusCode()).isEqualTo(404);
+    }
+
     @Test void anotherHouseholdAndAnotherClanCannotMutateRegistration() {
         RegistrationResponse first=register(2); caller(1);
         assertThatThrownBy(() -> service.cancelRegistration(first.registrationId()))
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
         TenantContext.setClanId("F01_OTHER_CLAN");
+        assertThatThrownBy(() -> service.getRegistrationById(event, first.registrationId()))
+                .isInstanceOf(com.familyfund.core.exception.ResourceNotFoundException.class);
         assertThatThrownBy(() -> service.updateRegistration(first.registrationId(),update(3)))
                 .isInstanceOf(com.familyfund.core.exception.ResourceNotFoundException.class);
     }

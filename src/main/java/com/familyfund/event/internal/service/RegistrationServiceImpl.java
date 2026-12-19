@@ -25,8 +25,10 @@ import com.familyfund.event.internal.dto.response.RegistrationMemberDetailRespon
 import com.familyfund.event.internal.dto.response.RegistrationResponse;
 import com.familyfund.event.internal.dto.response.RegistrationSummaryResponse;
 import com.familyfund.event.internal.entity.Event;
+import com.familyfund.event.internal.entity.EventPersonnel;
 import com.familyfund.event.internal.entity.FamilyRegistration;
 import com.familyfund.event.internal.entity.RegistrationMemberDetail;
+import com.familyfund.event.internal.entity.RegistrationMemberDetailId;
 import com.familyfund.event.internal.mapper.RegistrationMapper;
 import com.familyfund.event.internal.repository.EventPersonnelRepository;
 import com.familyfund.event.internal.repository.EventRepository;
@@ -416,7 +418,48 @@ public class RegistrationServiceImpl implements RegistrationService {
                 .filter(r -> r.getEventId().equals(eventId))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin đăng ký với mã: " + registrationId));
 
+        if (!canReadRegistration(registration, clanId)) {
+            throw new AccessDeniedException("Bạn không có quyền xem lượt đăng ký này");
+        }
         return enrichRegistration(registration);
+    }
+
+    private boolean canReadRegistration(FamilyRegistration registration, String clanId) {
+        if (currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)
+                || currentUserProvider.hasAuthority(SystemRoles.ADMIN)) {
+            return true;
+        }
+
+        String caller = currentUserProvider.currentMemberId().filter(id -> !id.isBlank()).orElse(null);
+        if (caller == null) {
+            return false;
+        }
+        String representative = registration.getRepresentativeMemberId();
+        if (caller.equals(representative) || registrationMemberDetailRepository.existsById(
+                new RegistrationMemberDetailId(registration.getRegistrationId(), caller))) {
+            return true;
+        }
+
+        // Read-only personnel may view the registration without acquiring US-41 write privileges.
+        boolean eventStaff = eventPersonnelRepository
+                .findAllByEventIdAndMemberId(registration.getEventId(), caller).stream()
+                .map(EventPersonnel::getEventRole)
+                .anyMatch(role -> role == EventRole.HeadOfOrganizer || role == EventRole.OrganizerMember
+                        || role == EventRole.EventTreasurer);
+        if (eventStaff) {
+            return true;
+        }
+
+        if (!currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)) {
+            return false;
+        }
+        // Household scope follows the representative, not the branches of accompanying attendees.
+        return genealogyQueryService.findMemberSummary(representative)
+                .filter(member -> clanId.equals(member.clanId()))
+                .map(MemberSummaryDto::branchId)
+                .filter(id -> !id.isBlank())
+                .map(id -> genealogyQueryService.getBranchIdsManagedByMember(clanId, caller).contains(id))
+                .orElse(false);
     }
 
     @Override
