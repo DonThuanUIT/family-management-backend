@@ -18,7 +18,7 @@ public interface MemberRepository extends JpaRepository<Member, String> {
     @Query(value = """
         SELECT EXISTS (SELECT 1 FROM event_personnel p
           JOIN events e ON e.event_id=p.event_id
-          WHERE e.clan_id=:clanId AND p.member_id=:caller
+          WHERE e.clan_id=:clanId AND p.member_id=:caller AND e.status <> 'Closed'
             AND p.event_role IN ('HeadOfOrganizer','OrganizerMember'))
         """, nativeQuery = true)
     boolean isReportOrganizer(@Param("clanId") String clanId, @Param("caller") String caller);

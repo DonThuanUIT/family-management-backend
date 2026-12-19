@@ -4,7 +4,7 @@ import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.JwtTokenProvider;
 import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.core.security.SystemRoles;
-import com.familyfund.genealogy.internal.repository.FamilyBranchRepository;
+import com.familyfund.genealogy.api.GenealogyQueryService;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +20,7 @@ import java.util.Objects;
 public class MemberDemographicsAuthorization {
     private final JwtTokenProvider tokens;
     private final CurrentUserProvider currentUser;
-    private final FamilyBranchRepository branches;
+    private final GenealogyQueryService genealogy;
     private final HttpServletRequest request;
 
     public String requireAuthenticatedTenant() {
@@ -63,7 +63,7 @@ public class MemberDemographicsAuthorization {
         }
         String caller = currentUser.currentMemberId().orElseThrow(MemberDemographicsAuthorization::denied);
         if (!currentUser.hasAuthority(SystemRoles.BRANCH_HEAD)
-                || !branches.existsByClanIdAndBranchIdAndRepresentative_MemberId(clanId, branchId, caller)) {
+                || !genealogy.isBranchInManagedSubtree(clanId, caller, branchId)) {
             throw denied();
         }
     }

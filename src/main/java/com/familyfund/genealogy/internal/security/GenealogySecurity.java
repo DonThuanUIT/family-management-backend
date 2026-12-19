@@ -3,7 +3,7 @@ package com.familyfund.genealogy.internal.security;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
-import com.familyfund.genealogy.internal.repository.FamilyBranchRepository;
+import com.familyfund.genealogy.api.GenealogyQueryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -18,10 +18,10 @@ import org.springframework.stereotype.Component;
 public class GenealogySecurity {
 
     private final CurrentUserProvider currentUserProvider;
-    private final FamilyBranchRepository familyBranchRepository;
+    private final GenealogyQueryService genealogy;
 
     /**
-     * Checks if caller is the designated representative (Branch Head) of the given branch.
+     * Checks management scope for branch edits and virtual profile creation.
      * System Admins and Clan Heads always have unrestricted access.
      */
     public boolean isBranchRepresentative(String branchId) {
@@ -33,11 +33,12 @@ public class GenealogySecurity {
             return true;
         }
 
+        if (!currentUserProvider.hasRole(SystemRoles.BRANCH_HEAD)) {
+            return false;
+        }
         String clanId = TenantContext.getClanId();
         return currentUserProvider.currentMemberId()
-                .map(memberId -> familyBranchRepository.findByClanIdAndBranchId(clanId, branchId.trim())
-                        .map(b -> b.getRepresentative() != null && memberId.equals(b.getRepresentative().getMemberId()))
-                        .orElse(false))
+                .map(memberId -> genealogy.isBranchInManagedSubtree(clanId, memberId, branchId))
                 .orElse(false);
     }
 }

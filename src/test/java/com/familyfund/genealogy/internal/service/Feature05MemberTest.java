@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.*;
 class Feature05MemberTest {
     @LocalServerPort int port;
     @Autowired MemberService service;
+    @Autowired com.familyfund.genealogy.api.GenealogyQueryService genealogy;
     @Autowired MemberImportService importer;
     @Autowired ClanRepository clans;
     @Autowired FamilyBranchRepository branches;
@@ -136,7 +137,8 @@ class Feature05MemberTest {
         String body="{\"status\":\"Deceased\",\"deathDate\":\"2024-03-24\"}";
         assertThat(send("PUT",path,body,2,clan).statusCode()).isEqualTo(403);
         assertThat(send("PUT",path,body,0,"OTHER_CLAN").statusCode()).isIn(403,404);
-        assertThat(send("PUT","members/"+people[4]+"/life-status",body,1,clan).statusCode()).isEqualTo(403);
+        assertThat(send("PUT","members/"+people[3]+"/life-status",body,1,clan).statusCode()).isEqualTo(403);
+        assertThat(send("PUT","members/"+people[4]+"/life-status",body,1,clan).statusCode()).isEqualTo(200);
         assertThat(send("PUT",path,body,1,clan).statusCode()).isEqualTo(200);
     }
     @Test void csvPreviewConfirmAndRepeat() {
@@ -161,21 +163,52 @@ class Feature05MemberTest {
         var duplicate=importer.confirmImport(confirmRequest(preview)); assertThat(duplicate.insertedCount()).isZero(); assertThat(duplicate.skippedCount()).isEqualTo(2);
         assertThat(members.count()).isEqualTo(before+2);
     }
+    @Test void confirmRechecksSubtreeAfterLeadershipChanges() {
+        caller(1);
+        var preview = importer.previewImport(csv("full_name,gender,generation,branch_id\nCandidate,Other,3," + child + "\n"));
+        assertThat(preview.validCount()).isOne();
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            var parent = branches.findById(branch).orElseThrow();
+            parent.setRepresentative(null);
+            branches.save(parent);
+        });
+        var result = importer.confirmImport(confirmRequest(preview));
+        assertThat(result.insertedCount()).isZero();
+        assertThat(result.skippedCount()).isOne();
+    }
+
+    @Test void branchEditsHonorSubtreeAndLeadershipRestrictions() throws Exception {
+        assertThat(genealogy.getBranchIdsManagedByMember(clan, people[3]))
+                .containsExactlyInAnyOrder(child, other);
+        assertThat(genealogy.isBranchInManagedSubtree("OTHER_CLAN", people[1], child)).isFalse();
+        String name = json.writeValueAsString(java.util.Map.of("branchName", "Updated child"));
+        String move = json.writeValueAsString(java.util.Map.of("branchName", "Moved", "parentBranchId", other));
+        String replace = json.writeValueAsString(java.util.Map.of("branchName", "Changed", "representativeId", people[4]));
+        String nested = json.writeValueAsString(java.util.Map.of("branchName", "Grandchild", "parentBranchId", child));
+        assertThat(send("PUT", "branches/" + other, name, 1, clan).statusCode()).isEqualTo(403);
+        assertThat(send("PUT", "branches/" + child, move, 1, clan).statusCode()).isEqualTo(403);
+        assertThat(send("PUT", "branches/" + child, replace, 1, clan).statusCode()).isEqualTo(403);
+        assertThat(send("PUT", "branches/" + child, name, 1, clan).statusCode()).isEqualTo(200);
+        assertThat(send("POST", "branches", move, 1, clan).statusCode()).isEqualTo(403);
+        assertThat(send("POST", "branches", nested, 1, clan).statusCode()).isEqualTo(201);
+        assertThat(genealogy.getBranchIdsManagedByMember(clan, people[1])).hasSize(3).doesNotContain(other);
+    }
+
     @Test void xlsxNativeDateAndBranchScope() throws Exception {
         caller(1); byte[] template=importer.generateTemplate();
         try(var wb=new XSSFWorkbook(new ByteArrayInputStream(template));var out=new ByteArrayOutputStream()) {
             List<String> guideCells=new ArrayList<>();
             for(var guideRow:wb.getSheet("HuongDan")) for(var cell:guideRow) guideCells.add(cell.toString());
-            assertThat(guideCells).contains(branch).doesNotContain(other,child);
+            assertThat(guideCells).contains(branch, child).doesNotContain(other);
             var sheet=wb.getSheetAt(0); sheet.removeRow(sheet.getRow(2)); var row=sheet.getRow(1);
             row.getCell(1).setCellValue("Synthetic Excel "+suffix); row.getCell(2).setCellValue(LocalDate.of(1980,2,29));
             var style=wb.createCellStyle(); style.setDataFormat(wb.createDataFormat().getFormat("yyyy-mm-dd")); row.getCell(2).setCellStyle(style);
-            row.getCell(3).setCellValue("Other"); row.getCell(4).setCellValue("3"); row.getCell(5).setCellValue(branch); wb.write(out);
+            row.getCell(3).setCellValue("Other"); row.getCell(4).setCellValue("3"); row.getCell(5).setCellValue(child); wb.write(out);
             var preview=importer.previewImport(new MockMultipartFile("file","synthetic.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",out.toByteArray()));
             assertThat(preview.validCount()).isEqualTo(1); assertThat(preview.rows().getFirst().dateOfBirth()).isEqualTo(LocalDate.of(1980,2,29));
             assertThat(importer.confirmImport(confirmRequest(preview)).insertedCount()).isEqualTo(1);
         }
-        var denied=importer.previewImport(csv("full_name,gender,generation,branch_id\nSynthetic child,Other,3,"+child+"\n"));
+        var denied=importer.previewImport(csv("full_name,gender,generation,branch_id\nSynthetic outside,Other,3,"+other+"\n"));
         assertThat(denied.validCount()).isZero(); assertThat(denied.rows().getFirst().errors()).anyMatch(e->e.contains("quyền"));
         caller(2); assertThatThrownBy(()->importer.generateTemplate()).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
         assertThat(send("GET","members/import-template",null,2,clan).statusCode()).isEqualTo(403);

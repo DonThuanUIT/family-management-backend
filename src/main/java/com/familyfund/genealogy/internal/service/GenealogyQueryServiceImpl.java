@@ -168,7 +168,9 @@ public class GenealogyQueryServiceImpl implements GenealogyQueryService {
             Map<String, List<FamilyBranch>> childrenByParentId,
             Set<String> result
     ) {
-        result.add(currentBranchId);
+        if (!result.add(currentBranchId)) {
+            return;
+        }
         List<FamilyBranch> children = childrenByParentId.getOrDefault(currentBranchId, Collections.emptyList());
         for (FamilyBranch child : children) {
             collectBranchAndDescendants(child.getBranchId(), childrenByParentId, result);

@@ -70,6 +70,13 @@ public interface GenealogyQueryService {
      */
     List<String> getBranchIdsManagedByMember(String clanId, String memberId);
 
+    /** Checks the union of all represented branches and their descendants in this clan. */
+    default boolean isBranchInManagedSubtree(String clanId, String memberId, String branchId) {
+        return clanId != null && !clanId.isBlank() && memberId != null && !memberId.isBlank()
+                && branchId != null && !branchId.isBlank()
+                && getBranchIdsManagedByMember(clanId, memberId).contains(branchId.trim());
+    }
+
     /**
      * Finds summary profile of a member including their name and owning clan tenancy.
      *

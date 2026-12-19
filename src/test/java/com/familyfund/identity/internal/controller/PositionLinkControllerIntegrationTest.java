@@ -234,6 +234,24 @@ class PositionLinkControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("201: BRANCH_HEAD authenticated by a signed JWT reaches a descendant branch")
+    void branchHead_SignedJwt_DescendantBranch_Returns201() throws Exception {
+        FamilyBranch descendant = branchRepository.save(FamilyBranch.builder()
+                .branchId("BR_PL_LEAF").clanId(CLAN).branchName("Descendant")
+                .generationLevel(3).parentBranch(headedBranch).build());
+        mockMvc.perform(post(PATH, descendant.getBranchId())
+                        .header("Authorization", "Bearer " + accessToken(HEAD_ACCOUNT, headMemberId, SystemRoles.BRANCH_HEAD))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_PAYLOAD))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.member.branchId").value(descendant.getBranchId()))
+                .andExpect(jsonPath("$.data.positionLinkCode.inviteType").value("PositionLinkCode"));
+
+        assertEquals(1, invitationCodeRepository
+                .findAllByClanIdAndCreatedByAccountIdOrderByCreatedAtDesc(CLAN, HEAD_ACCOUNT).size());
+    }
+
+    @Test
     @DisplayName("201: explicit expiry is honoured on the persisted code")
     void explicitExpiry_IsPersisted() throws Exception {
         Instant expiry = Instant.now().plus(2, ChronoUnit.DAYS);

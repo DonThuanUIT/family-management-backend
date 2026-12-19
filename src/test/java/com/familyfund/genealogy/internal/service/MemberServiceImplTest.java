@@ -98,7 +98,7 @@ class MemberServiceImplTest {
         when(clanRepository.findByIdForUpdate(CLAN)).thenReturn(Optional.of(Clan.builder().clanId(CLAN).build()));
         when(branchRepository.findByClanIdAndBranchId(CLAN, MY_BRANCH)).thenReturn(Optional.of(branch(MY_BRANCH)));
         when(branchRepository.findByClanIdAndBranchId(CLAN, OTHER_BRANCH)).thenReturn(Optional.of(branch(OTHER_BRANCH)));
-        when(branchRepository.existsByClanIdAndBranchIdAndRepresentative_MemberId(CLAN, MY_BRANCH, HEAD_MEMBER_ID)).thenReturn(true);
+        when(genealogyQueryService.isBranchInManagedSubtree(CLAN, HEAD_MEMBER_ID, MY_BRANCH)).thenReturn(true);
         when(memberRepository.existsByMemberId(anyString())).thenReturn(false);
         when(memberRepository.saveAndFlush(any(Member.class))).thenAnswer(inv -> inv.getArgument(0));
     }

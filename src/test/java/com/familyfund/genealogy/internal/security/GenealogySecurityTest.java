@@ -5,9 +5,7 @@ import org.junit.jupiter.api.Tag;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
-import com.familyfund.genealogy.internal.entity.FamilyBranch;
-import com.familyfund.genealogy.internal.entity.Member;
-import com.familyfund.genealogy.internal.repository.FamilyBranchRepository;
+import com.familyfund.genealogy.api.GenealogyQueryService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,7 +32,7 @@ class GenealogySecurityTest {
     private CurrentUserProvider currentUserProvider;
 
     @Mock
-    private FamilyBranchRepository familyBranchRepository;
+    private GenealogyQueryService genealogy;
 
     @InjectMocks
     private GenealogySecurity genealogySecurity;
@@ -57,32 +55,19 @@ class GenealogySecurityTest {
     }
 
     @Test
-    @DisplayName("isBranchRepresentative - returns true when member is representative of the branch")
-    void isBranchRepresentative_memberIsRep_returnsTrue() {
+    void branchHeadManagesDescendantsButNotOtherBranches() {
         when(currentUserProvider.hasRole(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.hasRole(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.hasRole(SystemRoles.BRANCH_HEAD)).thenReturn(true);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(MEMBER_ID));
-
-        Member rep = Member.builder().memberId(MEMBER_ID).build();
-        FamilyBranch branch = FamilyBranch.builder().branchId(BRANCH_ID).representative(rep).build();
-
-        when(familyBranchRepository.findByClanIdAndBranchId(CLAN_ID, BRANCH_ID)).thenReturn(Optional.of(branch));
-
+        when(genealogy.isBranchInManagedSubtree(CLAN_ID, MEMBER_ID, BRANCH_ID)).thenReturn(true);
         assertThat(genealogySecurity.isBranchRepresentative(BRANCH_ID)).isTrue();
+        when(genealogy.isBranchInManagedSubtree(CLAN_ID, MEMBER_ID, "OUTSIDE")).thenReturn(false);
+        assertThat(genealogySecurity.isBranchRepresentative("OUTSIDE")).isFalse();
     }
 
     @Test
-    @DisplayName("isBranchRepresentative - returns false when member is NOT representative")
-    void isBranchRepresentative_memberNotRep_returnsFalse() {
-        when(currentUserProvider.hasRole(SystemRoles.CLAN_HEAD)).thenReturn(false);
-        when(currentUserProvider.hasRole(SystemRoles.ADMIN)).thenReturn(false);
-        when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_OTHER"));
-
-        Member rep = Member.builder().memberId(MEMBER_ID).build();
-        FamilyBranch branch = FamilyBranch.builder().branchId(BRANCH_ID).representative(rep).build();
-
-        when(familyBranchRepository.findByClanIdAndBranchId(CLAN_ID, BRANCH_ID)).thenReturn(Optional.of(branch));
-
+    void ordinaryMemberIsDenied() {
         assertThat(genealogySecurity.isBranchRepresentative(BRANCH_ID)).isFalse();
     }
 
