@@ -251,7 +251,9 @@ public class TaskServiceImpl implements TaskService {
         String normalizedMemberId = normalizeIdentifier(assignedMemberId);
         String normalizedBranchId = normalizeIdentifier(assignedBranchId);
 
+        var readable = taskAccess.readScope(eventId, clanId, tasks);
         List<EventTask> filteredTasks = tasks.stream()
+                .filter(readable)
                 .filter(t -> status == null || t.getStatus() == status)
                 .filter(t -> normalizedMemberId == null || normalizedMemberId.equals(t.getAssignedMemberId()))
                 .filter(t -> normalizedBranchId == null || normalizedBranchId.equals(t.getAssignedBranchId()))
@@ -306,6 +308,9 @@ public class TaskServiceImpl implements TaskService {
 
         if (!task.getEventId().equals(eventId)) {
             throw new BadRequestException("Công việc không thuộc sự kiện: " + eventId);
+        }
+        if (!taskAccess.readScope(eventId, clanId, List.of(task)).test(task)) {
+            throw com.familyfund.event.internal.security.TaskAccess.denied();
         }
 
         String memberName = resolveMemberName(task.getAssignedMemberId());
