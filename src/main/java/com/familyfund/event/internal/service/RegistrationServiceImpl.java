@@ -483,13 +483,7 @@ public class RegistrationServiceImpl implements RegistrationService {
         String clanId = TenantContext.getClanId();
         Event event = eventRepository.findForRegistrationUpdate(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
-        requireRegistrationOpen(event);
-
-        if (event.getStatus() != EventStatus.RegistrationOpen) {
-            throw new BusinessRuleException(String.format(
-                    "Sự kiện '%s' hiện không ở trạng thái mở tiếp nhận đăng ký, không thể yêu cầu thay đổi",
-                    event.getEventName()));
-        }
+        requireRequestWindow(event);
 
         FamilyRegistration registration = familyRegistrationRepository.findByRegistrationIdAndEvent_ClanId(registrationId, clanId)
                 .filter(r -> r.getEventId().equals(eventId))
@@ -502,6 +496,9 @@ public class RegistrationServiceImpl implements RegistrationService {
 
         if (registration.getStatus() == RegistrationStatus.Cancelled) {
             throw new BusinessRuleException("Lượt đăng ký đã bị hủy, không thể yêu cầu chỉnh sửa");
+        }
+        if (registration.getStatus().isPendingReview()) {
+            throw new BusinessRuleException("Đăng ký đã có yêu cầu đang chờ duyệt.");
         }
 
         int proposedTotal = request.proposedTotalAttendees();
@@ -551,13 +548,7 @@ public class RegistrationServiceImpl implements RegistrationService {
         String clanId = TenantContext.getClanId();
         Event event = eventRepository.findForRegistrationUpdate(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
-        requireRegistrationOpen(event);
-
-        if (event.getStatus() != EventStatus.RegistrationOpen) {
-            throw new BusinessRuleException(String.format(
-                    "Sự kiện '%s' hiện không ở trạng thái mở tiếp nhận đăng ký, không thể yêu cầu hủy",
-                    event.getEventName()));
-        }
+        requireRequestWindow(event);
 
         FamilyRegistration registration = familyRegistrationRepository.findByRegistrationIdAndEvent_ClanId(registrationId, clanId)
                 .filter(r -> r.getEventId().equals(eventId))
@@ -571,12 +562,13 @@ public class RegistrationServiceImpl implements RegistrationService {
         if (registration.getStatus() == RegistrationStatus.Cancelled) {
             throw new BusinessRuleException("Lượt đăng ký này đã ở trạng thái hủy");
         }
+        if (registration.getStatus().isPendingReview()) {
+            throw new BusinessRuleException("Đăng ký đã có yêu cầu đang chờ duyệt.");
+        }
 
+        clearPendingRequest(registration);
         registration.setStatus(RegistrationStatus.PendingCancellation);
         registration.setModificationReason(request.cancellationReason().trim());
-        registration.setReviewedByAccountId(null);
-        registration.setReviewedAt(null);
-        registration.setRejectionReason(null);
         registration.setUpdatedAt(Instant.now());
 
         FamilyRegistration updated = familyRegistrationRepository.save(registration);
@@ -605,11 +597,7 @@ public class RegistrationServiceImpl implements RegistrationService {
         String clanId = TenantContext.getClanId();
         Event event = eventRepository.findForRegistrationUpdate(eventId, clanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
-        requireRegistrationOpen(event);
-
-        if (event.getStatus() == EventStatus.Closed) {
-            throw new BusinessRuleException("Sự kiện đã kết thúc và khóa sổ, không thể xét duyệt đăng ký");
-        }
+        requireRequestWindow(event);
 
         String callerMemberId = currentUserProvider.currentMemberId().orElse(null);
         if (!isPrivilegedOrganizer(eventId, callerMemberId)) {
@@ -773,6 +761,14 @@ public class RegistrationServiceImpl implements RegistrationService {
             throw new BusinessRuleException("Lượt đăng ký này đã bị hủy trước đó");
         }
         return registration;
+    }
+
+    // Requests may be reviewed after the list closes, until the event starts.
+    private static void requireRequestWindow(Event event) {
+        if (event.getStatus() != EventStatus.RegistrationOpen
+                && event.getStatus() != EventStatus.RegistrationClosed) {
+            throw new BusinessRuleException("Sự kiện không tiếp nhận hoặc xét duyệt yêu cầu thay đổi đăng ký.");
+        }
     }
 
     private static void requireRegistrationOpen(Event event) {
