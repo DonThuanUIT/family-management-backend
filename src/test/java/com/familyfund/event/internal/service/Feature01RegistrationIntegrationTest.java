@@ -128,6 +128,72 @@ class Feature01RegistrationIntegrationTest {
         configure(Instant.now().plusSeconds(3600),EventStatus.RegistrationClosed);
         assertThatThrownBy(() -> service.updateRegistration(first.registrationId(),update(3))).hasMessageContaining("chốt");
     }
+    private void createMemberAccounts() {
+        for (int i = 1; i <= 2; i++) {
+            accounts.save(UserAccount.builder().accountId(account + i).memberId(people[i])
+                    .phoneNumber(account.substring(4) + i).passwordHash("synthetic-not-a-login-hash")
+                    .accountStatus(AccountStatus.Active).build());
+            roles.save(new AccountRole(new AccountRoleId(account + i, "ROLE_MEMBER"), Instant.now()));
+        }
+    }
+
+    private java.net.http.HttpResponse<String> postRequest(String id, String action, String body, int index)
+            throws Exception {
+        String role = index == 0 ? "ROLE_CLAN_HEAD" : "ROLE_MEMBER";
+        String token = tokens.generateAccessToken(index == 0 ? account : account + index,
+                clan, people[index], "Synthetic actor", Set.of(role));
+        var url = java.net.URI.create("http://127.0.0.1:" + port + "/api/v1/events/" + event
+                + "/registrations/" + id + "/" + action);
+        var httpRequest = java.net.http.HttpRequest.newBuilder(url).timeout(java.time.Duration.ofSeconds(20))
+                .header("Authorization", "Bearer " + token).header("X-Clan-Id", clan)
+                .header("Content-Type", "application/json")
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body)).build();
+        return java.net.http.HttpClient.newHttpClient().send(httpRequest, java.net.http.HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test void lateRequestsKeepOwnershipCapacityAndReviewGuards() throws Exception {
+        createMemberAccounts();
+        caller(1);
+        String id = register(2).registrationId();
+        configure(Instant.now().minusSeconds(5), EventStatus.RegistrationOpen);
+        String modify = """
+                {"proposedTotalAttendees":3,"proposedVegetarianMeals":1,"modificationReason":"Change"}
+                """;
+        String cancel = """
+                {"cancellationReason":"Cancel"}
+                """;
+        String approve = """
+                {"approved":true}
+                """;
+        String reject = """
+                {"approved":false,"rejectionReason":"Full"}
+                """;
+        assertThat(postRequest(id, "request-modification", modify, 2).statusCode()).isEqualTo(403);
+        var submitted = postRequest(id, "request-modification", modify, 1);
+        assertThat(submitted.statusCode()).isEqualTo(200);
+        assertThat(submitted.body()).contains("PendingModification");
+        assertThat(postRequest(id, "request-cancellation", cancel, 1).statusCode()).isEqualTo(400);
+        personnel.save(EventPersonnel.builder().eventId(event).memberId(people[2])
+                .eventRole(EventRole.OrganizerMember).isReadOnly(false).build());
+        assertThat(postRequest(id, "review", approve, 2).statusCode()).isEqualTo(403);
+        assertThat(postRequest(id, "review", approve, 0).statusCode()).isEqualTo(200);
+        assertThat(postRequest(id, "review", approve, 0).statusCode()).isEqualTo(400);
+        configure(Instant.now().plusSeconds(60), EventStatus.RegistrationClosed);
+        assertThat(postRequest(id, "request-modification", modify.replace("3", "6"), 1).statusCode()).isEqualTo(200);
+        assertThat(postRequest(id, "review", approve, 0).statusCode()).isEqualTo(400);
+        assertThat(postRequest(id, "review", reject, 0).statusCode()).isEqualTo(200);
+        assertThat(service.getMyRegistration(event).totalAttendees()).isEqualTo(3);
+        assertThat(postRequest(id, "request-cancellation", cancel, 1).statusCode()).isEqualTo(200);
+        for (EventStatus status : List.of(EventStatus.Ongoing, EventStatus.Ended, EventStatus.Closed)) {
+            configure(null, status);
+            assertThat(postRequest(id, "review", approve, 0).statusCode()).isEqualTo(400);
+        }
+        configure(null, EventStatus.RegistrationClosed);
+        var result = postRequest(id, "review", approve, 0);
+        assertThat(result.statusCode()).isEqualTo(200);
+        assertThat(result.body()).contains("Cancelled");
+    }
+
     private java.net.http.HttpResponse<String> readDetail(String registrationId, int index, String role)
             throws Exception {
         String accountId = index == 0 ? account : account + index;
@@ -140,12 +206,7 @@ class Feature01RegistrationIntegrationTest {
     }
 
     @Test void registrationDetailRequiresHouseholdMembershipOrEventAccess() throws Exception {
-        for (int i = 1; i <= 2; i++) {
-            accounts.save(UserAccount.builder().accountId(account + i).memberId(people[i])
-                    .phoneNumber(account.substring(4) + i).passwordHash("synthetic-not-a-login-hash")
-                    .accountStatus(AccountStatus.Active).build());
-            roles.save(new AccountRole(new AccountRoleId(account + i, "ROLE_MEMBER"), Instant.now()));
-        }
+        createMemberAccounts();
         caller(1);
         String id = service.registerAttendees(event, request(2, List.of(people[2]))).registrationId();
         assertThat(readDetail(id, 1, "ROLE_MEMBER").statusCode()).isEqualTo(200);

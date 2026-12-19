@@ -780,6 +780,16 @@ class RegistrationServiceImplTest {
         }
 
         @Test
+        void modificationAfterDeadlineCannotBeOverwritten() {
+            activeEvent.setRegistrationDeadline(java.time.Instant.now().minusSeconds(60));
+            var request = new RequestModifyRegistrationRequest(3, 0, 3, null, null, "Update");
+            assertEquals(RegistrationStatus.PendingModification,
+                    registrationService.requestModification(EVENT_ID, REG_ID, request).status());
+            assertThrows(BusinessRuleException.class, () ->
+                    registrationService.requestModification(EVENT_ID, REG_ID, request));
+        }
+
+        @Test
         @DisplayName("Should transition status to PendingModification and publish domain event")
         void requestModification_success() {
             RequestModifyRegistrationRequest request = new RequestModifyRegistrationRequest(
