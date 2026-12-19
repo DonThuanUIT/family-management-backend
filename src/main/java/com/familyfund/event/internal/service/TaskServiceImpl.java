@@ -251,9 +251,9 @@ public class TaskServiceImpl implements TaskService {
         String normalizedMemberId = normalizeIdentifier(assignedMemberId);
         String normalizedBranchId = normalizeIdentifier(assignedBranchId);
 
-        var readable = taskAccess.readScope(eventId, clanId, tasks);
+        var scope = taskAccess.readScope(eventId, clanId, tasks);
         List<EventTask> filteredTasks = tasks.stream()
-                .filter(readable)
+                .filter(scope.readable())
                 .filter(t -> status == null || t.getStatus() == status)
                 .filter(t -> normalizedMemberId == null || normalizedMemberId.equals(t.getAssignedMemberId()))
                 .filter(t -> normalizedBranchId == null || normalizedBranchId.equals(t.getAssignedBranchId()))
@@ -289,7 +289,7 @@ public class TaskServiceImpl implements TaskService {
                 .map(t -> response(
                         t,
                         branchNameMap.get(t.getAssignedBranchId()),
-                        memberNameMap.get(t.getAssignedMemberId())
+                        memberNameMap.get(t.getAssignedMemberId()), scope.worker().test(t)
                 ))
                 .toList();
     }
@@ -309,14 +309,15 @@ public class TaskServiceImpl implements TaskService {
         if (!task.getEventId().equals(eventId)) {
             throw new BadRequestException("Công việc không thuộc sự kiện: " + eventId);
         }
-        if (!taskAccess.readScope(eventId, clanId, List.of(task)).test(task)) {
+        var scope = taskAccess.readScope(eventId, clanId, List.of(task));
+        if (!scope.readable().test(task)) {
             throw com.familyfund.event.internal.security.TaskAccess.denied();
         }
 
         String memberName = resolveMemberName(task.getAssignedMemberId());
         String branchName = resolveBranchName(clanId, task.getAssignedBranchId());
 
-        return response(task, branchName, memberName);
+        return response(task, branchName, memberName, scope.worker().test(task));
     }
 
     @Override
@@ -376,15 +377,19 @@ public class TaskServiceImpl implements TaskService {
         return task;
     }
     private TaskResponse response(EventTask task,String branch,String member) {
+        return response(task, branch, member, taskAccess.canWork(task, TenantContext.getClanId()));
+    }
+
+    private TaskResponse response(EventTask task, String branch, String member, boolean assignedToCaller) {
         TaskResponse raw=taskMapper.toResponse(task,branch,member);
         boolean closed=eventRepository.findByEventIdAndClanId(task.getEventId(),TenantContext.getClanId())
             .map(e -> e.getStatus()==EventStatus.Closed).orElse(true);
         boolean canWork=!closed && task.getStatus()!=TaskStatus.Completed && task.getStatus()!=TaskStatus.Unassigned
-            && taskAccess.canWork(task,TenantContext.getClanId());
+            && assignedToCaller;
         return new TaskResponse(raw.taskId(),raw.eventId(),raw.taskName(),raw.details(),raw.advanceBudget(),raw.deadline(),raw.status(),
             raw.assignedBranchId(),raw.assignedBranchName(),raw.assignedMemberId(),raw.assignedMemberName(),raw.createdBy(),
             task.getAssignmentResponse(),task.getAcceptedAt(),task.getRespondedAt(),task.getResponseMemberId(),task.getRejectionReason(),
-            task.getProgressPercent(),task.getProgressNote(),task.getProgressUpdatedAt(),task.getCompletedAt(),canWork,canWork,taskAccess.canWork(task,TenantContext.getClanId()));
+            task.getProgressPercent(),task.getProgressNote(),task.getProgressUpdatedAt(),task.getCompletedAt(),canWork,canWork,assignedToCaller);
     }
 
     private EventTask findTaskForUpdate(String eventId, String taskId, String clanId) {

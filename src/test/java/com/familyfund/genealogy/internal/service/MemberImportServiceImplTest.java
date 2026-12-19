@@ -184,18 +184,19 @@ class MemberImportServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_HEAD_1"));
-        when(branchRepository.findByClanIdAndRepresentative_MemberId(CLAN_ID, "MEM_HEAD_1")).thenReturn(List.of(branch1));
+        when(genealogyQueryService.getBranchIdsManagedByMember(CLAN_ID, "MEM_HEAD_1")).thenReturn(List.of("BR_01"));
         when(memberRepository.findByBranch_ClanId(CLAN_ID)).thenReturn(List.of());
 
         String csv = """
                 full_name,gender,generation,branch_id
                 Nguyễn Văn A,Male,3,BR_02
+                Synthetic Child,Other,3,BR_01
                 """;
         MockMultipartFile file = new MockMultipartFile(
                 "file", "import.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8));
 
         ImportMembersPreviewResponse response = service.previewImport(file);
-        assertThat(response.validCount()).isEqualTo(0);
+        assertThat(response.validCount()).isEqualTo(1);
         assertThat(response.errorCount()).isEqualTo(1);
         assertThat(response.rows().get(0).errors()).anyMatch(e -> e.contains("không có quyền nhập thành viên vào nhánh"));
     }

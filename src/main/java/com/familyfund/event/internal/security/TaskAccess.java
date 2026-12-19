@@ -33,51 +33,61 @@ public class TaskAccess {
     private static final Set<EventRole> FULL_READ_ROLES = Set.of(
             EventRole.HeadOfOrganizer, EventRole.OrganizerMember, EventRole.EventTreasurer);
 
-    /** Resolve once per request, after validating event ownership in the current clan. */
-    public Predicate<EventTask> readScope(String eventId, String clan, List<EventTask> candidates) {
-        if (current.hasAuthority(SystemRoles.ADMIN) || current.hasAuthority(SystemRoles.CLAN_HEAD)) {
-            return task -> true;
-        }
+    public record TaskScope(Predicate<EventTask> readable, Predicate<EventTask> worker) {}
+
+    /** Resolve both predicates once per event request, including for multi-role users. */
+    public TaskScope readScope(String eventId, String clan, List<EventTask> candidates) {
         String caller = current.currentMemberId().filter(id -> !id.isBlank()).orElse(null);
-        if (caller == null) {
-            return task -> false;
+        boolean branchHead = caller != null && current.hasAuthority(SystemRoles.BRANCH_HEAD);
+        Set<String> branches = branchHead
+                ? new HashSet<>(genealogy.getBranchIdsManagedByMember(clan, caller)) : Set.of();
+        Predicate<EventTask> worker = task -> isWorker(task, caller, branches);
+        if (current.hasAuthority(SystemRoles.ADMIN) || current.hasAuthority(SystemRoles.CLAN_HEAD)) {
+            return new TaskScope(task -> true, worker);
         }
-        // Read-only personnel retain visibility, never management or worker privileges.
+        if (caller == null) {
+            return new TaskScope(task -> false, worker);
+        }
         if (personnel.findAllByEventIdAndMemberId(eventId, caller).stream()
                 .anyMatch(p -> p.getEventRole() != null && FULL_READ_ROLES.contains(p.getEventRole()))) {
-            return task -> true;
+            return new TaskScope(task -> true, worker);
         }
-        if (!current.hasAuthority(SystemRoles.BRANCH_HEAD)) {
+        if (!branchHead) {
             boolean member = current.hasAuthority(SystemRoles.MEMBER);
-            return task -> member && caller.equals(task.getAssignedMemberId());
+            return new TaskScope(task -> member && caller.equals(task.getAssignedMemberId()), worker);
         }
-
-        var branches = new HashSet<>(genealogy.getBranchIdsManagedByMember(clan, caller));
         branches.removeIf(id -> id == null || id.isBlank());
         if (branches.isEmpty()) {
-            return task -> false;
+            return new TaskScope(task -> false, worker);
         }
         var memberIds = candidates.stream().map(EventTask::getAssignedMemberId)
                 .filter(Objects::nonNull).distinct().toList();
         var members = genealogy.findMemberSummaries(memberIds);
-        return task -> {
+        return new TaskScope(task -> {
             if (branches.contains(task.getAssignedBranchId())) {
                 return true;
             }
             String id = task.getAssignedMemberId();
             var member = id == null ? null : members.get(id);
             return member != null && clan.equals(member.clanId()) && branches.contains(member.branchId());
-        };
+        }, worker);
+    }
+
+    private static boolean isWorker(EventTask task, String caller, Set<String> branches) {
+        if (caller == null) return false;
+        if (task.getAssignedMemberId() != null) return caller.equals(task.getAssignedMemberId());
+        String branch = task.getAssignedBranchId();
+        return branch != null && !branch.isBlank() && branches.contains(branch);
     }
 
     public boolean canWork(EventTask task, String clan) {
-        String caller=current.currentMemberId().orElse(null);
-        if(caller==null)return false;
-        if(task.getAssignedMemberId()!=null)return caller.equals(task.getAssignedMemberId());
-        if(task.getAssignedBranchId()==null || !current.hasAuthority(SystemRoles.BRANCH_HEAD))return false;
-        return genealogy.findBranchByIdAndClanId(task.getAssignedBranchId(),clan)
-            .map(b -> caller.equals(b.representativeMemberId())).orElse(false);
+        String caller = current.currentMemberId().filter(id -> !id.isBlank()).orElse(null);
+        Set<String> branches = caller != null && task.getAssignedMemberId() == null
+                && task.getAssignedBranchId() != null && current.hasAuthority(SystemRoles.BRANCH_HEAD)
+                ? new HashSet<>(genealogy.getBranchIdsManagedByMember(clan, caller)) : Set.of();
+        return isWorker(task, caller, branches);
     }
+
     public boolean canManage(String eventId) {
         if(current.hasAuthority(SystemRoles.CLAN_HEAD)||current.hasAuthority(SystemRoles.ADMIN))return true;
         return current.currentMemberId().map(id -> personnel.findAllByEventIdAndMemberId(eventId,id).stream()

@@ -180,6 +180,23 @@ class Feature03TaskTest {
                 .path("total").asInt()).isEqualTo(2);
     }
 
+    @Test void branchHeadCanWorkInDescendantsButNotOnIndividualAssignments() throws Exception {
+        String leaf = "F03L" + suffix;
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            var parent = branches.findById(branch).orElseThrow();
+            var child = branches.save(FamilyBranch.builder().branchId("F03S" + suffix).clanId(clan)
+                    .branchName("Child").generationLevel(2).parentBranch(parent).build());
+            branches.save(FamilyBranch.builder().branchId(leaf).clanId(clan)
+                    .branchName("Leaf").generationLevel(3).parentBranch(child).build());
+        });
+        String group = create(null, leaf).path("taskId").asText();
+        String personal = create(people[1], null).path("taskId").asText();
+        assertThat(task(group, 0, "BRANCH_HEAD").path("canRespond").asBoolean()).isTrue();
+        assertThat(task(personal, 0, "BRANCH_HEAD").path("canRespond").asBoolean()).isFalse();
+        assertThat(send("POST", path(personal, "accept"), null, 0, "BRANCH_HEAD").statusCode()).isEqualTo(403);
+        data(send("POST", path(group, "accept"), null, 0, "BRANCH_HEAD"), 200);
+    }
+
     @Test void branchRepresentativeOnly() throws Exception {
         String id=create(null,branch).path("taskId").asText();awaitInbox(id,ids[0],"Bạn được giao việc");
         assertThat(send("POST",path(id,"accept"),null,1,"MEMBER").statusCode()).isEqualTo(403);

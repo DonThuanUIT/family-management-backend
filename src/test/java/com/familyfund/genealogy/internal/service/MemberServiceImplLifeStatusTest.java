@@ -244,7 +244,7 @@ class MemberServiceImplLifeStatusTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_OTHER_LEADER"));
-        when(branchRepository.existsByClanIdAndBranchIdAndRepresentative_MemberId(CLAN_ID, BRANCH_ID, "MEM_OTHER_LEADER"))
+        when(genealogyQueryService.isBranchInManagedSubtree(CLAN_ID, "MEM_OTHER_LEADER", BRANCH_ID))
                 .thenReturn(false);
 
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(testMember));

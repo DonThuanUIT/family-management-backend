@@ -206,7 +206,7 @@ public class MemberImportServiceImpl implements MemberImportService {
                 ? Collections.emptyList()
                 : memberRepository.saveAllAndFlush(membersToSave);
 
-        PrivacyEvaluationContext privacyCtx = buildPrivacyContext(clanId);
+        PrivacyEvaluationContext privacyCtx = buildPrivacyContext(ctx.managedBranchIds);
         List<MemberResponse> insertedResponses = savedMembers.stream()
                 .map(m -> memberPrivacyPolicy.applyPrivacy(memberMapper.toResponse(m), null, privacyCtx))
                 .toList();
@@ -237,9 +237,8 @@ public class MemberImportServiceImpl implements MemberImportService {
         return clanId;
     }
 
-    private Set<String> directBranchIds(String clanId, String memberId) {
-        return branchRepository.findByClanIdAndRepresentative_MemberId(clanId, memberId).stream()
-                .map(FamilyBranch::getBranchId).collect(Collectors.toSet());
+    private Set<String> managedBranches(String clanId, String memberId) {
+        return new HashSet<>(genealogyQueryService.getBranchIdsManagedByMember(clanId, memberId));
     }
 
     private ImportValidationContext buildValidationContext(String clanId, Collection<String> candidateMemberIds) {
@@ -257,7 +256,7 @@ public class MemberImportServiceImpl implements MemberImportService {
             }
             String callerMemberId = currentUserProvider.currentMemberId()
                     .orElseThrow(() -> new AccessDeniedException("Tài khoản trưởng nhánh chưa được liên kết với hồ sơ thành viên"));
-            managedBranchIds = directBranchIds(clanId, callerMemberId);
+            managedBranchIds = managedBranches(clanId, callerMemberId);
         }
 
         Set<String> existingMemberIds = candidateMemberIds.isEmpty()
@@ -406,19 +405,15 @@ public class MemberImportServiceImpl implements MemberImportService {
         if (callerMemberId == null) {
             return Collections.emptyList();
         }
-        Set<String> managedIds = directBranchIds(clanId, callerMemberId);
+        Set<String> managedIds = managedBranches(clanId, callerMemberId);
         return allBranches.stream()
                 .filter(b -> managedIds.contains(b.getBranchId()))
                 .toList();
     }
 
-    private PrivacyEvaluationContext buildPrivacyContext(String clanId) {
+    private PrivacyEvaluationContext buildPrivacyContext(Set<String> managedBranchIds) {
         String callerMemberId = currentUserProvider.currentMemberId().orElse(null);
         boolean isClanHead = currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD);
-        Set<String> managedBranchIds = Collections.emptySet();
-        if (callerMemberId != null && !isClanHead) {
-            managedBranchIds = directBranchIds(clanId, callerMemberId);
-        }
         return PrivacyEvaluationContext.builder()
                 .callerMemberId(callerMemberId)
                 .isClanHead(isClanHead)

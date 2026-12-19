@@ -155,7 +155,7 @@ public class MemberServiceImpl implements MemberService {
         FamilyBranch branch = branchRepository.findByClanIdAndBranchId(clanId, branchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Branch not found with ID: " + branchId + " in clan: " + clanId));
 
-        // 2. Role scope: CLAN_HEAD/ADMIN -> any branch; BRANCH_HEAD -> only the branch they represent
+        // 2. Role scope: CLAN_HEAD/ADMIN -> any branch; BRANCH_HEAD -> represented branches and their descendants
         authorizeBranchScope(clanId, branchId);
 
         // 3. A descendant added under an existing branch with a representative starts at branchLevel + 1
@@ -395,7 +395,7 @@ public class MemberServiceImpl implements MemberService {
         if (currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)) {
             String callerMemberId = currentUserProvider.currentMemberId()
                     .orElseThrow(() -> new AccessDeniedException("Branch head account is not linked to a member profile"));
-            if (branchRepository.existsByClanIdAndBranchIdAndRepresentative_MemberId(clanId, branchId, callerMemberId)) {
+            if (genealogyQueryService.isBranchInManagedSubtree(clanId, callerMemberId, branchId)) {
                 return;
             }
             throw new AccessDeniedException("Branch head may only add members to the branch they manage");

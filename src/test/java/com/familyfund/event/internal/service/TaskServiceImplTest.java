@@ -102,7 +102,7 @@ class TaskServiceImplTest {
     void setUp() {
         TenantContext.setClanId(CLAN_ID);
         when(taskAccess.clan()).thenReturn(CLAN_ID);
-        when(taskAccess.readScope(any(), any(), any())).thenReturn(task -> true);
+        when(taskAccess.readScope(any(), any(), any())).thenReturn(new com.familyfund.event.internal.security.TaskAccess.TaskScope(task -> true, task -> false));
         when(taskAccess.canManage(any())).thenReturn(true);
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(ACCOUNT_ID));
         when(taskIdGenerator.generate()).thenReturn(TASK_ID);
@@ -549,6 +549,19 @@ class TaskServiceImplTest {
             assertScope(List.of());
             when(currentUserProvider.currentMemberId()).thenReturn(Optional.empty());
             assertScope(List.of());
+        }
+
+        @Test
+        void branchHeadWorksOnDescendantBranchButNeverForAnotherIndividual() {
+            when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
+            when(genealogyQueryService.getBranchIdsManagedByMember(CLAN_ID, MEMBER_ID))
+                    .thenReturn(List.of(BRANCH_ID, CHILD));
+            var access = new TaskAccess(currentUserProvider, genealogyQueryService, personnel);
+            assertTrue(access.canWork(descendant, CLAN_ID));
+            assertFalse(access.canWork(task("personal", OTHER, CHILD), CLAN_ID));
+            assertFalse(access.canWork(task("sibling", null, "OUT"), CLAN_ID));
+            when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(false);
+            assertFalse(access.canWork(descendant, CLAN_ID));
         }
 
         @Test

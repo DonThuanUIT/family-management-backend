@@ -99,6 +99,28 @@ class OperationalReportTest {
   var grouped=service.memberList(null,"branch");assertThat(grouped.groups()).hasSize(3);
   String json=new String(get("members",0,clan).body(),StandardCharsets.UTF_8);assertThat(json).doesNotContain("phoneNumber","dateOfBirth","email","private-phone","private@example.invalid");
  }
+ @Test void closingEventRemovesOnlyOrganizerAccessToMemberReports() throws Exception {
+  personnel.save(EventPersonnel.builder().eventId(event).memberId(people[1]).eventRole(EventRole.HeadOfOrganizer).build());
+  caller(1);
+  assertThat(service.memberList(null, "branch").total()).isEqualTo(5);
+  assertThat(get("members", 2, clan).statusCode()).isEqualTo(200);
+  new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+   var closing = events.findById(event).orElseThrow();
+   closing.setStatus(EventStatus.Closed);
+   events.save(closing);
+  });
+  assertThat(get("members", 2, clan).statusCode()).isEqualTo(403);
+  assertThat(get("members/export?format=csv", 2, clan).statusCode()).isEqualTo(403);
+  assertThat(service.memberList(null, "branch").total()).isEqualTo(4);
+  assertThat(get("members", 0, clan).statusCode()).isEqualTo(200);
+  String open = "R6N" + suffix;
+  events.save(Event.builder().eventId(open).clanId(clan).eventName("Active event")
+          .eventDatetime(Instant.now().plusSeconds(86400)).location("Synthetic")
+          .createdBy(ids[0]).status(EventStatus.RegistrationOpen).build());
+  personnel.save(EventPersonnel.builder().eventId(open).memberId(people[2]).eventRole(EventRole.OrganizerMember).build());
+  assertThat(get("members", 2, clan).statusCode()).isEqualTo(200);
+ }
+
  @Test void branchAndOrganizerPermissions()throws Exception{
   caller(1);assertThat(service.memberList(null,"branch").total()).isEqualTo(4);
   assertThatThrownBy(()->service.memberList(other,"branch")).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
