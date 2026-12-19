@@ -138,6 +138,7 @@ class MemberServiceImplLifeStatusTest {
     @DisplayName("Successfully updates member to Deceased, computes lunar anniversary, and publishes event")
     void updateLifeStatus_toDeceased_success() {
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(testMember));
         when(memberRepository.save(any(Member.class))).thenAnswer(inv -> inv.getArgument(0));
         when(privacySettingRepository.findByMemberIdIn(any())).thenReturn(Collections.emptyList());
@@ -179,6 +180,7 @@ class MemberServiceImplLifeStatusTest {
         testMember.setBurialPlace("Khu lăng mộ");
 
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(testMember));
         when(memberRepository.save(any(Member.class))).thenAnswer(inv -> inv.getArgument(0));
         when(privacySettingRepository.findByMemberIdIn(any())).thenReturn(Collections.emptyList());
@@ -201,6 +203,7 @@ class MemberServiceImplLifeStatusTest {
     @DisplayName("Throws BadRequestException when death date is in future")
     void updateLifeStatus_futureDeathDate_throwsBadRequest() {
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(testMember));
 
         LocalDate futureDeathDate = LocalDate.now().plusDays(1);
@@ -215,6 +218,7 @@ class MemberServiceImplLifeStatusTest {
     @DisplayName("Throws BadRequestException when death date is before date of birth")
     void updateLifeStatus_deathBeforeBirth_throwsBadRequest() {
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(memberRepository.findById(MEMBER_ID)).thenReturn(Optional.of(testMember));
 
         // Sinh 1950-05-20, mất 1949-01-01

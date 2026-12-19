@@ -263,4 +263,25 @@ class Feature03TaskTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE reference_id=?",Integer.class,id[0])).isZero();
         } finally {com.familyfund.core.tenant.TenantContext.clear();org.springframework.security.core.context.SecurityContextHolder.clearContext();}
     }
+
+    @Test void standaloneAdminManagesTasksButCannotAnswerForAssignee() throws Exception {
+        String admin = "F03G" + suffix;
+        accounts.save(UserAccount.builder().accountId(admin).phoneNumber(phone(9))
+                .passwordHash("synthetic-not-login").accountStatus(AccountStatus.Active).build());
+        roles.save(new AccountRole(new AccountRoleId(admin, "ROLE_ADMIN"), Instant.now()));
+        String token = tokens.generateAccessToken(admin, null, null, "Synthetic admin", Set.of("ROLE_ADMIN"));
+        String base = "events/" + event + "/tasks";
+        var payload = Map.of("taskName", "Synthetic admin task", "details", "Synthetic",
+                "deadline", Instant.now().plusSeconds(3600).toString(), "advanceBudget", 10000,
+                "assignedMemberId", people[1]);
+        String id = data(send("POST", base, payload, token, clan), 201).path("taskId").asText();
+        assertThat(data(send("GET", base, null, token, clan), 200).size()).isOne();
+        var detail = data(send("GET", base + "/" + id, null, token, clan), 200);
+        assertThat(detail.path("taskId").asText()).isEqualTo(id);
+        assertThat(detail.path("canRespond").asBoolean()).isFalse();
+        assertThat(send("POST", path(id, "accept"), null, token, clan).statusCode()).isEqualTo(403);
+        String second = "F03Z" + suffix;
+        clans.save(Clan.builder().clanId(second).clanName("Other synthetic clan").build());
+        assertThat(send("GET", base + "/" + id, null, token, second).statusCode()).isEqualTo(404);
+    }
 }

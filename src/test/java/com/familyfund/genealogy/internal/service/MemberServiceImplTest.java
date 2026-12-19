@@ -9,6 +9,10 @@ import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.core.security.JwtPrincipal;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.internal.dto.request.CreateMemberRequest;
 import com.familyfund.genealogy.internal.dto.response.FieldVisibility;
@@ -141,9 +145,32 @@ class MemberServiceImplTest {
         }
 
         @Test
+        void standaloneAdminReadsPrivateDataInSelectedClan() {
+            String selected = "SELECTED";
+            var request = new MockHttpServletRequest();
+            request.addHeader("X-Clan-Id", selected);
+            RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+            try {
+                TenantContext.setClanId(selected);
+                actAs(SystemRoles.ADMIN);
+                when(currentUserProvider.currentJwtPrincipal()).thenReturn(Optional.of(new JwtPrincipal("A", null, null)));
+                when(clanRepository.existsById(selected)).thenReturn(true);
+                var target = FamilyBranch.builder().clanId(selected).branchId(MY_BRANCH).branchName("Synthetic").build();
+                var member = Member.builder().memberId("M").fullName("Test").branch(target)
+                        .dateOfBirth(java.time.LocalDate.of(1980, 1, 1)).build();
+                when(memberRepository.findByBranch_ClanId(selected)).thenReturn(java.util.List.of(member));
+                assertEquals(member.getDateOfBirth(), memberService.getMembersByClan().getFirst().dateOfBirth());
+            } finally {
+                RequestContextHolder.resetRequestAttributes();
+            }
+        }
+
+        @Test
         @DisplayName("ADMIN can add to any branch")
         void admin_AnyBranch() {
             actAs(SystemRoles.ADMIN);
+            when(currentUserProvider.currentJwtPrincipal()).thenReturn(java.util.Optional.of(
+                    new JwtPrincipal("A", "M", CLAN)));
             MemberResponse response = memberService.createMember(OTHER_BRANCH, request());
             assertEquals(OTHER_BRANCH, response.branchId());
         }

@@ -28,6 +28,15 @@ class MemberPrivacyPolicyTest {
     }
 
     @Test
+    void independentAdminSeesPrivateFields() {
+        var context = PrivacyEvaluationContext.builder().isAdmin(true).build();
+        var visibility = policy.evaluateVisibility("M", "B", MemberPrivacySetting.builder().build(), context);
+        assertEquals(FieldVisibility.VISIBLE, visibility.dateOfBirth());
+        assertEquals(FieldVisibility.VISIBLE, visibility.phoneNumber());
+        assertEquals(FieldVisibility.VISIBLE, visibility.email());
+    }
+
+    @Test
     @DisplayName("Self-view: Member viewing their own profile sees all sensitive fields")
     void shouldAllowFullAccessWhenCallerIsSelf() {
         PrivacyEvaluationContext ctx = PrivacyEvaluationContext.builder()

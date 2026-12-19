@@ -6,7 +6,7 @@ import com.familyfund.core.exception.InvalidGenerationException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
-import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.core.security.SelectedClanAccess;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.api.event.MemberLifeStatusChangedEvent;
 import com.familyfund.genealogy.internal.dto.request.CreateMemberRequest;
@@ -133,7 +133,7 @@ public class MemberServiceImpl implements MemberService {
     @Override
     @Transactional(readOnly = true)
     public MemberResponse getMember(String memberId) {
-        String clanId = TenantContext.getClanId();
+        String clanId = SelectedClanAccess.requireClan(currentUserProvider, clanRepository::existsById);
         Member member = memberRepository.findByBranch_ClanIdAndMemberId(clanId, memberId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thành viên"));
         return toFilteredResponses(List.of(member), clanId).getFirst();
@@ -142,7 +142,7 @@ public class MemberServiceImpl implements MemberService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MemberResponse createMember(String rawBranchId, CreateMemberRequest request) {
-        String clanId = TenantContext.getClanId();
+        String clanId = SelectedClanAccess.requireClan(currentUserProvider, clanRepository::existsById);
         String branchId = normalizeBranchId(rawBranchId);
         String fullName = request.fullName().trim();
 
@@ -207,7 +207,7 @@ public class MemberServiceImpl implements MemberService {
     @Override
     @Transactional(readOnly = true)
     public List<MemberResponse> getMembersByBranch(String rawBranchId) {
-        String clanId = TenantContext.getClanId();
+        String clanId = SelectedClanAccess.requireClan(currentUserProvider, clanRepository::existsById);
         String branchId = normalizeBranchId(rawBranchId);
         if (!branchRepository.existsByClanIdAndBranchId(clanId, branchId)) {
             throw new ResourceNotFoundException("Branch not found with ID: " + branchId + " in clan: " + clanId);
@@ -219,7 +219,7 @@ public class MemberServiceImpl implements MemberService {
     @Override
     @Transactional(readOnly = true)
     public List<MemberResponse> getMembersByClan() {
-        String clanId = TenantContext.getClanId();
+        String clanId = SelectedClanAccess.requireClan(currentUserProvider, clanRepository::existsById);
         List<Member> members = memberRepository.findByBranch_ClanId(clanId);
         return toFilteredResponses(members, clanId);
     }
@@ -227,7 +227,7 @@ public class MemberServiceImpl implements MemberService {
     @Override
     @Transactional(readOnly = true)
     public List<MemberResponse> searchMembers(MemberSearchCriteria criteria) {
-        String clanId = TenantContext.getClanId();
+        String clanId = SelectedClanAccess.requireClan(currentUserProvider, clanRepository::existsById);
         MemberSearchCriteria clean = criteria != null ? criteria : MemberSearchCriteria.of(null, null, null, null, null, null);
 
         List<Member> members = memberRepository.searchMembers(
@@ -250,12 +250,7 @@ public class MemberServiceImpl implements MemberService {
             entityId = "#rawMemberId",
             description = "Cập nhật tình trạng sống/đã mất và ngày giỗ âm lịch thành viên")
     public MemberResponse updateLifeStatus(String rawMemberId, UpdateLifeStatusRequest request) {
-        String clanId = TenantContext.getClanId();
-        currentUserProvider.currentJwtPrincipal().ifPresent(principal -> {
-            if (!java.util.Objects.equals(clanId, principal.clanId())) {
-                throw new AccessDeniedException("Không có quyền cập nhật thành viên ngoài dòng họ đăng nhập");
-            }
-        });
+        String clanId = SelectedClanAccess.requireClan(currentUserProvider, clanRepository::existsById);
         if (request == null || !("Living".equalsIgnoreCase(request.status()) || "Deceased".equalsIgnoreCase(request.status()))) {
             throw new BadRequestException("Trạng thái thành viên phải là Living hoặc Deceased");
         }
@@ -322,11 +317,6 @@ public class MemberServiceImpl implements MemberService {
     }
 
     private PrivacyEvaluationContext buildPrivacyContext(String clanId) {
-        currentUserProvider.currentJwtPrincipal().ifPresent(principal -> {
-            if (!java.util.Objects.equals(clanId, principal.clanId())) {
-                throw new org.springframework.security.access.AccessDeniedException("Không có quyền xem hồ sơ ngoài dòng họ đăng nhập");
-            }
-        });
         String callerMemberId = currentUserProvider.currentMemberId().orElse(null);
         boolean isClanHead = currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD);
 
@@ -338,6 +328,7 @@ public class MemberServiceImpl implements MemberService {
         return PrivacyEvaluationContext.builder()
                 .callerMemberId(callerMemberId)
                 .isClanHead(isClanHead)
+                .isAdmin(currentUserProvider.hasAuthority(SystemRoles.ADMIN))
                 .managedBranchIds(managedBranchIds)
                 .isAuthorizedOrganizer(false)
                 .organizerContactMemberIds(callerMemberId == null ? Set.of() :

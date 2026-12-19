@@ -13,13 +13,14 @@ import java.util.Set;
 public record PrivacyEvaluationContext(
         String callerMemberId,
         boolean isClanHead,
+        boolean isAdmin,
         Set<String> managedBranchIds,
         boolean isAuthorizedOrganizer,
         Set<String> organizerContactMemberIds
 ) {
     public PrivacyEvaluationContext(String callerMemberId, boolean isClanHead,
             Set<String> managedBranchIds, boolean isAuthorizedOrganizer) {
-        this(callerMemberId, isClanHead, managedBranchIds, isAuthorizedOrganizer, Set.of());
+        this(callerMemberId, isClanHead, false, managedBranchIds, isAuthorizedOrganizer, Set.of());
     }
 
     public PrivacyEvaluationContext {

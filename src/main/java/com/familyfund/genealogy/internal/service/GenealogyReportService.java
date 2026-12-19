@@ -5,7 +5,7 @@ import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.export.*;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
-import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.core.security.SelectedClanAccess;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.api.dto.BranchHierarchyNodeDto;
 import com.familyfund.genealogy.internal.dto.response.GenealogyReport;
@@ -34,10 +34,7 @@ public class GenealogyReportService {
         return load(branchId, groupBy, true);
     }
     private GenealogyReport load(String requested, String groupBy, boolean restricted) {
-        String clan = TenantContext.getClanId();
-        current.currentJwtPrincipal().ifPresent(p -> {
-            if (!Objects.equals(p.clanId(), clan)) throw new AccessDeniedException("Sai phạm vi dòng họ");
-        });
+        String clan = SelectedClanAccess.requireClan(current, id -> genealogy.getClanName(id).isPresent());
         String branchId = requested == null || requested.isBlank() ? null : requested.trim();
         var forest = genealogy.findBranchForest(clan);
         Map<String, BranchHierarchyNodeDto> flat = new LinkedHashMap<>();

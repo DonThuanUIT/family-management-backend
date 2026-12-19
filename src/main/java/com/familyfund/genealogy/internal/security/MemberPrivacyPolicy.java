@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 /**
  * Evaluates field-level privacy authorization for member profiles based on
  * the Hybrid Privacy Model (US-25):
- * CanView = IsSelf || OwnerConsent || ClanHead || BranchHead (managed scope) || AuthorizedOrganizer.
+ * CanView = IsSelf || OwnerConsent || Admin || ClanHead || BranchHead (managed scope) || AuthorizedOrganizer.
  */
 @Component
 public class MemberPrivacyPolicy {
@@ -30,7 +30,7 @@ public class MemberPrivacyPolicy {
             PrivacyEvaluationContext context) {
 
         boolean isSelf = context.isSelf(targetMemberId);
-        boolean canManage = context.canManageBranch(targetBranchId) || context.isAuthorizedOrganizer();
+        boolean canManage = context.isAdmin() || context.canManageBranch(targetBranchId) || context.isAuthorizedOrganizer();
 
         boolean shareDob = setting != null && setting.isShareDateOfBirth();
         boolean sharePhone = setting != null && setting.isSharePhoneNumber();

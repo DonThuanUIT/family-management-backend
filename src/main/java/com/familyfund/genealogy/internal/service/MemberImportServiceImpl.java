@@ -3,7 +3,7 @@ package com.familyfund.genealogy.internal.service;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
-import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.core.security.SelectedClanAccess;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.internal.dto.request.ConfirmMemberImportRequest;
 import com.familyfund.genealogy.internal.dto.request.ImportMemberRowRequest;
@@ -223,12 +223,7 @@ public class MemberImportServiceImpl implements MemberImportService {
     }
 
     private String requireImportTenant() {
-        String clanId = TenantContext.getClanId();
-        currentUserProvider.currentJwtPrincipal().ifPresent(principal -> {
-            if (!Objects.equals(clanId, principal.clanId())) {
-                throw new AccessDeniedException("Không có quyền nhập thành viên ngoài dòng họ đăng nhập");
-            }
-        });
+        String clanId = SelectedClanAccess.requireClan(currentUserProvider, clanRepository::existsById);
         if (!currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)
                 && !currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)
                 && !currentUserProvider.hasAuthority(SystemRoles.ADMIN)) {
@@ -417,6 +412,7 @@ public class MemberImportServiceImpl implements MemberImportService {
         return PrivacyEvaluationContext.builder()
                 .callerMemberId(callerMemberId)
                 .isClanHead(isClanHead)
+                .isAdmin(currentUserProvider.hasAuthority(SystemRoles.ADMIN))
                 .managedBranchIds(managedBranchIds)
                 .isAuthorizedOrganizer(false)
                 .build();
