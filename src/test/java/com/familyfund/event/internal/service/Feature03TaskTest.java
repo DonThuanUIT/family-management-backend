@@ -128,7 +128,9 @@ class Feature03TaskTest {
         assertThat(created.path("status").asText()).isEqualTo("InProgress");
         awaitInbox(id,ids[1],"Bạn được giao việc");
         assertThat(task(id,1,"MEMBER").path("assignedToMe").asBoolean()).isTrue();
-        assertThat(task(id,3,"MEMBER").path("canRespond").asBoolean()).isFalse();
+        assertThat(send("GET", "events/" + event + "/tasks/" + id, null, 3, "MEMBER").statusCode())
+                .isEqualTo(403);
+        assertThat(task(id,2,"MEMBER").path("canRespond").asBoolean()).isFalse();
         var accepted=data(send("POST",path(id,"accept"),null,1,"MEMBER"),200);
         assertThat(accepted.path("assignmentResponse").asText()).isEqualTo("Accepted");
         assertThat(accepted.path("acceptedAt").asText()).isNotBlank();
@@ -161,6 +163,23 @@ class Feature03TaskTest {
         data(send("POST",path(id,"accept"),null,3,"MEMBER"),200);
         awaitInbox(id,ids[3],"Bạn được giao việc");
     }
+    @Test void listAndDetailRespectTheSameReadScope() throws Exception {
+        String own = create(people[1], null).path("taskId").asText();
+        String outside = create(people[4], null).path("taskId").asText();
+        String group = create(null, branch).path("taskId").asText();
+        String path = "events/" + event + "/tasks";
+        var mine = data(send("GET", path, null, 1, "MEMBER"), 200);
+        assertThat(mine.size()).isEqualTo(1);
+        assertThat(mine.get(0).path("taskId").asText()).isEqualTo(own);
+        assertThat(data(send("GET", path + "?assignedMemberId=" + people[4], null, 1, "MEMBER"), 200).size()).isZero();
+        assertThat(send("GET", path + "/" + group, null, 1, "MEMBER").statusCode()).isEqualTo(403);
+        assertThat(data(send("GET", path, null, 0, "BRANCH_HEAD"), 200).size()).isEqualTo(2);
+        assertThat(send("GET", path + "/" + outside, null, 0, "BRANCH_HEAD").statusCode()).isEqualTo(403);
+        assertThat(data(send("GET", path, null, 2, "MEMBER"), 200).size()).isEqualTo(3);
+        assertThat(data(send("GET", "reports/task-progress?eventId=" + event, null, 0, "BRANCH_HEAD"), 200)
+                .path("total").asInt()).isEqualTo(2);
+    }
+
     @Test void branchRepresentativeOnly() throws Exception {
         String id=create(null,branch).path("taskId").asText();awaitInbox(id,ids[0],"Bạn được giao việc");
         assertThat(send("POST",path(id,"accept"),null,1,"MEMBER").statusCode()).isEqualTo(403);

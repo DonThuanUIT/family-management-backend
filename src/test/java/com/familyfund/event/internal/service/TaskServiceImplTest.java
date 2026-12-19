@@ -1,6 +1,14 @@
 package com.familyfund.event.internal.service;
 
 import org.junit.jupiter.api.Tag;
+import com.familyfund.core.security.SystemRoles;
+import com.familyfund.event.api.dto.EventRole;
+import com.familyfund.event.internal.entity.EventPersonnel;
+import com.familyfund.event.internal.security.TaskAccess;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.security.access.AccessDeniedException;
 
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.BusinessRuleException;
@@ -94,6 +102,7 @@ class TaskServiceImplTest {
     void setUp() {
         TenantContext.setClanId(CLAN_ID);
         when(taskAccess.clan()).thenReturn(CLAN_ID);
+        when(taskAccess.readScope(any(), any(), any())).thenReturn(task -> true);
         when(taskAccess.canManage(any())).thenReturn(true);
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(ACCOUNT_ID));
         when(taskIdGenerator.generate()).thenReturn(TASK_ID);
@@ -476,6 +485,121 @@ class TaskServiceImplTest {
             when(eventTaskRepository.findByTaskIdAndEvent_ClanId("TSK_UNKNOWN", CLAN_ID)).thenReturn(Optional.empty());
 
             assertThrows(ResourceNotFoundException.class, () -> taskService.getTaskDetail(EVENT_ID, "TSK_UNKNOWN"));
+        }
+    }
+
+    @Nested
+    class ReadScope {
+        private static final String OTHER = "MEM_OTHER";
+        private static final String CHILD = "CHILD";
+        private final EventTask own = task("own", MEMBER_ID, null);
+        private final EventTask outside = task("outside", OTHER, "OUT");
+        private final EventTask child = task("child", "MEM_CHILD", null);
+        private final EventTask branch = task("branch", null, BRANCH_ID);
+        private final EventTask descendant = task("descendant", null, CHILD);
+        private final EventTask unassigned = task("unassigned", null, null);
+        private final List<EventTask> all = List.of(own, outside, child, branch, descendant, unassigned);
+
+        private EventTask task(String id, String member, String branchId) {
+            return EventTask.builder().taskId(id).eventId(EVENT_ID).assignedMemberId(member)
+                    .assignedBranchId(branchId).status(TaskStatus.InProgress).build();
+        }
+
+        @BeforeEach
+        void configure() {
+            var access = new TaskAccess(currentUserProvider, genealogyQueryService, personnel);
+            taskService = new TaskServiceImpl(access, personnel, eventRepository, eventTaskRepository,
+                    taskIdGenerator, taskMapper, currentUserProvider, genealogyQueryService, eventPublisher);
+            when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(MEMBER_ID));
+            when(currentUserProvider.hasAuthority(SystemRoles.MEMBER)).thenReturn(true);
+            when(eventRepository.existsByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(true);
+            when(eventTaskRepository.findAllByEvent_EventIdAndEvent_ClanIdOrderByDeadlineAsc(EVENT_ID, CLAN_ID))
+                    .thenReturn(all);
+            for (var task : all) {
+                when(eventTaskRepository.findByTaskIdAndEvent_ClanId(task.getTaskId(), CLAN_ID))
+                        .thenReturn(Optional.of(task));
+            }
+        }
+
+        private void assertScope(List<EventTask> visible) {
+            assertEquals(visible.stream().map(EventTask::getTaskId).toList(),
+                    taskService.getTasksByEvent(EVENT_ID, null, null, null).stream().map(TaskResponse::taskId).toList());
+            for (var task : all) {
+                String id = task.getTaskId();
+                if (visible.contains(task)) {
+                    assertEquals(id, taskService.getTaskDetail(EVENT_ID, id).taskId());
+                } else {
+                    assertThrows(AccessDeniedException.class, () -> taskService.getTaskDetail(EVENT_ID, id));
+                }
+            }
+        }
+
+        @Test
+        void memberCannotExpandScopeUsingFilters() {
+            assertScope(List.of(own));
+            assertTrue(taskService.getTasksByEvent(EVENT_ID, TaskStatus.InProgress, OTHER, "OUT").isEmpty());
+            assertTrue(taskService.getTasksByEvent(EVENT_ID, TaskStatus.Completed, MEMBER_ID, null).isEmpty());
+        }
+
+        @Test
+        void anotherEventAndMissingIdentityDoNotGrantAccess() {
+            when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("NONE"));
+            when(personnel.findAllByEventIdAndMemberId("OTHER_EVENT", "NONE"))
+                    .thenReturn(List.of(EventPersonnel.builder().eventRole(EventRole.EventTreasurer).build()));
+            assertScope(List.of());
+            when(currentUserProvider.currentMemberId()).thenReturn(Optional.empty());
+            assertScope(List.of());
+        }
+
+        @Test
+        void branchScopeIncludesDescendantsAndTheirMembersOnly() {
+            when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
+            when(genealogyQueryService.getBranchIdsManagedByMember(CLAN_ID, MEMBER_ID))
+                    .thenReturn(List.of(BRANCH_ID, CHILD));
+            when(genealogyQueryService.findMemberSummaries(any())).thenReturn(java.util.Map.of(
+                    "MEM_CHILD", new MemberSummaryDto("MEM_CHILD", "Child", CLAN_ID, CHILD),
+                    OTHER, new MemberSummaryDto(OTHER, "Other", CLAN_ID, "OUT")));
+            assertScope(List.of(child, branch, descendant));
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
+            var exporter = mock(com.familyfund.core.export.TabularReportExporter.class);
+            var reports = new TaskProgressReportService(taskService, eventRepository, personnel,
+                    genealogyQueryService, currentUserProvider, taskAccess, exporter);
+            assertEquals(3, reports.report(EVENT_ID, null).total());
+            reports.export(EVENT_ID, null, "pdf");
+            verify(exporter).render(argThat(doc -> doc.sections().getFirst().rows().size() == 3), eq("pdf"));
+            assertTrue(taskService.getTasksByEvent(EVENT_ID, null, null, "OUT").isEmpty());
+        }
+
+        @Test
+        void treasurerCannotReadProgressReportOrExportByVirtueOfTaskAccess() {
+            when(personnel.findAllByEventIdAndMemberId(EVENT_ID, MEMBER_ID))
+                    .thenReturn(List.of(EventPersonnel.builder().eventRole(EventRole.EventTreasurer).build()));
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(activeEvent));
+            var reports = new TaskProgressReportService(taskService, eventRepository, personnel,
+                    genealogyQueryService, currentUserProvider, taskAccess,
+                    mock(com.familyfund.core.export.TabularReportExporter.class));
+            assertScope(all);
+            assertThrows(AccessDeniedException.class, () -> reports.report(EVENT_ID, null));
+            assertThrows(AccessDeniedException.class, () -> reports.export(EVENT_ID, null, "pdf"));
+        }
+
+        @ParameterizedTest
+        @EnumSource(EventRole.class)
+        void personnelSeeAllEvenWhenReadOnly(EventRole role) {
+            when(personnel.findAllByEventIdAndMemberId(EVENT_ID, MEMBER_ID))
+                    .thenReturn(List.of(EventPersonnel.builder().eventRole(role).isReadOnly(true).build()));
+            assertScope(all);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {SystemRoles.ADMIN, SystemRoles.CLAN_HEAD})
+        void privilegedRolesSeeAllWithinClan(String role) {
+            when(currentUserProvider.hasAuthority(role)).thenReturn(true);
+            assertScope(all);
+            when(eventRepository.existsByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(false);
+            assertThrows(ResourceNotFoundException.class,
+                    () -> taskService.getTasksByEvent(EVENT_ID, null, null, null));
+            assertThrows(ResourceNotFoundException.class, () -> taskService.getTaskDetail(EVENT_ID, TASK_ID));
         }
     }
 
