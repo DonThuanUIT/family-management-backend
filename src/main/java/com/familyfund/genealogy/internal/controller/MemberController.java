@@ -34,14 +34,14 @@ public class MemberController {
     private final MemberService memberService;
 
     @PutMapping("/api/v1/members/{memberId}/contact")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<MemberResponse>> updateContact(@PathVariable String memberId,
             @Valid @RequestBody com.familyfund.genealogy.internal.dto.request.UpdateMemberContactRequest request) {
         return ResponseEntity.ok(ApiResponse.success(memberService.updateContact(memberId, request), "Đã cập nhật liên lạc"));
     }
 
     @PutMapping("/api/v1/members/{memberId}/demographics")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<MemberResponse>> updateDemographics(
             @PathVariable String memberId,
             @Valid @RequestBody UpdateMemberDemographicsRequest request) {

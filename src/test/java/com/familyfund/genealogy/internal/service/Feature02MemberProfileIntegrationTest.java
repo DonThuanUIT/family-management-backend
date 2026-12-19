@@ -172,7 +172,8 @@ class Feature02MemberProfileIntegrationTest {
         String path="members/"+people[1]+"/contact";
         var body=contact(phone(8),null);
         assertThat(send("PUT",path,body,1,"MEMBER").statusCode()).isEqualTo(403);
-        assertThat(send("PUT",path,body,1,"ADMIN").statusCode()).isEqualTo(403);
+        assertThat(send("PUT",path,body,token(1,"ADMIN"),"OTHER_CLAN").statusCode()).isEqualTo(403);
+        data(send("PUT",path,body,1,"ADMIN"),200);
         assertThat(send("PUT",path,body,1,"BRANCH_HEAD").statusCode()).isEqualTo(403);
         data(send("PUT",path,body,0,"BRANCH_HEAD"),200);
         assertThat(send("PUT","members/"+people[4]+"/contact",body,0,"BRANCH_HEAD").statusCode()).isEqualTo(403);

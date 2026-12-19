@@ -607,6 +607,8 @@ class TaskServiceImplTest {
         @ParameterizedTest
         @ValueSource(strings = {SystemRoles.ADMIN, SystemRoles.CLAN_HEAD})
         void privilegedRolesSeeAllWithinClan(String role) {
+            when(currentUserProvider.currentJwtPrincipal()).thenReturn(Optional.of(
+                    new com.familyfund.core.security.JwtPrincipal("A", MEMBER_ID, CLAN_ID)));
             when(currentUserProvider.hasAuthority(role)).thenReturn(true);
             assertScope(all);
             when(eventRepository.existsByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(false);

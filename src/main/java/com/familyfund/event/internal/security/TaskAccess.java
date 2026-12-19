@@ -2,7 +2,7 @@ package com.familyfund.event.internal.security;
 
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.SystemRoles;
-import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.core.security.SelectedClanAccess;
 import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.internal.entity.EventTask;
 import com.familyfund.event.internal.repository.EventPersonnelRepository;
@@ -24,11 +24,7 @@ public class TaskAccess {
     private final GenealogyQueryService genealogy;
     private final EventPersonnelRepository personnel;
     public String clan() {
-        String clan=TenantContext.getClanId();
-        current.currentJwtPrincipal().ifPresent(p -> {
-            if (!java.util.Objects.equals(clan,p.clanId())) throw denied();
-        });
-        return clan;
+        return SelectedClanAccess.requireClan(current, id -> genealogy.getClanName(id).isPresent());
     }
     private static final Set<EventRole> FULL_READ_ROLES = Set.of(
             EventRole.HeadOfOrganizer, EventRole.OrganizerMember, EventRole.EventTreasurer);

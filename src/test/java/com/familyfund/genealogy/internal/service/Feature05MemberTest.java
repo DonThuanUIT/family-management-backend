@@ -250,4 +250,111 @@ class Feature05MemberTest {
         assertThat(members.count()).isEqualTo(before+1);
     }
 
+
+    private String standaloneAdminToken() {
+        String accountId = "F05G" + suffix;
+        accounts.save(UserAccount.builder().accountId(accountId).phoneNumber(suffix + "9")
+                .passwordHash("synthetic-not-login").accountStatus(AccountStatus.Active).build());
+        roles.save(new AccountRole(new AccountRoleId(accountId, "ROLE_ADMIN"), Instant.now()));
+        return tokens.generateAccessToken(accountId, null, null, "Synthetic admin", Set.of("ROLE_ADMIN"));
+    }
+
+    private HttpResponse<byte[]> asAdmin(String token, String target, String method, String path, Object body)
+            throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/" + path))
+                .timeout(Duration.ofSeconds(20)).header("Authorization", "Bearer " + token);
+        if (target != null) request.header("X-Clan-Id", target);
+        if (body instanceof String multipart) {
+            request.header("Content-Type", "multipart/form-data; boundary=AdminBoundary")
+                    .POST(HttpRequest.BodyPublishers.ofString(multipart));
+        } else {
+            request.header("Content-Type", "application/json").method(method, body == null
+                    ? HttpRequest.BodyPublishers.noBody()
+                    : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
+        }
+        return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    private tools.jackson.databind.JsonNode data(HttpResponse<byte[]> response) {
+        assertThat(response.statusCode()).isBetween(200, 201);
+        return json.readTree(response.body()).path("data");
+    }
+
+    private String secondClan() {
+        String second = "F05Z" + suffix;
+        clans.save(Clan.builder().clanId(second).clanName("Second synthetic clan").build());
+        branches.save(FamilyBranch.builder().branchId("F05Y" + suffix).clanId(second)
+                .branchName("Separate branch").generationLevel(1).build());
+        return second;
+    }
+
+    @Test void independentAdminReadsAndUpdatesOnlySelectedClan() throws Exception {
+        String token = standaloneAdminToken();
+        String second = secondClan();
+        for (String invalid : new String[]{null, TenantContext.DEFAULT_CLAN_ID, "UNKNOWN"}) {
+            assertThat(asAdmin(token, invalid, "GET", "members", null).statusCode()).isEqualTo(403);
+        }
+        assertThat(asAdmin(token, second, "GET", "members?clanId=" + clan, null).statusCode()).isEqualTo(403);
+        assertThat(data(asAdmin(token, second, "GET", "members", null)).size()).isZero();
+        assertThat(data(asAdmin(token, null, "GET", "members?clanId=" + clan, null)).size()).isEqualTo(5);
+
+        String path = "members/" + people[2];
+        String phone = "09" + String.format("%08d", Long.parseLong(suffix, 16) % 100000000);
+        String email = suffix + "@example.test";
+        var contact = Map.of("phoneNumber", phone, "email", email);
+        assertThat(asAdmin(token, second, "PUT", path + "/contact", contact).statusCode()).isEqualTo(404);
+        var saved = data(asAdmin(token, clan, "PUT", path + "/contact", contact));
+        assertThat(saved.path("phoneNumber").asText()).isEqualTo(phone);
+        assertThat(accounts.findById(ids[2]).orElseThrow().getEmail()).isEqualTo(email);
+        assertThat(asAdmin(token, clan, "PUT", "members/" + people[1] + "/contact", contact).statusCode())
+                .isEqualTo(409);
+        var demographics = Map.of("fullName", "Updated " + suffix, "dateOfBirth", "1988-02-01",
+                "gender", "Other", "generation", 3);
+        assertThat(asAdmin(token, second, "PUT", path + "/demographics", demographics).statusCode()).isEqualTo(404);
+        data(asAdmin(token, clan, "PUT", path + "/demographics", demographics));
+        for (String endpoint : List.of("members", "members/search?memberId=" + people[2],
+                "branches/" + branch + "/members")) {
+            boolean found = false;
+            for (var row : data(asAdmin(token, clan, "GET", endpoint, null))) {
+                if (!row.path("memberId").asText().equals(people[2])) continue;
+                found = true;
+                assertThat(row.path("dateOfBirth").asText()).isEqualTo("1988-02-01");
+                assertThat(row.path("phoneNumber").asText()).isEqualTo(phone);
+                assertThat(row.path("email").asText()).isEqualTo(email);
+                for (String field : List.of("dateOfBirth", "email", "phoneNumber")) {
+                    assertThat(row.path("fieldVisibility").path(field).asText()).isEqualTo("VISIBLE");
+                }
+            }
+            assertThat(found).isTrue();
+        }
+        var created = data(asAdmin(token, clan, "POST", "branches/" + child + "/members",
+                Map.of("fullName", "Created " + suffix, "dateOfBirth", "1980-05-05", "gender", "Other", "generation", 3)));
+        assertThat(created.path("dateOfBirth").asText()).isEqualTo("1980-05-05");
+        data(asAdmin(token, clan, "PUT", "members/" + created.path("memberId").asText() + "/life-status",
+                Map.of("status", "Deceased", "deathDate", "2024-03-24")));
+        assertThat(data(asAdmin(token, clan, "GET", "reports/members", null)).path("total").asInt()).isEqualTo(6);
+        assertThat(asAdmin(token, clan, "GET", "reports/members/export?format=xlsx", null).statusCode()).isEqualTo(200);
+        assertThat(asAdmin(token, second, "GET", "reports/members?branchId=" + branch, null).statusCode()).isEqualTo(404);
+    }
+
+    @Test void independentAdminImportRechecksTenantAtConfirmation() throws Exception {
+        String token = standaloneAdminToken();
+        String second = secondClan();
+        assertThat(asAdmin(token, clan, "GET", "members/import-template", null).statusCode()).isEqualTo(200);
+        String file = "full_name,date_of_birth,gender,generation,branch_id\nSynthetic Import,1980-02-29,Other,3,"
+                + child + "\nForeign,1970-01-01,Other,3,F05Y" + suffix + "\n";
+        String form = "--AdminBoundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"synthetic.csv\""
+                + "\r\nContent-Type: text/csv\r\n\r\n" + file + "\r\n--AdminBoundary--\r\n";
+        var preview = data(asAdmin(token, clan, "POST", "members/import-preview", form));
+        assertThat(preview.path("validCount").asInt()).isOne();
+        var request = confirmRequest(json.treeToValue(preview, ImportMembersPreviewResponse.class));
+        var rejected = data(asAdmin(token, second, "POST", "members/import-confirm", request));
+        assertThat(rejected.path("insertedCount").asInt()).isZero();
+        assertThat(rejected.path("skippedCount").asInt()).isOne();
+        var accepted = data(asAdmin(token, clan, "POST", "members/import-confirm", request));
+        assertThat(accepted.path("insertedCount").asInt()).isOne();
+        var member = accepted.path("insertedMembers").get(0);
+        assertThat(member.path("dateOfBirth").asText()).isEqualTo("1980-02-29");
+        assertThat(member.path("branchId").asText()).isEqualTo(child);
+    }
 }

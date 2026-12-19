@@ -81,7 +81,30 @@ class MemberDemographicsSecurityTest {
         mvc.perform(put(PATH).header("Authorization", "Bearer " + token("C", "HEAD", "BRANCH_HEAD"))
                 .contentType("application/json").content(BODY)).andExpect(status().isOk());
     }
-    @ParameterizedTest @ValueSource(strings = {"MEMBER", "ADMIN", "BRANCH_HEAD"})
+    @Test void standaloneAdminMustExplicitlySelectOneExistingClan() throws Exception {
+        String bearer = "Bearer " + token(null, null, "ADMIN");
+        when(branches.getClanName("C")).thenReturn(java.util.Optional.of("Synthetic"));
+        mvc.perform(put(PATH).header("Authorization", bearer).header("X-Clan-Id", "C")
+                .contentType("application/json").content(BODY)).andExpect(status().isOk());
+        mvc.perform(put(PATH).header("Authorization", bearer).param("clanId", "C")
+                .contentType("application/json").content(BODY)).andExpect(status().isOk());
+        mvc.perform(put(PATH).header("Authorization", bearer)
+                .contentType("application/json").content(BODY)).andExpect(status().isForbidden());
+        mvc.perform(put(PATH).header("Authorization", bearer).header("X-Clan-Id", "OTHER").param("clanId", "C")
+                .contentType("application/json").content(BODY)).andExpect(status().isForbidden());
+        mvc.perform(put(PATH).header("Authorization", bearer).param("clanId", "C", "OTHER")
+                .contentType("application/json").content(BODY)).andExpect(status().isForbidden());
+    }
+
+    @Test void scopedAdminRemainsBoundToSignedClan() throws Exception {
+        String bearer = "Bearer " + token("C", "OTHER", "ADMIN");
+        mvc.perform(put(PATH).header("Authorization", bearer)
+                .contentType("application/json").content(BODY)).andExpect(status().isOk());
+        mvc.perform(put(PATH).header("Authorization", bearer).header("X-Clan-Id", "OTHER")
+                .contentType("application/json").content(BODY)).andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"MEMBER", "BRANCH_HEAD"})
     void rejectsUnauthorizedRolesAndUnmanagedBranch(String role) throws Exception {
         mvc.perform(put(PATH).header("Authorization", "Bearer " + token("C", "OTHER", role))
                 .contentType("application/json").content(BODY)).andExpect(status().isForbidden());
