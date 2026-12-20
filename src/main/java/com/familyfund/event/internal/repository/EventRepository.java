@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -49,6 +50,26 @@ public interface EventRepository extends JpaRepository<Event, String> {
     """)
     long sumActiveAttendeesByEventIdAndClanId(
             @Param("eventId") String eventId,
+            @Param("clanId") String clanId);
+
+    /**
+     * Projection for batch active attendee counts per event.
+     */
+    interface EventAttendeeCountProjection {
+        String getEventId();
+        long getTotalAttendees();
+    }
+
+    @Query("""
+        SELECT r.eventId AS eventId, COALESCE(SUM(r.totalAttendees), 0) AS totalAttendees
+        FROM FamilyRegistration r
+        WHERE r.eventId IN :eventIds
+          AND r.event.clanId = :clanId
+          AND r.status != 'Cancelled'
+        GROUP BY r.eventId
+    """)
+    List<EventAttendeeCountProjection> sumActiveAttendeesByEventIdsAndClanId(
+            @Param("eventIds") Collection<String> eventIds,
             @Param("clanId") String clanId);
 
     /**

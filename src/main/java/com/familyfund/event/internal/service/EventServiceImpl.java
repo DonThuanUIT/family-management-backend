@@ -51,6 +51,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -426,20 +427,7 @@ public class EventServiceImpl implements EventService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự kiện với mã: " + eventId));
 
         List<EventPersonnel> personnel = eventPersonnelRepository.findAllByEventId(eventId);
-        List<EventPersonnelResponse> personnelResponses = personnel.stream()
-                .map(p -> {
-                    String memberName = genealogyQueryService.findMemberSummary(p.getMemberId())
-                            .map(MemberSummaryDto::fullName)
-                            .orElse(null);
-                    return new EventPersonnelResponse(
-                            p.getEventId(),
-                            p.getMemberId(),
-                            memberName,
-                            p.getEventRole(),
-                            p.getIsReadOnly(),
-                            p.getAssignedDate());
-                })
-                .toList();
+        List<EventPersonnelResponse> personnelResponses = toPersonnelResponses(personnel);
 
         int currentAttendees = (int) eventRepository.sumActiveAttendeesByEventIdAndClanId(eventId, clanId);
         return eventMapper.toDetailResponse(event, personnelResponses, currentAttendees);
@@ -450,15 +438,71 @@ public class EventServiceImpl implements EventService {
     public List<EventResponse> listEvents() {
         String clanId = TenantContext.getClanId();
         List<Event> events = eventRepository.findAllByClanIdOrderByEventDatetimeDesc(clanId);
+        if (events.isEmpty()) {
+            return List.of();
+        }
+
+        List<String> eventIds = events.stream().map(Event::getEventId).toList();
+
+        Map<String, Integer> attendeeCountByEventId = new HashMap<>();
+        List<EventRepository.EventAttendeeCountProjection> attendeeRows =
+                eventRepository.sumActiveAttendeesByEventIdsAndClanId(eventIds, clanId);
+        if (attendeeRows != null) {
+            for (EventRepository.EventAttendeeCountProjection row : attendeeRows) {
+                if (row != null && row.getEventId() != null) {
+                    attendeeCountByEventId.put(row.getEventId(), (int) row.getTotalAttendees());
+                }
+            }
+        }
+
+        List<EventPersonnel> allPersonnel = eventPersonnelRepository.findAllByEventIdIn(eventIds);
+        List<EventPersonnelResponse> allPersonnelResponses = toPersonnelResponses(allPersonnel);
+        Map<String, List<EventPersonnelResponse>> personnelByEventId = allPersonnelResponses.stream()
+                .collect(Collectors.groupingBy(EventPersonnelResponse::eventId));
+
         return events.stream()
-                .map(this::toEnrichedEventResponse)
+                .map(event -> eventMapper.toResponse(
+                        event,
+                        attendeeCountByEventId.getOrDefault(event.getEventId(), 0),
+                        personnelByEventId.getOrDefault(event.getEventId(), List.of())
+                ))
                 .toList();
     }
 
     private EventResponse toEnrichedEventResponse(Event event) {
         int currentAttendees = (int) eventRepository.sumActiveAttendeesByEventIdAndClanId(
                 event.getEventId(), event.getClanId());
-        return eventMapper.toResponse(event, currentAttendees);
+        List<EventPersonnel> personnel = eventPersonnelRepository.findAllByEventId(event.getEventId());
+        List<EventPersonnelResponse> personnelResponses = toPersonnelResponses(personnel);
+        return eventMapper.toResponse(event, currentAttendees, personnelResponses);
+    }
+
+    private List<EventPersonnelResponse> toPersonnelResponses(List<EventPersonnel> personnel) {
+        if (personnel == null || personnel.isEmpty()) {
+            return List.of();
+        }
+        Set<String> memberIds = personnel.stream()
+                .map(EventPersonnel::getMemberId)
+                .filter(id -> id != null && !id.isBlank())
+                .collect(Collectors.toSet());
+        Map<String, MemberSummaryDto> rawSummaries = memberIds.isEmpty()
+                ? Map.of()
+                : genealogyQueryService.findMemberSummaries(memberIds);
+        Map<String, MemberSummaryDto> memberSummaries = rawSummaries != null ? rawSummaries : Map.of();
+
+        return personnel.stream()
+                .map(p -> {
+                    MemberSummaryDto summary = memberSummaries.get(p.getMemberId());
+                    String memberName = summary != null ? summary.fullName() : null;
+                    return new EventPersonnelResponse(
+                            p.getEventId(),
+                            p.getMemberId(),
+                            memberName,
+                            p.getEventRole(),
+                            p.getIsReadOnly(),
+                            p.getAssignedDate());
+                })
+                .toList();
     }
 
     @Override

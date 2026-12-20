@@ -49,7 +49,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -634,25 +636,108 @@ class EventServiceImplTest {
                     .eventRole(EventRole.HeadOfOrganizer)
                     .build();
             when(eventPersonnelRepository.findAllByEventId(EVENT_ID)).thenReturn(List.of(p));
-            when(genealogyQueryService.findMemberSummary("MEM_1"))
-                    .thenReturn(Optional.of(new MemberSummaryDto("MEM_1", "Nguyễn Văn A", CLAN_ID, "BR_1")));
+            when(genealogyQueryService.findMemberSummaries(anyCollection()))
+                    .thenReturn(Map.of("MEM_1", new MemberSummaryDto("MEM_1", "Nguyễn Văn A", CLAN_ID, "BR_1")));
 
             EventDetailResponse detail = eventService.getEventDetail(EVENT_ID);
             assertNotNull(detail);
             assertEquals(EVENT_ID, detail.eventId());
             assertEquals(1, detail.personnel().size());
             assertEquals("Nguyễn Văn A", detail.personnel().get(0).memberName());
+            verify(genealogyQueryService, times(1)).findMemberSummaries(Set.of("MEM_1"));
+            verify(genealogyQueryService, never()).findMemberSummary(anyString());
         }
 
         @Test
-        @DisplayName("Returns event list for current clan")
+        @DisplayName("Returns event list with batch-loaded attendees and multi-role personnel without N+1")
         void listEvents() {
-            Event event = Event.builder().eventId(EVENT_ID).clanId(CLAN_ID).eventName("Lễ").status(EventStatus.Draft).build();
-            when(eventRepository.findAllByClanIdOrderByEventDatetimeDesc(CLAN_ID)).thenReturn(List.of(event));
+            Event event1 = Event.builder()
+                    .eventId("EVT_1")
+                    .clanId(CLAN_ID)
+                    .eventName("Lễ Giỗ Tổ")
+                    .status(EventStatus.Ongoing)
+                    .maxCapacity(100)
+                    .build();
+            Event event2 = Event.builder()
+                    .eventId("EVT_2")
+                    .clanId(CLAN_ID)
+                    .eventName("Hội Họ")
+                    .status(EventStatus.Closed)
+                    .maxCapacity(50)
+                    .build();
+            when(eventRepository.findAllByClanIdOrderByEventDatetimeDesc(CLAN_ID)).thenReturn(List.of(event1, event2));
+
+            EventRepository.EventAttendeeCountProjection count1 = mock(EventRepository.EventAttendeeCountProjection.class);
+            when(count1.getEventId()).thenReturn("EVT_1");
+            when(count1.getTotalAttendees()).thenReturn(35L);
+            when(eventRepository.sumActiveAttendeesByEventIdsAndClanId(List.of("EVT_1", "EVT_2"), CLAN_ID))
+                    .thenReturn(List.of(count1));
+
+            EventPersonnel p1 = EventPersonnel.builder()
+                    .eventId("EVT_1")
+                    .memberId("MEM_1")
+                    .eventRole(EventRole.HeadOfOrganizer)
+                    .isReadOnly(false)
+                    .build();
+            EventPersonnel p2 = EventPersonnel.builder()
+                    .eventId("EVT_1")
+                    .memberId("MEM_1")
+                    .eventRole(EventRole.EventTreasurer)
+                    .isReadOnly(false)
+                    .build();
+            EventPersonnel p3 = EventPersonnel.builder()
+                    .eventId("EVT_2")
+                    .memberId("MEM_2")
+                    .eventRole(EventRole.OrganizerMember)
+                    .isReadOnly(true)
+                    .build();
+            when(eventPersonnelRepository.findAllByEventIdIn(List.of("EVT_1", "EVT_2")))
+                    .thenReturn(List.of(p1, p2, p3));
+            when(genealogyQueryService.findMemberSummaries(Set.of("MEM_1", "MEM_2")))
+                    .thenReturn(Map.of(
+                            "MEM_1", new MemberSummaryDto("MEM_1", "Nguyễn Văn A", CLAN_ID, "BR_1"),
+                            "MEM_2", new MemberSummaryDto("MEM_2", "Trần Thị B", CLAN_ID, "BR_2")
+                    ));
 
             List<EventResponse> list = eventService.listEvents();
-            assertEquals(1, list.size());
-            assertEquals(EVENT_ID, list.get(0).eventId());
+            assertEquals(2, list.size());
+
+            EventResponse r1 = list.get(0);
+            assertEquals("EVT_1", r1.eventId());
+            assertEquals(35, r1.currentAttendees());
+            assertEquals(65, r1.remainingSlots());
+            assertEquals(2, r1.personnel().size());
+            assertEquals("Nguyễn Văn A", r1.personnel().get(0).memberName());
+            assertEquals(EventRole.HeadOfOrganizer, r1.personnel().get(0).eventRole());
+            assertEquals(EventRole.EventTreasurer, r1.personnel().get(1).eventRole());
+
+            EventResponse r2 = list.get(1);
+            assertEquals("EVT_2", r2.eventId());
+            assertEquals(0, r2.currentAttendees());
+            assertEquals(50, r2.remainingSlots());
+            assertEquals(1, r2.personnel().size());
+            assertEquals("Trần Thị B", r2.personnel().get(0).memberName());
+            assertTrue(r2.personnel().get(0).isReadOnly());
+
+            // Anti-N+1 assertions
+            verify(eventRepository, times(1)).sumActiveAttendeesByEventIdsAndClanId(List.of("EVT_1", "EVT_2"), CLAN_ID);
+            verify(eventRepository, never()).sumActiveAttendeesByEventIdAndClanId(anyString(), anyString());
+            verify(eventPersonnelRepository, times(1)).findAllByEventIdIn(List.of("EVT_1", "EVT_2"));
+            verify(eventPersonnelRepository, never()).findAllByEventId(anyString());
+            verify(genealogyQueryService, times(1)).findMemberSummaries(Set.of("MEM_1", "MEM_2"));
+            verify(genealogyQueryService, never()).findMemberSummary(anyString());
+        }
+
+        @Test
+        @DisplayName("Returns empty event list without running batch IN queries")
+        void listEventsEmpty() {
+            when(eventRepository.findAllByClanIdOrderByEventDatetimeDesc(CLAN_ID)).thenReturn(List.of());
+
+            List<EventResponse> list = eventService.listEvents();
+            assertTrue(list.isEmpty());
+            verify(eventRepository, never()).sumActiveAttendeesByEventIdsAndClanId(anyCollection(), anyString());
+            verify(eventPersonnelRepository, never()).findAllByEventIdIn(anyCollection());
+            verify(genealogyQueryService, never()).findMemberSummaries(anyCollection());
         }
 
         @Test

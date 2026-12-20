@@ -170,17 +170,26 @@ class EventControllerTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/events - 200 OK with list of events")
+    @DisplayName("GET /api/v1/events - 200 OK with list of events including personnel")
     void listEvents() throws Exception {
+        EventPersonnelResponse personnel = new EventPersonnelResponse(
+                EVENT_ID, "MEM_1", "Nguyễn Văn A", EventRole.EventTreasurer, false, Instant.parse("2026-04-01T00:00:00Z"));
         EventResponse response = new EventResponse(
                 EVENT_ID, "CLAN_1", "Giỗ Tổ", Instant.parse("2026-04-26T08:00:00Z"),
-                null, "Từ đường", BigDecimal.ZERO, null, EventStatus.Draft, "ACC_1", null);
+                null, "Từ đường", BigDecimal.ZERO, null, EventStatus.Draft, "ACC_1", null,
+                null, 100, 20, 80, List.of(personnel));
         when(eventService.listEvents()).thenReturn(List.of(response));
 
         mockMvc.perform(get("/api/v1/events"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data[0].eventId").value(EVENT_ID));
+                .andExpect(jsonPath("$.data[0].eventId").value(EVENT_ID))
+                .andExpect(jsonPath("$.data[0].currentAttendees").value(20))
+                .andExpect(jsonPath("$.data[0].remainingSlots").value(80))
+                .andExpect(jsonPath("$.data[0].personnel[0].memberId").value("MEM_1"))
+                .andExpect(jsonPath("$.data[0].personnel[0].memberName").value("Nguyễn Văn A"))
+                .andExpect(jsonPath("$.data[0].personnel[0].eventRole").value("EventTreasurer"))
+                .andExpect(jsonPath("$.data[0].personnel[0].isReadOnly").value(false));
     }
 
     @Test

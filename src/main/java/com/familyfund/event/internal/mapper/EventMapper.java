@@ -18,10 +18,17 @@ import java.util.List;
 public interface EventMapper {
 
     default EventResponse toResponse(Event event) {
-        return toResponse(event, 0);
+        return toResponse(event, 0, List.of());
     }
 
     default EventResponse toResponse(Event event, int currentAttendees) {
+        return toResponse(event, currentAttendees, List.of());
+    }
+
+    default EventResponse toResponse(
+            Event event,
+            int currentAttendees,
+            List<EventPersonnelResponse> personnel) {
         if (event == null) {
             return null;
         }
@@ -42,7 +49,8 @@ public interface EventMapper {
                 event.getRegistrationDeadline(),
                 maxCap,
                 currentAttendees,
-                remaining
+                remaining,
+                personnel != null ? personnel : List.of()
         );
     }
 
