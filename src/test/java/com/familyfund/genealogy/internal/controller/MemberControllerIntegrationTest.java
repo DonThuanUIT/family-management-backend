@@ -167,7 +167,7 @@ class MemberControllerIntegrationTest {
     void admin_Creates_Returns201() throws Exception {
         mockMvc.perform(post(PATH, headedBranch.getBranchId())
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN)
-                        .with(authentication(auth(null, SystemRoles.ADMIN)))
+                        .header("Authorization", "Bearer " + accessToken(null, SystemRoles.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_PAYLOAD))
                 .andExpect(status().isCreated())

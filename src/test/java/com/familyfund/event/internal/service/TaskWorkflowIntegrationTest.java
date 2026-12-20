@@ -119,6 +119,7 @@ class TaskWorkflowIntegrationTest {
 
         var access=org.mockito.Mockito.mock(com.familyfund.event.internal.security.TaskAccess.class);
         when(access.clan()).thenReturn(CLAN_ID);
+        org.mockito.Mockito.lenient().when(access.readScope(any(), any(), any())).thenReturn(new com.familyfund.event.internal.security.TaskAccess.TaskScope(task -> true, task -> false));
         taskService = new TaskServiceImpl(
                 access,
                 org.mockito.Mockito.mock(com.familyfund.event.internal.repository.EventPersonnelRepository.class),

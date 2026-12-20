@@ -22,6 +22,8 @@ import com.familyfund.event.internal.dto.request.ReviewRegistrationRequest;
 import com.familyfund.event.internal.dto.response.RegistrationResponse;
 import com.familyfund.event.internal.dto.response.RegistrationSummaryResponse;
 import com.familyfund.event.internal.entity.Event;
+import com.familyfund.event.internal.entity.EventPersonnel;
+import com.familyfund.event.internal.entity.RegistrationMemberDetailId;
 import com.familyfund.event.internal.entity.FamilyRegistration;
 import com.familyfund.event.internal.entity.RegistrationMemberDetail;
 import com.familyfund.event.internal.mapper.RegistrationMapper;
@@ -39,6 +41,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -499,6 +504,94 @@ class RegistrationServiceImplTest {
     @DisplayName("getRegistrationById Tests")
     class GetRegistrationByIdTests {
 
+        private void givenRegistrationForOtherHousehold() {
+            var registration = FamilyRegistration.builder()
+                    .registrationId(REG_ID).eventId(EVENT_ID).representativeMemberId(REP_MEMBER_ID)
+                    .status(RegistrationStatus.Confirmed).totalAttendees(2).build();
+            when(familyRegistrationRepository.findByRegistrationIdAndEvent_ClanId(REG_ID, CLAN_ID))
+                    .thenReturn(Optional.of(registration));
+            when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(ATTENDEE_1_ID));
+            when(currentUserProvider.hasAuthority(SystemRoles.MEMBER)).thenReturn(true);
+        }
+
+        private void assertDeniedWithoutDetails() {
+            assertThrows(AccessDeniedException.class, () -> registrationService.getRegistrationById(EVENT_ID, REG_ID));
+            verify(registrationMemberDetailRepository, never()).findAllByRegistrationId(any());
+            verifyNoInteractions(registrationMapper);
+        }
+
+        @Test
+        void membershipInAnotherRegistrationOrEventDoesNotGrantRead() {
+            givenRegistrationForOtherHousehold();
+            when(registrationMemberDetailRepository.existsById(new RegistrationMemberDetailId("OTHER", ATTENDEE_1_ID)))
+                    .thenReturn(true);
+            when(eventPersonnelRepository.findAllByEventIdAndMemberId("OTHER", ATTENDEE_1_ID))
+                    .thenReturn(List.of(EventPersonnel.builder().eventRole(EventRole.HeadOfOrganizer).build()));
+            assertDeniedWithoutDetails();
+        }
+
+        @Test
+        void memberListedOnThisRegistrationCanReadEvenOutsideManagedBranches() {
+            givenRegistrationForOtherHousehold();
+            when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
+            when(registrationMemberDetailRepository.existsById(new RegistrationMemberDetailId(REG_ID, ATTENDEE_1_ID)))
+                    .thenReturn(true);
+            assertEquals(REG_ID, registrationService.getRegistrationById(EVENT_ID, REG_ID).registrationId());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {SystemRoles.ADMIN, SystemRoles.CLAN_HEAD})
+        void globalRoleDoesNotRequireMemberLink(String role) {
+            givenRegistrationForOtherHousehold();
+            when(currentUserProvider.currentMemberId()).thenReturn(Optional.empty());
+            when(currentUserProvider.hasAuthority(role)).thenReturn(true);
+            assertEquals(REG_ID, registrationService.getRegistrationById(EVENT_ID, REG_ID).registrationId());
+        }
+
+        @Test
+        void missingMemberLinkIsDenied() {
+            givenRegistrationForOtherHousehold();
+            when(currentUserProvider.currentMemberId()).thenReturn(Optional.empty());
+            assertDeniedWithoutDetails();
+        }
+
+        @ParameterizedTest
+        @EnumSource(EventRole.class)
+        void eventPersonnelMayReadIncludingReadOnlyAssignments(EventRole role) {
+            givenRegistrationForOtherHousehold();
+            when(eventPersonnelRepository.findAllByEventIdAndMemberId(EVENT_ID, ATTENDEE_1_ID))
+                    .thenReturn(List.of(EventPersonnel.builder().eventRole(role).isReadOnly(true).build()));
+            assertEquals(REG_ID, registrationService.getRegistrationById(EVENT_ID, REG_ID).registrationId());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"ROOT", "GRANDCHILD"})
+        void branchHeadMayReadHouseholdsInManagedTree(String branchId) {
+            givenRegistrationForOtherHousehold();
+            when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
+            when(genealogyQueryService.getBranchIdsManagedByMember(CLAN_ID, ATTENDEE_1_ID))
+                    .thenReturn(List.of("ROOT", "CHILD", "GRANDCHILD"));
+            when(genealogyQueryService.findMemberSummary(REP_MEMBER_ID))
+                    .thenReturn(Optional.of(new MemberSummaryDto(REP_MEMBER_ID, "Rep", CLAN_ID, branchId)));
+            assertEquals(REG_ID, registrationService.getRegistrationById(EVENT_ID, REG_ID).registrationId());
+        }
+
+        @Test
+        void branchHeadRequiresRepresentativeInManagedClanAndBranch() {
+            givenRegistrationForOtherHousehold();
+            when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
+            when(genealogyQueryService.getBranchIdsManagedByMember(CLAN_ID, ATTENDEE_1_ID)).thenReturn(List.of("ROOT"));
+            for (var summary : List.of(
+                    new MemberSummaryDto(REP_MEMBER_ID, "Rep", CLAN_ID, "OUTSIDE"),
+                    new MemberSummaryDto(REP_MEMBER_ID, "Rep", "OTHER", "ROOT"), repSummary)) {
+                when(genealogyQueryService.findMemberSummary(REP_MEMBER_ID)).thenReturn(Optional.of(summary));
+                assertDeniedWithoutDetails();
+            }
+            when(genealogyQueryService.findMemberSummary(REP_MEMBER_ID)).thenReturn(Optional.empty());
+            assertDeniedWithoutDetails();
+        }
+
+
         @Test
         @DisplayName("Should throw ResourceNotFoundException when registration not found")
         void getRegistrationById_notFound() {
@@ -682,6 +775,16 @@ class RegistrationServiceImplTest {
                     2, 2, 1, null, null, "Đổi món" // meals = 3 > 2
             );
 
+            assertThrows(BusinessRuleException.class, () ->
+                    registrationService.requestModification(EVENT_ID, REG_ID, request));
+        }
+
+        @Test
+        void modificationAfterDeadlineCannotBeOverwritten() {
+            activeEvent.setRegistrationDeadline(java.time.Instant.now().minusSeconds(60));
+            var request = new RequestModifyRegistrationRequest(3, 0, 3, null, null, "Update");
+            assertEquals(RegistrationStatus.PendingModification,
+                    registrationService.requestModification(EVENT_ID, REG_ID, request).status());
             assertThrows(BusinessRuleException.class, () ->
                     registrationService.requestModification(EVENT_ID, REG_ID, request));
         }

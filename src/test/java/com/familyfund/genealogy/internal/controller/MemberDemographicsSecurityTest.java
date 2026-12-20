@@ -4,7 +4,7 @@ import com.familyfund.core.config.SecurityConfig;
 import com.familyfund.core.exception.GlobalExceptionHandler;
 import com.familyfund.core.security.*;
 import com.familyfund.core.tenant.TenantFilter;
-import com.familyfund.genealogy.internal.repository.FamilyBranchRepository;
+import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.internal.security.MemberDemographicsAuthorization;
 import com.familyfund.genealogy.internal.service.GenealogyService;
 import com.familyfund.genealogy.internal.service.MemberService;
@@ -42,7 +42,7 @@ class MemberDemographicsSecurityTest {
             return new JwtTokenProvider("test-only-demographics-signing-key-with-64-characters-not-production", 60000, 120000);
         }
         @Bean SessionVersionVerifier sessions() { return (account, version) -> "A".equals(account) && version == 0; }
-        @Bean FamilyBranchRepository branches() { return mock(FamilyBranchRepository.class); }
+        @Bean GenealogyQueryService branches() { return mock(GenealogyQueryService.class); }
         @Bean MemberService members() { return mock(MemberService.class); }
         @Bean GenealogyService genealogy() { return mock(GenealogyService.class); }
     }
@@ -50,7 +50,7 @@ class MemberDemographicsSecurityTest {
     @Autowired WebApplicationContext context;
     @Autowired JwtTokenProvider tokens;
     @Autowired MemberService members;
-    @Autowired FamilyBranchRepository branches;
+    @Autowired GenealogyQueryService branches;
     @Autowired MemberDemographicsAuthorization authorization;
     MockMvc mvc;
     static final String PATH = "/api/v1/members/M/demographics";
@@ -76,13 +76,36 @@ class MemberDemographicsSecurityTest {
         mvc.perform(put(PATH).header("Authorization", "Bearer " + token("C", "M", "CLAN_HEAD"))
                 .contentType("application/json").content(BODY)).andExpect(status().isOk());
     }
-    @Test void directRepresentativeAllowedOnlyById() throws Exception {
-        when(branches.existsByClanIdAndBranchIdAndRepresentative_MemberId("C", "B", "HEAD")).thenReturn(true);
+    @Test void managedBranchAllowedById() throws Exception {
+        when(branches.isBranchInManagedSubtree("C", "HEAD", "B")).thenReturn(true);
         mvc.perform(put(PATH).header("Authorization", "Bearer " + token("C", "HEAD", "BRANCH_HEAD"))
                 .contentType("application/json").content(BODY)).andExpect(status().isOk());
     }
-    @ParameterizedTest @ValueSource(strings = {"MEMBER", "ADMIN", "BRANCH_HEAD"})
-    void rejectsUnauthorizedRolesAndNonDirectBranch(String role) throws Exception {
+    @Test void standaloneAdminMustExplicitlySelectOneExistingClan() throws Exception {
+        String bearer = "Bearer " + token(null, null, "ADMIN");
+        when(branches.getClanName("C")).thenReturn(java.util.Optional.of("Synthetic"));
+        mvc.perform(put(PATH).header("Authorization", bearer).header("X-Clan-Id", "C")
+                .contentType("application/json").content(BODY)).andExpect(status().isOk());
+        mvc.perform(put(PATH).header("Authorization", bearer).param("clanId", "C")
+                .contentType("application/json").content(BODY)).andExpect(status().isOk());
+        mvc.perform(put(PATH).header("Authorization", bearer)
+                .contentType("application/json").content(BODY)).andExpect(status().isForbidden());
+        mvc.perform(put(PATH).header("Authorization", bearer).header("X-Clan-Id", "OTHER").param("clanId", "C")
+                .contentType("application/json").content(BODY)).andExpect(status().isForbidden());
+        mvc.perform(put(PATH).header("Authorization", bearer).param("clanId", "C", "OTHER")
+                .contentType("application/json").content(BODY)).andExpect(status().isForbidden());
+    }
+
+    @Test void scopedAdminRemainsBoundToSignedClan() throws Exception {
+        String bearer = "Bearer " + token("C", "OTHER", "ADMIN");
+        mvc.perform(put(PATH).header("Authorization", bearer)
+                .contentType("application/json").content(BODY)).andExpect(status().isOk());
+        mvc.perform(put(PATH).header("Authorization", bearer).header("X-Clan-Id", "OTHER")
+                .contentType("application/json").content(BODY)).andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"MEMBER", "BRANCH_HEAD"})
+    void rejectsUnauthorizedRolesAndUnmanagedBranch(String role) throws Exception {
         mvc.perform(put(PATH).header("Authorization", "Bearer " + token("C", "OTHER", role))
                 .contentType("application/json").content(BODY)).andExpect(status().isForbidden());
     }

@@ -128,7 +128,9 @@ class Feature03TaskTest {
         assertThat(created.path("status").asText()).isEqualTo("InProgress");
         awaitInbox(id,ids[1],"Bạn được giao việc");
         assertThat(task(id,1,"MEMBER").path("assignedToMe").asBoolean()).isTrue();
-        assertThat(task(id,3,"MEMBER").path("canRespond").asBoolean()).isFalse();
+        assertThat(send("GET", "events/" + event + "/tasks/" + id, null, 3, "MEMBER").statusCode())
+                .isEqualTo(403);
+        assertThat(task(id,2,"MEMBER").path("canRespond").asBoolean()).isFalse();
         var accepted=data(send("POST",path(id,"accept"),null,1,"MEMBER"),200);
         assertThat(accepted.path("assignmentResponse").asText()).isEqualTo("Accepted");
         assertThat(accepted.path("acceptedAt").asText()).isNotBlank();
@@ -161,6 +163,40 @@ class Feature03TaskTest {
         data(send("POST",path(id,"accept"),null,3,"MEMBER"),200);
         awaitInbox(id,ids[3],"Bạn được giao việc");
     }
+    @Test void listAndDetailRespectTheSameReadScope() throws Exception {
+        String own = create(people[1], null).path("taskId").asText();
+        String outside = create(people[4], null).path("taskId").asText();
+        String group = create(null, branch).path("taskId").asText();
+        String path = "events/" + event + "/tasks";
+        var mine = data(send("GET", path, null, 1, "MEMBER"), 200);
+        assertThat(mine.size()).isEqualTo(1);
+        assertThat(mine.get(0).path("taskId").asText()).isEqualTo(own);
+        assertThat(data(send("GET", path + "?assignedMemberId=" + people[4], null, 1, "MEMBER"), 200).size()).isZero();
+        assertThat(send("GET", path + "/" + group, null, 1, "MEMBER").statusCode()).isEqualTo(403);
+        assertThat(data(send("GET", path, null, 0, "BRANCH_HEAD"), 200).size()).isEqualTo(2);
+        assertThat(send("GET", path + "/" + outside, null, 0, "BRANCH_HEAD").statusCode()).isEqualTo(403);
+        assertThat(data(send("GET", path, null, 2, "MEMBER"), 200).size()).isEqualTo(3);
+        assertThat(data(send("GET", "reports/task-progress?eventId=" + event, null, 0, "BRANCH_HEAD"), 200)
+                .path("total").asInt()).isEqualTo(2);
+    }
+
+    @Test void branchHeadCanWorkInDescendantsButNotOnIndividualAssignments() throws Exception {
+        String leaf = "F03L" + suffix;
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            var parent = branches.findById(branch).orElseThrow();
+            var child = branches.save(FamilyBranch.builder().branchId("F03S" + suffix).clanId(clan)
+                    .branchName("Child").generationLevel(2).parentBranch(parent).build());
+            branches.save(FamilyBranch.builder().branchId(leaf).clanId(clan)
+                    .branchName("Leaf").generationLevel(3).parentBranch(child).build());
+        });
+        String group = create(null, leaf).path("taskId").asText();
+        String personal = create(people[1], null).path("taskId").asText();
+        assertThat(task(group, 0, "BRANCH_HEAD").path("canRespond").asBoolean()).isTrue();
+        assertThat(task(personal, 0, "BRANCH_HEAD").path("canRespond").asBoolean()).isFalse();
+        assertThat(send("POST", path(personal, "accept"), null, 0, "BRANCH_HEAD").statusCode()).isEqualTo(403);
+        data(send("POST", path(group, "accept"), null, 0, "BRANCH_HEAD"), 200);
+    }
+
     @Test void branchRepresentativeOnly() throws Exception {
         String id=create(null,branch).path("taskId").asText();awaitInbox(id,ids[0],"Bạn được giao việc");
         assertThat(send("POST",path(id,"accept"),null,1,"MEMBER").statusCode()).isEqualTo(403);
@@ -226,5 +262,26 @@ class Feature03TaskTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM event_tasks WHERE task_id=?",Integer.class,id[0])).isZero();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE reference_id=?",Integer.class,id[0])).isZero();
         } finally {com.familyfund.core.tenant.TenantContext.clear();org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+    }
+
+    @Test void standaloneAdminManagesTasksButCannotAnswerForAssignee() throws Exception {
+        String admin = "F03G" + suffix;
+        accounts.save(UserAccount.builder().accountId(admin).phoneNumber(phone(9))
+                .passwordHash("synthetic-not-login").accountStatus(AccountStatus.Active).build());
+        roles.save(new AccountRole(new AccountRoleId(admin, "ROLE_ADMIN"), Instant.now()));
+        String token = tokens.generateAccessToken(admin, null, null, "Synthetic admin", Set.of("ROLE_ADMIN"));
+        String base = "events/" + event + "/tasks";
+        var payload = Map.of("taskName", "Synthetic admin task", "details", "Synthetic",
+                "deadline", Instant.now().plusSeconds(3600).toString(), "advanceBudget", 10000,
+                "assignedMemberId", people[1]);
+        String id = data(send("POST", base, payload, token, clan), 201).path("taskId").asText();
+        assertThat(data(send("GET", base, null, token, clan), 200).size()).isOne();
+        var detail = data(send("GET", base + "/" + id, null, token, clan), 200);
+        assertThat(detail.path("taskId").asText()).isEqualTo(id);
+        assertThat(detail.path("canRespond").asBoolean()).isFalse();
+        assertThat(send("POST", path(id, "accept"), null, token, clan).statusCode()).isEqualTo(403);
+        String second = "F03Z" + suffix;
+        clans.save(Clan.builder().clanId(second).clanName("Other synthetic clan").build());
+        assertThat(send("GET", base + "/" + id, null, token, second).statusCode()).isEqualTo(404);
     }
 }

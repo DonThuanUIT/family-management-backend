@@ -1,10 +1,11 @@
 package com.familyfund.genealogy.internal.security;
 
+import com.familyfund.core.security.SelectedClanAccess;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.core.security.JwtTokenProvider;
 import com.familyfund.core.security.MemberLinkedPrincipal;
 import com.familyfund.core.security.SystemRoles;
-import com.familyfund.genealogy.internal.repository.FamilyBranchRepository;
+import com.familyfund.genealogy.api.GenealogyQueryService;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +21,7 @@ import java.util.Objects;
 public class MemberDemographicsAuthorization {
     private final JwtTokenProvider tokens;
     private final CurrentUserProvider currentUser;
-    private final FamilyBranchRepository branches;
+    private final GenealogyQueryService genealogy;
     private final HttpServletRequest request;
 
     public String requireAuthenticatedTenant() {
@@ -39,12 +40,18 @@ public class MemberDemographicsAuthorization {
             throw denied();
         }
         String clanId = claims.get("clanId", String.class);
-        if (clanId == null || clanId.isBlank() || claims.getSubject() == null
+        if (claims.getSubject() == null
                 || "REFRESH".equals(claims.get("tokenType", String.class))
                 || !claims.getSubject().equals(principal.getAccountId())
                 || !Objects.equals(claims.get("memberId", String.class), principal.getMemberId())) {
             throw denied();
         }
+        if (currentUser.hasAuthority(SystemRoles.ADMIN)) {
+            var jwt = currentUser.currentJwtPrincipal().orElseThrow(MemberDemographicsAuthorization::denied);
+            if (!Objects.equals(clanId, jwt.clanId())) throw denied();
+            return SelectedClanAccess.requireClan(currentUser, id -> genealogy.getClanName(id).isPresent());
+        }
+        if (clanId == null || clanId.isBlank()) throw denied();
         for (String hint : new String[]{request.getHeader("X-Clan-Id"), request.getParameter("clanId")}) {
             if (hint != null && !hint.isBlank() && !clanId.equals(hint)) {
                 throw denied();
@@ -58,12 +65,12 @@ public class MemberDemographicsAuthorization {
     }
 
     public void requireBranchScope(String clanId, String branchId) {
-        if (currentUser.hasAuthority(SystemRoles.CLAN_HEAD)) {
+        if (currentUser.hasAuthority(SystemRoles.CLAN_HEAD) || currentUser.hasAuthority(SystemRoles.ADMIN)) {
             return;
         }
         String caller = currentUser.currentMemberId().orElseThrow(MemberDemographicsAuthorization::denied);
         if (!currentUser.hasAuthority(SystemRoles.BRANCH_HEAD)
-                || !branches.existsByClanIdAndBranchIdAndRepresentative_MemberId(clanId, branchId, caller)) {
+                || !genealogy.isBranchInManagedSubtree(clanId, caller, branchId)) {
             throw denied();
         }
     }

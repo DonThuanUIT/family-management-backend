@@ -3,7 +3,7 @@ package com.familyfund.genealogy.internal.service;
 import org.junit.jupiter.api.Tag;
 
 import com.familyfund.core.exception.DuplicateResourceException;
-import com.familyfund.core.security.MemberLinkedPrincipal;
+import com.familyfund.core.security.JwtPrincipal;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.internal.controller.MemberController;
@@ -61,8 +61,6 @@ class MemberServiceIntegrationTest {
     private FamilyBranch otherBranch;
     private String headMemberId;
 
-    private record Principal(String getAccountId, String getMemberId) implements MemberLinkedPrincipal {}
-
     @BeforeEach
     void seed() {
         TenantContext.setClanId(CLAN);
@@ -91,7 +89,7 @@ class MemberServiceIntegrationTest {
 
     private void login(String memberId, String... roles) {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                new Principal("ACC_IT", memberId), "n/a",
+                new JwtPrincipal("ACC_IT", memberId, CLAN), "n/a",
                 Arrays.stream(roles).map(SimpleGrantedAuthority::new).toList()));
     }
 
