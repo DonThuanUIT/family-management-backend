@@ -59,8 +59,22 @@ public class EventQueryServiceImpl implements EventQueryService {
     @Override
     @Transactional(readOnly = true)
     public Set<EventRole> getMemberRolesInEvent(String eventId, String memberId) {
+        return getActiveWriteRolesInEvent(eventId, memberId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<EventRole> getActiveWriteRolesInEvent(String eventId, String memberId) {
         return eventPersonnelRepository.findAllByEventIdAndMemberId(eventId, memberId).stream()
                 .filter(p -> !Boolean.TRUE.equals(p.getIsReadOnly()))
+                .map(EventPersonnel::getEventRole)
+                .collect(Collectors.toSet());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<EventRole> getMemberRolesInEventForRead(String eventId, String memberId) {
+        return eventPersonnelRepository.findAllByEventIdAndMemberId(eventId, memberId).stream()
                 .map(EventPersonnel::getEventRole)
                 .collect(Collectors.toSet());
     }
