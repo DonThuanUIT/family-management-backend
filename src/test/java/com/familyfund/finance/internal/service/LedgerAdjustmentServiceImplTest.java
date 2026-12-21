@@ -139,7 +139,7 @@ class LedgerAdjustmentServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(CALLER_MEMBER_ID));
-        when(eventQueryService.getMemberRolesInEvent(EVENT_ID, CALLER_MEMBER_ID))
+        when(eventQueryService.getMemberRolesInEventForRead(EVENT_ID, CALLER_MEMBER_ID))
                 .thenReturn(Set.of(EventRole.EventTreasurer));
         when(ledgerAdjustmentRequestRepository.existsByOriginalTransactionIdAndApprovalStatus(
                 TX_ID, LedgerAdjustmentStatus.Pending)).thenReturn(false);
@@ -189,7 +189,7 @@ class LedgerAdjustmentServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_BTC"));
-        when(eventQueryService.getMemberRolesInEvent(EVENT_ID, "MEM_BTC"))
+        when(eventQueryService.getMemberRolesInEventForRead(EVENT_ID, "MEM_BTC"))
                 .thenReturn(Set.of(EventRole.HeadOfOrganizer));
         when(ledgerAdjustmentRequestRepository.existsByOriginalTransactionIdAndApprovalStatus(
                 TX_ID, LedgerAdjustmentStatus.Pending)).thenReturn(false);
@@ -327,7 +327,7 @@ class LedgerAdjustmentServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_ORDINARY"));
-        when(eventQueryService.getMemberRolesInEvent(EVENT_ID, "MEM_ORDINARY"))
+        when(eventQueryService.getMemberRolesInEventForRead(EVENT_ID, "MEM_ORDINARY"))
                 .thenReturn(Set.of(EventRole.OrganizerMember));
 
         assertThatThrownBy(() -> service.proposeAdjustment(request))

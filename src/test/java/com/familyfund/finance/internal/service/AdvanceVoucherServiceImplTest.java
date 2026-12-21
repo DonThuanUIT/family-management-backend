@@ -154,7 +154,7 @@ class AdvanceVoucherServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(CALLER_MEMBER_ID));
-        when(eventQueryService.getMemberRolesInEvent(EVENT_ID, CALLER_MEMBER_ID))
+        when(eventQueryService.getActiveWriteRolesInEvent(EVENT_ID, CALLER_MEMBER_ID))
                 .thenReturn(Set.of(EventRole.HeadOfOrganizer));
         when(genealogyQueryService.findMemberSummary(RECIPIENT_MEMBER_ID)).thenReturn(Optional.of(member));
         when(advanceVoucherIdGenerator.generate()).thenReturn("ADV12345678");
@@ -238,7 +238,7 @@ class AdvanceVoucherServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(CALLER_MEMBER_ID));
-        when(eventQueryService.getMemberRolesInEvent(EVENT_ID, CALLER_MEMBER_ID)).thenReturn(Set.of());
+        when(eventQueryService.getActiveWriteRolesInEvent(EVENT_ID, CALLER_MEMBER_ID)).thenReturn(Set.of());
 
         assertThatThrownBy(() -> service.createAdvanceVoucher(request))
                 .isInstanceOf(AccessDeniedException.class)
@@ -271,7 +271,7 @@ class AdvanceVoucherServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_TREASURER"));
-        when(eventQueryService.getMemberRolesInEvent(EVENT_ID, "MEM_TREASURER"))
+        when(eventQueryService.getActiveWriteRolesInEvent(EVENT_ID, "MEM_TREASURER"))
                 .thenReturn(Set.of(EventRole.EventTreasurer));
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of("ACC_TREASURER"));
         when(advanceVoucherRepository.save(any(AdvanceVoucher.class))).thenAnswer(i -> i.getArgument(0));
@@ -337,7 +337,7 @@ class AdvanceVoucherServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of(CALLER_MEMBER_ID));
-        when(eventQueryService.getMemberRolesInEvent(EVENT_ID, CALLER_MEMBER_ID))
+        when(eventQueryService.getActiveWriteRolesInEvent(EVENT_ID, CALLER_MEMBER_ID))
                 .thenReturn(Set.of(EventRole.OrganizerMember)); // Not treasurer!
 
         assertThatThrownBy(() -> service.confirmDisbursement("ADV_001", null))

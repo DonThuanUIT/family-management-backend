@@ -283,18 +283,12 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
         if (isAuthorizedBranchHead(voucher)) {
             return true;
         }
-        if (task != null && task.eventId() != null) {
-            try {
-                validateBtcAuthorization(task.eventId(), clanId);
+        if (callerMemberId != null && task != null && task.eventId() != null) {
+            Set<EventRole> roles = eventQueryService.getMemberRolesInEventForRead(task.eventId(), callerMemberId);
+            if (roles.contains(EventRole.HeadOfOrganizer)
+                    || roles.contains(EventRole.OrganizerMember)
+                    || roles.contains(EventRole.EventTreasurer)) {
                 return true;
-            } catch (AccessDeniedException ignored) {
-                // fall through
-            }
-            try {
-                validateTreasurerAuthorization(task.eventId(), clanId);
-                return true;
-            } catch (AccessDeniedException ignored) {
-                // fall through
             }
         }
         return false;
@@ -332,7 +326,7 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
         if (memberIdOpt.isEmpty()) {
             throw new AccessDeniedException("Người dùng chưa liên kết hồ sơ thành viên dòng họ để thực hiện thao tác BTC");
         }
-        Set<EventRole> roles = eventQueryService.getMemberRolesInEvent(eventId, memberIdOpt.get());
+        Set<EventRole> roles = eventQueryService.getActiveWriteRolesInEvent(eventId, memberIdOpt.get());
         boolean hasBtcRole = roles.contains(EventRole.HeadOfOrganizer)
                 || roles.contains(EventRole.OrganizerMember)
                 || roles.contains(EventRole.EventTreasurer);
@@ -352,7 +346,7 @@ public class AdvanceVoucherServiceImpl implements AdvanceVoucherService {
         if (memberIdOpt.isEmpty()) {
             throw new AccessDeniedException("Người dùng chưa liên kết hồ sơ thành viên dòng họ để xác nhận giao tiền");
         }
-        Set<EventRole> roles = eventQueryService.getMemberRolesInEvent(eventId, memberIdOpt.get());
+        Set<EventRole> roles = eventQueryService.getActiveWriteRolesInEvent(eventId, memberIdOpt.get());
         if (!roles.contains(EventRole.EventTreasurer)) {
             throw new AccessDeniedException("Chỉ Thủ quỹ sự kiện mới có quyền xác nhận đã giao tiền tạm ứng");
         }

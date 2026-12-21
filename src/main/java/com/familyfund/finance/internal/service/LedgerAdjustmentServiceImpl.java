@@ -234,7 +234,7 @@ public class LedgerAdjustmentServiceImpl implements LedgerAdjustmentService {
         Optional<String> memberIdOpt = currentUserProvider.currentMemberId();
         if (memberIdOpt.isPresent() && originalTx.getEventId() != null) {
             Set<EventRole> eventRoles =
-                    eventQueryService.getMemberRolesInEvent(originalTx.getEventId(), memberIdOpt.get());
+                    eventQueryService.getMemberRolesInEventForRead(originalTx.getEventId(), memberIdOpt.get());
             if (eventRoles.contains(EventRole.EventTreasurer)
                     || eventRoles.contains(EventRole.HeadOfOrganizer)) {
                 return;
