@@ -33,7 +33,8 @@ public class AuditLogController {
             @RequestParam(required = false) String entityType,
             @RequestParam(required = false) String entityId,
             @RequestParam(required = false) String from,
-            @RequestParam(required = false) String to
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String filterClanId
     ) {
         List<String> actionTypes = (actionType != null && !actionType.isBlank())
                 ? Arrays.stream(actionType.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList()
@@ -43,9 +44,11 @@ public class AuditLogController {
                 ? Arrays.stream(entityType.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList()
                 : null;
 
-        AuditLogPageResponse response = auditQueryService.getAuditLogs(
-                page, size, actorId, actionTypes, entityTypes, entityId, from, to
-        );
+        AuditLogPageResponse response = (filterClanId != null && !filterClanId.isBlank())
+                ? auditQueryService.getAuditLogs(
+                        page, size, actorId, actionTypes, entityTypes, entityId, from, to, filterClanId)
+                : auditQueryService.getAuditLogs(
+                        page, size, actorId, actionTypes, entityTypes, entityId, from, to);
 
         return ResponseEntity.ok(ApiResponse.success(response, "Tra cứu nhật ký kiểm toán thành công"));
     }
