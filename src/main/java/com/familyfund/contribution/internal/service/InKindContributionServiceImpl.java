@@ -349,7 +349,7 @@ public class InKindContributionServiceImpl implements InKindContributionService 
             throw new BusinessRuleException("Contribution does not belong to the current clan");
         }
 
-        validateInKindManagementPermission(contribution.getEventId());
+        validateInKindWritePermission(contribution.getEventId());
 
         if (eventSummary.status() == EventStatus.Closed) {
             throw new BusinessRuleException("Cannot modify lifecycle of contribution for a closed event");
@@ -507,7 +507,7 @@ public class InKindContributionServiceImpl implements InKindContributionService 
             throw new BusinessRuleException("Event does not belong to the current clan");
         }
 
-        validateInKindManagementPermission(eventId);
+        validateInKindReadPermission(eventId);
 
         List<InKindContributionDetailResponse> pendingItems = getInKindContributionsByEvent(eventId, InKindProcessingStatus.Pending);
         int pendingCount = pendingItems.size();
@@ -526,7 +526,15 @@ public class InKindContributionServiceImpl implements InKindContributionService 
         );
     }
 
-    private void validateInKindManagementPermission(String eventId) {
+    private void validateInKindReadPermission(String eventId) {
+        validateInKindManagementPermission(eventId, false);
+    }
+
+    private void validateInKindWritePermission(String eventId) {
+        validateInKindManagementPermission(eventId, true);
+    }
+
+    private void validateInKindManagementPermission(String eventId, boolean requireWriteAccess) {
         if (currentUserProvider.hasAuthority(SystemRoles.ADMIN)
                 || currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) {
             return;
@@ -534,7 +542,9 @@ public class InKindContributionServiceImpl implements InKindContributionService 
 
         String memberId = currentUserProvider.currentMemberId().orElse(null);
         if (memberId != null && eventId != null && !eventId.isBlank()) {
-            Set<EventRole> roles = eventQueryService.getMemberRolesInEvent(eventId, memberId);
+            Set<EventRole> roles = requireWriteAccess
+                    ? eventQueryService.getActiveWriteRolesInEvent(eventId, memberId)
+                    : eventQueryService.getMemberRolesInEventForRead(eventId, memberId);
             if (roles.contains(EventRole.EventTreasurer) || roles.contains(EventRole.HeadOfOrganizer)) {
                 return;
             }

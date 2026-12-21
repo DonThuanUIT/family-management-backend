@@ -232,7 +232,7 @@ public class ContributionHistoryServiceImpl implements ContributionHistoryServic
                 return;
             }
             if (eventId != null) {
-                Set<EventRole> roles = eventQueryService.getMemberRolesInEvent(eventId, currentMemberId);
+                Set<EventRole> roles = eventQueryService.getMemberRolesInEventForRead(eventId, currentMemberId);
                 if (roles.contains(EventRole.EventTreasurer) || roles.contains(EventRole.HeadOfOrganizer)) {
                     return;
                 }

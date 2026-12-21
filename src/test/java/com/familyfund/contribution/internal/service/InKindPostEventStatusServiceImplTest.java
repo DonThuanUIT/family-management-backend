@@ -154,7 +154,7 @@ class InKindPostEventStatusServiceImplTest {
         when(eventQueryService.findEventSummary(eventId)).thenReturn(Optional.of(new EventSummaryDto(eventId, clanId, "Lễ", EventStatus.Draft, Instant.now())));
         when(currentUserProvider.hasAuthority(any())).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("REGULAR_MEM"));
-        when(eventQueryService.getMemberRolesInEvent(eventId, "REGULAR_MEM")).thenReturn(Set.of());
+        when(eventQueryService.getActiveWriteRolesInEvent(eventId, "REGULAR_MEM")).thenReturn(Set.of());
 
         ProcessInKindLifecycleRequest request = new ProcessInKindLifecycleRequest(
                 InKindProcessingStatus.Consumed, "Đã thụ lộc", null, null, null, null, null

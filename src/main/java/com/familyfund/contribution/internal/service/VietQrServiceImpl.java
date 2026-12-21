@@ -291,7 +291,7 @@ public class VietQrServiceImpl implements VietQrService {
                 .orElseThrow(() -> new AccessDeniedException("Tài khoản chưa liên kết hồ sơ thành viên"));
         requireMember(memberId, clanId);
         if (currentUserProvider.hasAuthority(SystemRoles.ADMIN) || currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) return;
-        Set<EventRole> roles = eventQueryService.getMemberRolesInEvent(eventId, memberId);
+        Set<EventRole> roles = eventQueryService.getActiveWriteRolesInEvent(eventId, memberId);
         if (!roles.contains(EventRole.EventTreasurer) && !roles.contains(EventRole.HeadOfOrganizer)) {
             throw new AccessDeniedException("Bạn không có quyền đối soát sự kiện này");
         }

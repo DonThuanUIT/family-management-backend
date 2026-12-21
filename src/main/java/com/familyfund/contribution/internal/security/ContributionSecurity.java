@@ -43,7 +43,7 @@ public class ContributionSecurity {
         }
 
         Set<String> requiredRoleNames = Arrays.stream(roles).collect(Collectors.toSet());
-        Set<EventRole> memberRoles = eventQueryService.getMemberRolesInEvent(contribution.getEventId(), currentMemberId);
+        Set<EventRole> memberRoles = eventQueryService.getActiveWriteRolesInEvent(contribution.getEventId(), currentMemberId);
 
         return memberRoles.stream().anyMatch(r -> requiredRoleNames.contains(r.name()));
     }
