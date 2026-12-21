@@ -45,7 +45,7 @@ public class InKindContributionController {
      * Retrieve an electronic receipt by receipt number (Task #72, #74).
      */
     @GetMapping("/receipts/{receiptNumber}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN')")
+    @PreAuthorize("@contributionSecurity.canReadInKindReceipt(#receiptNumber)")
     public ResponseEntity<ApiResponse<InKindElectronicReceiptResponse>> getReceiptByReceiptNumber(
             @PathVariable String receiptNumber) {
         InKindElectronicReceiptResponse response = inKindContributionService.getReceiptByReceiptNumber(receiptNumber);
@@ -56,7 +56,7 @@ public class InKindContributionController {
      * Retrieve in-kind contribution details by contribution ID.
      */
     @GetMapping("/{contributionId}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN')")
+    @PreAuthorize("@contributionSecurity.canReadContribution(#contributionId)")
     public ResponseEntity<ApiResponse<InKindContributionDetailResponse>> getInKindContributionById(
             @PathVariable String contributionId) {
         InKindContributionDetailResponse response = inKindContributionService.getInKindContributionById(contributionId);
@@ -80,7 +80,7 @@ public class InKindContributionController {
      * Retrieve in-kind contributions for an event, optionally filtered by processing status.
      */
     @GetMapping("/events/{eventId}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN') or @eventSecurity.hasContextualReadRole(#eventId, 'HeadOfOrganizer', 'EventTreasurer', 'OrganizerMember')")
+    @PreAuthorize("@contributionSecurity.canReadEventContributions(#eventId)")
     public ResponseEntity<ApiResponse<List<InKindContributionDetailResponse>>> getInKindContributionsByEvent(
             @PathVariable String eventId,
             @RequestParam(required = false) InKindProcessingStatus status) {

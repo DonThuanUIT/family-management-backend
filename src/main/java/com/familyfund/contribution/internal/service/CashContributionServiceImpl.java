@@ -15,6 +15,7 @@ import com.familyfund.contribution.internal.entity.ContributionMemberDetail;
 import com.familyfund.contribution.internal.repository.CashContributionRepository;
 import com.familyfund.contribution.internal.repository.ContributionMemberDetailRepository;
 import com.familyfund.contribution.internal.repository.ContributionRepository;
+import com.familyfund.contribution.internal.security.ContributionSecurity;
 import com.familyfund.contribution.internal.util.ContributionIdGenerator;
 import com.familyfund.contribution.internal.util.MoneyToWordsConverter;
 import com.familyfund.contribution.internal.util.ReceiptNumberGenerator;
@@ -56,6 +57,7 @@ public class CashContributionServiceImpl implements CashContributionService {
     private final GenealogyQueryService genealogyQueryService;
     private final EventQueryService eventQueryService;
     private final CurrentUserProvider currentUserProvider;
+    private final ContributionSecurity contributionSecurity;
     private final IdentityRoleCommandService identityRoleCommandService;
     private final NotificationService notificationService;
 
@@ -286,7 +288,9 @@ public class CashContributionServiceImpl implements CashContributionService {
                 .orElse(new MemberSummaryDto(contribution.getPayerMemberId(), "Member", null, null));
 
         List<ContributionMemberDetail> details = contributionMemberDetailRepository.findAllByContributionId(contribution.getContributionId());
-        List<MemberAllocationResponse> allocations = details.stream().map(d -> {
+        List<MemberAllocationResponse> allocations = details.stream()
+                .filter(d -> !contributionSecurity.isMemberScopedRead() || currentUserProvider.currentMemberId().filter(d.getMemberId()::equals).isPresent())
+                .map(d -> {
             String name = genealogyQueryService.findMemberSummary(d.getMemberId())
                     .map(MemberSummaryDto::fullName)
                     .orElse("Member");
@@ -322,6 +326,7 @@ public class CashContributionServiceImpl implements CashContributionService {
 
         List<ElectronicReceiptResponse> responses = new ArrayList<>();
         for (Contribution contribution : contributions) {
+            if (!contributionSecurity.canReadContribution(contribution.getContributionId())) continue;
             if (contribution.getContributionType() != ContributionType.Cash) {
                 continue;
             }
@@ -336,7 +341,9 @@ public class CashContributionServiceImpl implements CashContributionService {
                     .orElse(new MemberSummaryDto(contribution.getPayerMemberId(), "Thành viên", null, null));
 
             List<ContributionMemberDetail> details = contributionMemberDetailRepository.findAllByContributionId(contribution.getContributionId());
-            List<MemberAllocationResponse> allocations = details.stream().map(d -> {
+            List<MemberAllocationResponse> allocations = details.stream()
+                    .filter(d -> !contributionSecurity.isMemberScopedRead() || currentUserProvider.currentMemberId().filter(d.getMemberId()::equals).isPresent())
+                    .map(d -> {
                 String name = genealogyQueryService.findMemberSummary(d.getMemberId())
                         .map(MemberSummaryDto::fullName)
                         .orElse("Thành viên");
@@ -436,6 +443,10 @@ public class CashContributionServiceImpl implements CashContributionService {
 
         if (currentClanId != null && !currentClanId.isBlank() && !currentClanId.equals(eventSummary.clanId())) {
             throw new BusinessRuleException("Contribution does not belong to the current clan");
+        }
+
+        if (eventSummary.status() == EventStatus.Closed) {
+            throw new BusinessRuleException("Cannot reconcile contributions after the event is closed");
         }
 
         validateTreasuryWritePermission(contribution.getEventId());
