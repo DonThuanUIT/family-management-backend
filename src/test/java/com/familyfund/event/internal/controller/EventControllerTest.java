@@ -247,6 +247,26 @@ class EventControllerTest {
     }
 
     @Test
+    @DisplayName("S4-03: PATCH /api/v1/events/{id}/status blocks Closed for HeadOfOrganizer via @PreAuthorize and maps AccessDeniedException to 403")
+    void updateEventStatusBlocksClosedForHeadOfOrganizer() throws Exception {
+        var method = EventController.class.getMethod("updateEventStatus", String.class, UpdateEventStatusRequest.class);
+        var preAuthorize = method.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        org.junit.jupiter.api.Assertions.assertNotNull(preAuthorize);
+        org.junit.jupiter.api.Assertions.assertTrue(
+                preAuthorize.value().contains("#request.status != T(com.familyfund.event.api.dto.EventStatus).Closed"),
+                "PATCH /status must exclude Closed for HeadOfOrganizer");
+
+        when(eventService.updateEventStatus(eq(EVENT_ID), any(UpdateEventStatusRequest.class)))
+                .thenThrow(new org.springframework.security.access.AccessDeniedException("Forbidden"));
+
+        mockMvc.perform(patch("/api/v1/events/{id}/status", EVENT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"Closed\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
     @DisplayName("POST /api/v1/events/{id}/personnel - 200 OK on valid personnel assignment")
     void assignPersonnelSuccess() throws Exception {
         EventPersonnelResponse p = new EventPersonnelResponse(

@@ -84,7 +84,7 @@ public class EventController {
      * Chuyển đổi trạng thái vòng đời sự kiện (Trưởng tộc, Admin, hoặc Trưởng ban tổ chức sự kiện).
      */
     @PatchMapping("/{eventId}/status")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or (#request.status != T(com.familyfund.event.api.dto.EventStatus).Closed and @eventSecurity.hasContextualRole(#eventId, 'HeadOfOrganizer'))")
     public ResponseEntity<ApiResponse<EventResponse>> updateEventStatus(
             @PathVariable String eventId,
             @Valid @RequestBody UpdateEventStatusRequest request) {

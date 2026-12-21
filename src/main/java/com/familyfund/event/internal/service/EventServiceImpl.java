@@ -7,6 +7,7 @@ import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventStatus;
@@ -42,6 +43,7 @@ import com.familyfund.genealogy.api.dto.MemberSummaryDto;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -247,6 +249,10 @@ public class EventServiceImpl implements EventService {
 
         EventStatus currentStatus = event.getStatus();
         EventStatus targetStatus = request.status();
+
+        if (targetStatus == EventStatus.Closed) {
+            enforceCloseEventAuthorization(eventId);
+        }
 
         if (!currentStatus.canTransitionTo(targetStatus)) {
             if (targetStatus == EventStatus.Closed && currentStatus != EventStatus.Closed) {
@@ -964,6 +970,23 @@ public class EventServiceImpl implements EventService {
             }
         }
         throw new IllegalStateException("Không thể sinh mã sự kiện duy nhất sau 5 lần thử");
+    }
+
+    private void enforceCloseEventAuthorization(String eventId) {
+        if (currentUserProvider.hasAuthority(SystemRoles.ADMIN)
+                || currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) {
+            return;
+        }
+        String memberId = currentUserProvider.currentMemberId().orElse(null);
+        if (memberId != null && !memberId.isBlank()) {
+            boolean isActiveTreasurer = eventPersonnelRepository.findAllByEventIdAndMemberId(eventId, memberId).stream()
+                    .anyMatch(p -> !Boolean.TRUE.equals(p.getIsReadOnly()) && p.getEventRole() == EventRole.EventTreasurer);
+            if (isActiveTreasurer) {
+                return;
+            }
+        }
+        throw new AccessDeniedException(
+                "Chỉ Thủ quỹ sự kiện (EventTreasurer), Trưởng tộc hoặc Quản trị hệ thống mới có quyền khóa sổ sự kiện qua /close");
     }
 
     private String formatCurrency(BigDecimal amount) {
