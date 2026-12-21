@@ -2,6 +2,7 @@ package com.familyfund.identity.internal.service;
 
 import com.familyfund.core.security.AccountAccess;
 import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.identity.api.IdentityRoleCommandService;
 import com.familyfund.identity.internal.entity.AccountStatus;
@@ -30,6 +31,22 @@ public class AccountAccessImpl implements AccountAccess {
         var member = genealogy.findMemberSummary(account.getMemberId()).orElseThrow(AccountAccessImpl::denied);
         return new Snapshot(id, member.memberId(), member.clanId(), account.getRoles().stream()
                 .map(SystemRole::getRoleId).collect(Collectors.toSet()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Snapshot currentAccount() {
+        String id = currentUser.currentAccountId().orElseThrow(AccountAccessImpl::denied);
+        var account = accounts.findById(id).orElseThrow(AccountAccessImpl::denied);
+        if (account.getAccountStatus() != AccountStatus.Active) throw denied();
+        var roles = account.getRoles().stream()
+                .map(SystemRole::getRoleId).collect(Collectors.toSet());
+        if (account.getMemberId() == null) {
+            if (!roles.contains(SystemRoles.ADMIN)) throw denied();
+            return new Snapshot(id, null, null, roles);
+        }
+        var member = genealogy.findMemberSummary(account.getMemberId()).orElseThrow(AccountAccessImpl::denied);
+        return new Snapshot(id, member.memberId(), member.clanId(), roles);
     }
 
     @Override

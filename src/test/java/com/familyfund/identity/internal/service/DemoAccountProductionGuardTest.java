@@ -85,4 +85,10 @@ class DemoAccountProductionGuardTest {
 
         verify(userAccountRepository, never()).saveAll(anyList());
     }
+
+    @Test
+    @DisplayName("S4-06: ACC_GLOBAL_ADMIN demo account is included in production guard deactivation list")
+    void demoAccountListIncludesGlobalAdmin() {
+        assertThat(DemoAccountProductionGuard.DEMO_ACCOUNT_IDS).contains("ACC_GLOBAL_ADMIN");
+    }
 }

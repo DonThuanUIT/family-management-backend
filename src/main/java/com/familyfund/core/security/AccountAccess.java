@@ -6,6 +6,14 @@ import java.util.Set;
 public interface AccountAccess {
     Snapshot current();
 
+    /**
+     * Live identity lookup that also allows standalone Global System Admins ({@code ROLE_ADMIN}
+     * with {@code memberId = null} and {@code clanId = null}) for system/admin operations (S4-06).
+     */
+    default Snapshot currentAccount() {
+        return current();
+    }
+
     /** Contacts for already tenant-scoped member IDs; no account means no entry. */
     default java.util.Map<String, Contact> memberContacts(String clanId, java.util.Collection<String> memberIds) {
         return java.util.Map.of();

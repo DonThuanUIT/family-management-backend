@@ -82,4 +82,24 @@ class AuthenticatedTenantGuardTest {
             assertThatThrownBy(() -> guard.requireClan("ROLE_CLAN_HEAD")).isInstanceOf(AccessDeniedException.class);
         }
     }
+
+    @Test void globalAdminRequiresExplicitNonDefaultTargetClanAndLiveVerification() {
+        auth(new JwtPrincipal("ACC_GLOBAL", null, null), "ROLE_ADMIN");
+        when(source.currentAccount()).thenReturn(new AccountAccess.Snapshot("ACC_GLOBAL", null, null, Set.of("ROLE_ADMIN")));
+
+        TenantContext.setClanId("CLAN_B");
+        assertThat(guard.requireClan("ROLE_CLAN_HEAD", "ROLE_ADMIN")).isEqualTo("CLAN_B");
+
+        // Allowlist without ROLE_ADMIN denied
+        assertThatThrownBy(() -> guard.requireClan("ROLE_CLAN_HEAD")).isInstanceOf(AccessDeniedException.class);
+
+        // Default clan denied
+        TenantContext.setClanId(TenantContext.DEFAULT_CLAN_ID);
+        assertThatThrownBy(() -> guard.requireClan("ROLE_ADMIN")).isInstanceOf(AccessDeniedException.class);
+
+        // Revoked live admin denied
+        TenantContext.setClanId("CLAN_B");
+        when(source.currentAccount()).thenReturn(new AccountAccess.Snapshot("ACC_GLOBAL", null, null, Set.of("ROLE_MEMBER")));
+        assertThatThrownBy(() -> guard.requireClan("ROLE_ADMIN")).isInstanceOf(AccessDeniedException.class);
+    }
 }

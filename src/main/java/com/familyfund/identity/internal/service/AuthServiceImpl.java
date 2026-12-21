@@ -139,13 +139,17 @@ public class AuthServiceImpl implements AuthService {
             member = genealogyQueryService.findMemberSummary(userAccount.getMemberId()).orElse(null);
         }
 
-        String clanId = member != null ? member.clanId() : null;
-        String memberId = member != null ? member.memberId() : userAccount.getMemberId();
-        String fullName = member != null ? member.fullName() : userAccount.getPhoneNumber();
-
         Set<String> roles = userAccount.getRoles().stream()
                 .map(SystemRole::getRoleId)
                 .collect(Collectors.toSet());
+
+        String clanId = member != null ? member.clanId() : null;
+        String memberId = member != null ? member.memberId() : userAccount.getMemberId();
+        String fullName = member != null
+                ? member.fullName()
+                : (roles.contains(com.familyfund.core.security.SystemRoles.ADMIN)
+                        ? "Quản trị viên Hệ thống"
+                        : userAccount.getPhoneNumber());
 
         long version = userAccount.getSessionVersion();
         String accessToken = version == 0

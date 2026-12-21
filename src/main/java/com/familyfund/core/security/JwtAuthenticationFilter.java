@@ -1,6 +1,7 @@
 package com.familyfund.core.security;
 
 import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.core.tenant.TenantFilter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,6 +17,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -89,6 +91,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                 "{\"success\":false,\"message\":\"Không được phép truy cập dữ liệu của dòng họ khác (Tenant mismatch)\",\"data\":null}");
                         return;
                     }
+                } else if (roles.contains(SystemRoles.ADMIN) && !StringUtils.hasText(memberId)) {
+                    String explicitClan = resolveValidatedAdminTargetClan(request);
+                    if ("INVALID".equals(explicitClan)) {
+                        log.warn("Invalid or conflicting X-Clan-Id rejected for global admin [{}]", accountId);
+                        SecurityContextHolder.clearContext();
+                        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                        response.setContentType("application/json;charset=UTF-8");
+                        response.getWriter().write(
+                                "{\"success\":false,\"message\":\"Mã dòng họ (X-Clan-Id) không hợp lệ hoặc xung đột\",\"data\":null}");
+                        return;
+                    }
+                    if (explicitClan != null) {
+                        TenantContext.setClanId(explicitClan);
+                    }
                 }
 
                 log.debug("Authenticated account [{}] with roles {} and clan [{}]",
@@ -99,6 +115,34 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private String resolveValidatedAdminTargetClan(HttpServletRequest request) {
+        String resolved = null;
+        for (String header : Collections.list(request.getHeaders(TenantFilter.HEADER_CLAN_ID))) {
+            if (!StringUtils.hasText(header)) continue;
+            String candidate = header.trim();
+            if (!candidate.matches("[A-Za-z0-9_-]{1,20}")) return "INVALID";
+            if (resolved == null) {
+                resolved = candidate;
+            } else if (!resolved.equals(candidate)) {
+                return "INVALID";
+            }
+        }
+        String[] params = request.getParameterValues(TenantFilter.PARAM_CLAN_ID);
+        if (params != null) {
+            for (String param : params) {
+                if (!StringUtils.hasText(param)) continue;
+                String candidate = param.trim();
+                if (!candidate.matches("[A-Za-z0-9_-]{1,20}")) return "INVALID";
+                if (resolved == null) {
+                    resolved = candidate;
+                } else if (!resolved.equals(candidate)) {
+                    return "INVALID";
+                }
+            }
+        }
+        return resolved;
     }
 
     private String resolveToken(HttpServletRequest request) {

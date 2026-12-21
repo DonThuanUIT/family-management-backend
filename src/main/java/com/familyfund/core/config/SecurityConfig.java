@@ -76,6 +76,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/ledger", "/api/ledger/**", "/api/v1/ledger", "/api/v1/ledger/**").denyAll()
                         .requestMatchers(HttpMethod.PATCH, "/api/ledger", "/api/ledger/**", "/api/v1/ledger", "/api/v1/ledger/**").denyAll()
                         .requestMatchers(HttpMethod.DELETE, "/api/ledger", "/api/ledger/**", "/api/v1/ledger", "/api/v1/ledger/**").denyAll()
+                        // S4-06: Restrict all system admin endpoints strictly to ROLE_ADMIN
+                        .requestMatchers("/api/v1/admin/**", "/api/admin/**").hasRole("ADMIN")
                         // Any other request must be authenticated
                         .anyRequest().authenticated()
                 )

@@ -55,4 +55,30 @@ class AccountAccessImplTest {
         when(accounts.findById("ACCOUNT")).thenThrow(new IllegalStateException("synthetic failure"));
         assertThatThrownBy(service::current).isInstanceOf(IllegalStateException.class);
     }
+
+    @Test void currentAccountAllowsActiveUnlinkedGlobalAdminOnly() {
+        UserAccount globalAdmin = UserAccount.builder()
+                .accountId("ACC_GLOBAL_ADMIN")
+                .memberId(null)
+                .accountStatus(AccountStatus.Active)
+                .roles(new HashSet<>(Set.of(SystemRole.builder().roleId("ROLE_ADMIN").roleName("Admin").build())))
+                .build();
+        when(user.currentAccountId()).thenReturn(Optional.of("ACC_GLOBAL_ADMIN"));
+        when(accounts.findById("ACC_GLOBAL_ADMIN")).thenReturn(Optional.of(globalAdmin));
+
+        var snapshot = service.currentAccount();
+        assertThat(snapshot.accountId()).isEqualTo("ACC_GLOBAL_ADMIN");
+        assertThat(snapshot.memberId()).isNull();
+        assertThat(snapshot.clanId()).isNull();
+        assertThat(snapshot.hasRole("ROLE_ADMIN")).isTrue();
+
+        // Inactive global admin denied
+        globalAdmin.setAccountStatus(AccountStatus.Suspended);
+        assertThatThrownBy(service::currentAccount).isInstanceOf(AccessDeniedException.class);
+
+        // Unlinked non-admin denied
+        globalAdmin.setAccountStatus(AccountStatus.Active);
+        globalAdmin.setRoles(new HashSet<>(Set.of(SystemRole.builder().roleId("ROLE_MEMBER").roleName("Member").build())));
+        assertThatThrownBy(service::currentAccount).isInstanceOf(AccessDeniedException.class);
+    }
 }
