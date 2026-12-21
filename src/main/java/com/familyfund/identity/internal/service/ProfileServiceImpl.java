@@ -131,7 +131,10 @@ public class ProfileServiceImpl implements ProfileService {
                 .phoneNumber(account.getPhoneNumber())
                 .email(account.getEmail())
                 .address(account.getAddress())
-                .fullName(memberProfile.map(MemberProfileDetailsDto::fullName).orElse(null))
+                .fullName(memberProfile.map(MemberProfileDetailsDto::fullName)
+                        .orElse(roleNames.contains(com.familyfund.core.security.SystemRoles.ADMIN)
+                                ? "Quản trị viên Hệ thống"
+                                : null))
                 .dateOfBirth(memberProfile.map(MemberProfileDetailsDto::dateOfBirth).orElse(null))
                 .gender(memberProfile.map(MemberProfileDetailsDto::gender).orElse(null))
                 .generation(memberProfile.map(MemberProfileDetailsDto::generation).orElse(null))

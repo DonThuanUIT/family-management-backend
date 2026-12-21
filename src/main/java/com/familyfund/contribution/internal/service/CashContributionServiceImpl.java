@@ -376,7 +376,7 @@ public class CashContributionServiceImpl implements CashContributionService {
             if (currentClanId != null && !currentClanId.isBlank() && !currentClanId.equals(eventSummary.clanId())) {
                 throw new BusinessRuleException("Event does not belong to the current clan");
             }
-            validateTreasuryPermission(eventId);
+            validateTreasuryReadPermission(eventId);
         } else {
             if (!currentUserProvider.hasAuthority(SystemRoles.ADMIN) && !currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) {
                 throw new AccessDeniedException("Access denied: Viewing clan-wide unreconciled bank transfers requires Clan Head or Admin role");
@@ -438,7 +438,7 @@ public class CashContributionServiceImpl implements CashContributionService {
             throw new BusinessRuleException("Contribution does not belong to the current clan");
         }
 
-        validateTreasuryPermission(contribution.getEventId());
+        validateTreasuryWritePermission(contribution.getEventId());
 
         if (cashContribution.getPaymentMethod() != PaymentMethod.BankTransfer) {
             throw new BusinessRuleException("Only contributions made via BankTransfer can be reconciled with bank statements");
@@ -477,7 +477,15 @@ public class CashContributionServiceImpl implements CashContributionService {
         );
     }
 
-    private void validateTreasuryPermission(String eventId) {
+    private void validateTreasuryReadPermission(String eventId) {
+        validateTreasuryPermission(eventId, false);
+    }
+
+    private void validateTreasuryWritePermission(String eventId) {
+        validateTreasuryPermission(eventId, true);
+    }
+
+    private void validateTreasuryPermission(String eventId, boolean requireWriteAccess) {
         if (currentUserProvider.hasAuthority(SystemRoles.ADMIN)
                 || currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) {
             return;
@@ -485,7 +493,9 @@ public class CashContributionServiceImpl implements CashContributionService {
 
         String memberId = currentUserProvider.currentMemberId().orElse(null);
         if (memberId != null && eventId != null && !eventId.isBlank()) {
-            Set<EventRole> roles = eventQueryService.getMemberRolesInEvent(eventId, memberId);
+            Set<EventRole> roles = requireWriteAccess
+                    ? eventQueryService.getActiveWriteRolesInEvent(eventId, memberId)
+                    : eventQueryService.getMemberRolesInEventForRead(eventId, memberId);
             if (roles.contains(EventRole.EventTreasurer) || roles.contains(EventRole.HeadOfOrganizer)) {
                 return;
             }

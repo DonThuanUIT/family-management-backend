@@ -551,9 +551,13 @@ public class SettlementServiceImpl implements SettlementService {
             if (memberId.equals(voucher.getRecipientMemberId())) {
                 return;
             }
-            if (task != null) {
-                validateSubmitAuthorization(voucher, task.eventId());
-                return;
+            if (task != null && task.eventId() != null) {
+                Set<EventRole> roles = eventQueryService.getMemberRolesInEventForRead(task.eventId(), memberId);
+                if (roles.contains(EventRole.HeadOfOrganizer)
+                        || roles.contains(EventRole.OrganizerMember)
+                        || roles.contains(EventRole.EventTreasurer)) {
+                    return;
+                }
             }
         }
         throw new AccessDeniedException("Bạn không có quyền truy cập phiếu quyết toán này");
@@ -573,7 +577,7 @@ public class SettlementServiceImpl implements SettlementService {
             }
 
             // Hoặc nhân sự Ban tổ chức sự kiện
-            Set<EventRole> roles = eventQueryService.getMemberRolesInEvent(eventId, currentMemberId.get());
+            Set<EventRole> roles = eventQueryService.getActiveWriteRolesInEvent(eventId, currentMemberId.get());
             if (roles.contains(EventRole.HeadOfOrganizer)
                     || roles.contains(EventRole.OrganizerMember)
                     || roles.contains(EventRole.EventTreasurer)) {
@@ -592,7 +596,7 @@ public class SettlementServiceImpl implements SettlementService {
 
         Optional<String> currentMemberId = currentUserProvider.currentMemberId();
         if (currentMemberId.isPresent()) {
-            Set<EventRole> roles = eventQueryService.getMemberRolesInEvent(eventId, currentMemberId.get());
+            Set<EventRole> roles = eventQueryService.getActiveWriteRolesInEvent(eventId, currentMemberId.get());
             if (roles.contains(EventRole.EventTreasurer)) {
                 return;
             }

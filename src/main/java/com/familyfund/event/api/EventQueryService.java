@@ -26,9 +26,26 @@ public interface EventQueryService {
     boolean isEventClosed(String eventId);
 
     /**
-     * Gets all contextual roles held by a member for a given event.
+     * Gets active (non-read-only) contextual roles held by a member for a given event.
+     * Kept for backward compatibility with write-path authorization checks.
      */
     Set<EventRole> getMemberRolesInEvent(String eventId, String memberId);
+
+    /**
+     * Gets active (non-read-only) contextual roles held by a member for write/mutation operations
+     * on an event that has not been closed (S4-02).
+     */
+    default Set<EventRole> getActiveWriteRolesInEvent(String eventId, String memberId) {
+        return getMemberRolesInEvent(eventId, memberId);
+    }
+
+    /**
+     * Gets all contextual roles held by a member for read-only inspection and post-closure US-15
+     * adjustment proposals, including assignments marked {@code isReadOnly = true} after event closure (S4-02).
+     */
+    default Set<EventRole> getMemberRolesInEventForRead(String eventId, String memberId) {
+        return getMemberRolesInEvent(eventId, memberId);
+    }
 
     /**
      * Retrieves aggregated attendee and meal metrics for an event (US-06).

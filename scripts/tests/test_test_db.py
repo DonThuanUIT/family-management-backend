@@ -97,6 +97,11 @@ class DisposablePolicyTest(unittest.TestCase):
             with self.assertRaises(launcher.SafetyError):
                 launcher.cleanup("docker", self.manifest["containerId"], self.manifest["runId"])
 
+    @unittest.skipUnless(os.name == "nt", "Windows Compose plugin discovery")
+    def test_compose_can_locate_system_plugin(self):
+        with patch.dict(os.environ, {"PROGRAMFILES": r"C:\Program Files"}):
+            self.assertEqual(launcher.child_environment()["PROGRAMFILES"], r"C:\Program Files")
+
     def test_ambient_secrets_and_service_flags_are_not_inherited(self):
         with patch.dict(os.environ, {"DB_PASSWORD": "synthetic-canary", "SUPABASE_LIVE_TEST": "true",
                                      "SPRING_APPLICATION_JSON": "{}", "JAVA_TOOL_OPTIONS": "unsafe"}):
@@ -249,7 +254,7 @@ class DisposablePolicyTest(unittest.TestCase):
 
     def test_failed_test_result_is_audited_but_exit_is_preserved(self):
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);manifest=root/"run.json";manifest.write_text(json.dumps(self.manifest),encoding="utf8")
+            root=Path(temp).resolve();manifest=root/"run.json";manifest.write_text(json.dumps(self.manifest),encoding="utf8")
             def gradle(*args):
                 path=root/"build/test-results/integration/TEST-fixture.xml";path.parent.mkdir(parents=True)
                 path.write_text('<testsuite tests="1" failures="1"><testcase name="fixture"><failure type="AssertionError">synthetic failure</failure></testcase></testsuite>',encoding="utf8")
@@ -302,7 +307,7 @@ class ArtifactIdentityTests(unittest.TestCase):
         self.password, self.manifest, self.container = fixture.password, fixture.manifest, fixture.container
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
         self.manifest_path = self.root / "manifest.json"
         self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
         for mock in [patch.object(launcher, "ROOT", self.root),
@@ -794,7 +799,7 @@ class PrivateHelperConfigurationTests(unittest.TestCase):
         return values,exe,lib
     def test_helper_metadata_requires_exact_containment_and_both_pins(self):
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);values,exe,lib=self.fixture(root);eh=hashlib.sha256(exe.read_bytes()).hexdigest();lh=hashlib.sha256(lib.read_bytes()).hexdigest()
+            root=Path(temp).resolve();values,exe,lib=self.fixture(root);eh=hashlib.sha256(exe.read_bytes()).hexdigest();lh=hashlib.sha256(lib.read_bytes()).hexdigest()
             self.assertEqual(values,launcher.helper_configuration(values,root,eh,lh));self.assertEqual({},launcher.helper_configuration({},root))
             for key in values:
                 bad=dict(values);bad.pop(key)
@@ -928,7 +933,9 @@ class PythonEnvironmentProfileTests(unittest.TestCase):
                 stack.enter_context(patch.object(launcher.sys,'executable',str(exe)))
                 stack.enter_context(patch.object(launcher.sys,'prefix',str(exe.parent.parent)))
                 stack.enter_context(patch.object(launcher.sys,'exec_prefix',str(exe.parent.parent)))
-                maps=stack.enter_context(patch.object(Path,'read_text',return_value='mapped '+str(lib)))
+                # The simulated Linux mapping is independent of the host's temp path.
+                values['FM_TEST_HELPER_LIBRARY'] = str(Path('/synthetic/lib/libpython3.14.so.1.0'))
+                maps=stack.enter_context(patch.object(Path,'read_text',return_value='mapped '+values['FM_TEST_HELPER_LIBRARY']))
                 launcher.private_python_runtime_identity(values)
                 for name in ('executable','prefix','exec_prefix'):
                     with self.subTest(identity=name),patch.object(launcher.sys,name,'/synthetic-wrong-runtime'),self.assertRaises(launcher.HelperRefusal):launcher.private_python_runtime_identity(values)

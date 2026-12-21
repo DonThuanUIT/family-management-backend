@@ -218,7 +218,7 @@ class LedgerEvidenceServiceImplTest {
         when(immutableLedgerRepository.findByTransactionIdAndClanId("LDG001", "CLAN_01"))
                 .thenReturn(Optional.of(sampleLedger("EVT_01")));
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_TREASURER"));
-        when(eventQueryService.getMemberRolesInEvent("EVT_01", "MEM_TREASURER"))
+        when(eventQueryService.getMemberRolesInEventForRead("EVT_01", "MEM_TREASURER"))
                 .thenReturn(Set.of(EventRole.EventTreasurer));
 
         MockMultipartFile file = new MockMultipartFile(
@@ -228,7 +228,7 @@ class LedgerEvidenceServiceImplTest {
         assertThat(response.evidenceUrl()).contains("/api/v1/ledger/evidence/");
 
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_NORMAL"));
-        when(eventQueryService.getMemberRolesInEvent("EVT_01", "MEM_NORMAL"))
+        when(eventQueryService.getMemberRolesInEventForRead("EVT_01", "MEM_NORMAL"))
                 .thenReturn(Set.of());
 
         assertThatThrownBy(() -> service.uploadEvidence(file, "LDG001"))

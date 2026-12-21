@@ -312,4 +312,49 @@ class JwtAuthenticationFilterTest {
         assertThat(((JwtPrincipal) auth.getPrincipal()).clanId()).isNull();
         verify(filterChain).doFilter(org.mockito.ArgumentMatchers.eq(request), any(MockHttpServletResponse.class));
     }
+
+    @Test
+    @DisplayName("S4-06: Global ROLE_ADMIN can switch target clan with valid X-Clan-Id header")
+    void doFilter_GlobalAdmin_ValidTargetClanHeader_SetsTenantContext() throws Exception {
+        String token = "valid.global.admin";
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + token);
+        request.addHeader("X-Clan-Id", "CLAN_TARGET");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        when(jwtTokenProvider.validateToken(token)).thenReturn(true);
+        when(jwtTokenProvider.getAccountId(token)).thenReturn("ACC_GLOBAL_ADMIN");
+        when(jwtTokenProvider.getMemberId(token)).thenReturn(null);
+        when(jwtTokenProvider.getRoles(token)).thenReturn(Set.of("ROLE_ADMIN"));
+        when(jwtTokenProvider.getClanId(token)).thenReturn(null);
+
+        jwtAuthenticationFilter.doFilter(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+        assertThat(TenantContext.getClanId()).isEqualTo("CLAN_TARGET");
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    @DisplayName("S4-06: Global ROLE_ADMIN with conflicting or malformed X-Clan-Id is rejected with 403")
+    void doFilter_GlobalAdmin_ConflictingOrMalformedClanHeader_Returns403() throws Exception {
+        String token = "valid.global.admin";
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + token);
+        request.addHeader("X-Clan-Id", "CLAN_A");
+        request.addHeader("X-Clan-Id", "CLAN_B");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        when(jwtTokenProvider.validateToken(token)).thenReturn(true);
+        when(jwtTokenProvider.getAccountId(token)).thenReturn("ACC_GLOBAL_ADMIN");
+        when(jwtTokenProvider.getMemberId(token)).thenReturn(null);
+        when(jwtTokenProvider.getRoles(token)).thenReturn(Set.of("ROLE_ADMIN"));
+        when(jwtTokenProvider.getClanId(token)).thenReturn(null);
+
+        jwtAuthenticationFilter.doFilter(request, response, filterChain);
+
+        assertThat(response.getStatus()).isEqualTo(MockHttpServletResponse.SC_FORBIDDEN);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(filterChain, never()).doFilter(any(), any());
+    }
 }

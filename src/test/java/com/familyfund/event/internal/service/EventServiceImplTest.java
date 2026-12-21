@@ -380,6 +380,7 @@ class EventServiceImplTest {
                     .isReadOnly(false)
                     .build();
             when(eventPersonnelRepository.findAllByEventId(EVENT_ID)).thenReturn(List.of(personnel));
+            when(currentUserProvider.hasAuthority(com.familyfund.core.security.SystemRoles.CLAN_HEAD)).thenReturn(true);
 
             eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.Closed));
             assertEquals(EventStatus.Closed, event.getStatus());
@@ -396,6 +397,7 @@ class EventServiceImplTest {
                     .status(EventStatus.Ongoing)
                     .build();
             when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(currentUserProvider.hasAuthority(com.familyfund.core.security.SystemRoles.CLAN_HEAD)).thenReturn(true);
 
             var precheck = eventService.getLockPrecheck(EVENT_ID);
             assertFalse(precheck.canClose());
@@ -407,6 +409,60 @@ class EventServiceImplTest {
                     eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.Closed)));
             assertTrue(precheck.summaryMessage().contains(error.getMessage()));
             assertEquals(EventStatus.Ongoing, event.getStatus());
+        }
+
+        @Test
+        @DisplayName("S4-03: Rejects HeadOfOrganizer-only attempt to transition event to Closed via PATCH /status")
+        void closeByHeadOfOrganizerOnlyThrowsAccessDenied() {
+            Event event = Event.builder()
+                    .eventId(EVENT_ID)
+                    .clanId(CLAN_ID)
+                    .status(EventStatus.Ended)
+                    .build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(currentUserProvider.hasAuthority(com.familyfund.core.security.SystemRoles.ADMIN)).thenReturn(false);
+            when(currentUserProvider.hasAuthority(com.familyfund.core.security.SystemRoles.CLAN_HEAD)).thenReturn(false);
+            when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_HEAD_BTC"));
+            when(eventPersonnelRepository.findAllByEventIdAndMemberId(EVENT_ID, "MEM_HEAD_BTC"))
+                    .thenReturn(List.of(EventPersonnel.builder()
+                            .eventId(EVENT_ID)
+                            .memberId("MEM_HEAD_BTC")
+                            .eventRole(EventRole.HeadOfOrganizer)
+                            .isReadOnly(false)
+                            .build()));
+
+            assertThrows(org.springframework.security.access.AccessDeniedException.class, () ->
+                    eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.Closed)));
+            assertEquals(EventStatus.Ended, event.getStatus());
+        }
+
+        @Test
+        @DisplayName("S4-03: Allows active EventTreasurer to close an Ended event")
+        void closeByActiveEventTreasurerSucceeds() {
+            Event event = Event.builder()
+                    .eventId(EVENT_ID)
+                    .clanId(CLAN_ID)
+                    .eventName("Giỗ Tổ")
+                    .status(EventStatus.Ended)
+                    .build();
+            EventPersonnel treasurer = EventPersonnel.builder()
+                    .eventId(EVENT_ID)
+                    .memberId("MEM_TREASURER")
+                    .eventRole(EventRole.EventTreasurer)
+                    .isReadOnly(false)
+                    .build();
+            when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
+            when(currentUserProvider.hasAuthority(com.familyfund.core.security.SystemRoles.ADMIN)).thenReturn(false);
+            when(currentUserProvider.hasAuthority(com.familyfund.core.security.SystemRoles.CLAN_HEAD)).thenReturn(false);
+            when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_TREASURER"));
+            when(eventPersonnelRepository.findAllByEventIdAndMemberId(EVENT_ID, "MEM_TREASURER"))
+                    .thenReturn(List.of(treasurer));
+            when(eventPersonnelRepository.findAllByEventId(EVENT_ID)).thenReturn(List.of(treasurer));
+
+            eventService.updateEventStatus(EVENT_ID, new UpdateEventStatusRequest(EventStatus.Closed));
+
+            assertEquals(EventStatus.Closed, event.getStatus());
+            assertTrue(treasurer.getIsReadOnly());
         }
 
         @Test
@@ -446,6 +502,7 @@ class EventServiceImplTest {
                     .build();
             when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
             when(eventPersonnelRepository.findAllByEventId(EVENT_ID)).thenReturn(List.of());
+            when(currentUserProvider.hasAuthority(com.familyfund.core.security.SystemRoles.CLAN_HEAD)).thenReturn(true);
 
             EventRepository.EventContributionSummaryProjection zeroCashSummary =
                     mock(EventRepository.EventContributionSummaryProjection.class);
@@ -475,6 +532,7 @@ class EventServiceImplTest {
                     .build();
             when(eventRepository.findByEventIdAndClanId(EVENT_ID, CLAN_ID)).thenReturn(Optional.of(event));
             when(eventPersonnelRepository.findAllByEventId(EVENT_ID)).thenReturn(List.of());
+            when(currentUserProvider.hasAuthority(com.familyfund.core.security.SystemRoles.CLAN_HEAD)).thenReturn(true);
 
             EventRepository.EventContributionSummaryProjection cashSummary =
                     mock(EventRepository.EventContributionSummaryProjection.class);

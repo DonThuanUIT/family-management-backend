@@ -43,7 +43,7 @@ class DatabaseMigrationTest {
 
         MigrateResult result = flyway.migrate();
         flyway.validate();
-        assertEquals(46, flyway.info().applied().length, "All V1-V46 migrations must be applied");
+        assertEquals(47, flyway.info().applied().length, "All V1-V47 migrations must be applied");
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement();
              var extensions = statement.executeQuery("SELECT count(*) FROM pg_extension WHERE extname IN ('uuid-ossp','pgcrypto','unaccent')")) {
             assertTrue(extensions.next());
@@ -194,6 +194,22 @@ class DatabaseMigrationTest {
             assertEquals(4, roles.size(), "system_roles must contain exactly 4 seeded roles");
             assertEquals(Set.of("ROLE_ADMIN", "ROLE_BRANCH_HEAD", "ROLE_CLAN_HEAD", "ROLE_MEMBER"), roles,
                     "Expected standard roles must be present in system_roles");
+
+            try (var status = stmt.executeQuery("""
+                    SELECT is_nullable, column_default FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'clans' AND column_name = 'clan_status'
+                    """)) {
+                assertTrue(status.next(), "V47 must add clans.clan_status");
+                assertEquals("NO", status.getString("is_nullable"));
+                assertTrue(status.getString("column_default").startsWith("'Active'"));
+            }
+            try (var admins = stmt.executeQuery("""
+                    SELECT EXISTS (SELECT 1 FROM user_accounts a
+                        JOIN account_roles r ON r.account_id = a.account_id
+                        WHERE a.member_id IS NULL AND r.role_id = 'ROLE_ADMIN')
+                    """)) {
+                assertTrue(admins.next() && admins.getBoolean(1), "V47 must seed an independent admin");
+            }
         }
     }
 }

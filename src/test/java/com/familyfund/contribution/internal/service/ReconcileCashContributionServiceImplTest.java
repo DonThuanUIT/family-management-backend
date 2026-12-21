@@ -237,7 +237,7 @@ class ReconcileCashContributionServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("REGULAR_MEM"));
-        when(eventQueryService.getMemberRolesInEvent(eventId, "REGULAR_MEM")).thenReturn(Set.of());
+        when(eventQueryService.getActiveWriteRolesInEvent(eventId, "REGULAR_MEM")).thenReturn(Set.of());
 
         ReconcileContributionRequest request = new ReconcileContributionRequest("TXN_123", null, null);
 
@@ -272,7 +272,7 @@ class ReconcileCashContributionServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("TREASURER_MEM"));
-        when(eventQueryService.getMemberRolesInEvent(eventId, "TREASURER_MEM")).thenReturn(Set.of(EventRole.EventTreasurer));
+        when(eventQueryService.getActiveWriteRolesInEvent(eventId, "TREASURER_MEM")).thenReturn(Set.of(EventRole.EventTreasurer));
         when(cashContributionRepository.findByBankTransactionCode("TXN_999")).thenReturn(Optional.empty());
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of("ACC_TREASURER"));
 

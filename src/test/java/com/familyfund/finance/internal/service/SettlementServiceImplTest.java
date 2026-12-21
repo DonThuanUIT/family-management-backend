@@ -529,7 +529,7 @@ class SettlementServiceImplTest {
         when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("STRANGER_MEMBER"));
-        when(eventQueryService.getMemberRolesInEvent(EVENT_ID, "STRANGER_MEMBER")).thenReturn(Set.of());
+        when(eventQueryService.getActiveWriteRolesInEvent(EVENT_ID, "STRANGER_MEMBER")).thenReturn(Set.of());
 
         SubmitReceiptsRequest request = new SubmitReceiptsRequest(
                 VOUCHER_ID, new BigDecimal("5000000.00"), null, null

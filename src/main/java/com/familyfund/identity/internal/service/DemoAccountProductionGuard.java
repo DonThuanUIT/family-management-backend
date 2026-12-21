@@ -24,7 +24,8 @@ import java.util.List;
 @ConditionalOnProperty(name = "app.security.disable-demo-accounts", havingValue = "true")
 public class DemoAccountProductionGuard implements ApplicationRunner {
 
-    static final List<String> DEMO_ACCOUNT_IDS = List.of("ACC_TRUONG_TOC", "ACC_TRUONG_CHI", "ACC_MAI_ANH");
+    static final List<String> DEMO_ACCOUNT_IDS = List.of(
+            "ACC_TRUONG_TOC", "ACC_TRUONG_CHI", "ACC_MAI_ANH", "ACC_GLOBAL_ADMIN");
     static final String V6_DEMO_BCRYPT_HASH = "$2a$10$Qm3GcpGYz4Vhu.P48QULFOL0Wx5PUi8hiz0eXipEDiM6ROYVDRpzm";
 
     private final UserAccountRepository userAccountRepository;

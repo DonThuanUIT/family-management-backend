@@ -89,10 +89,10 @@ class EventQueryServiceImplTest {
     }
 
     @Test
-    @DisplayName("Should retrieve member roles in event")
+    @DisplayName("Should retrieve member roles in event and separate active write roles from read-only roles")
     void getMemberRolesInEvent() {
-        EventPersonnel p1 = EventPersonnel.builder().eventId(EVENT_ID).memberId("MEM_01").eventRole(EventRole.HeadOfOrganizer).build();
-        EventPersonnel p2 = EventPersonnel.builder().eventId(EVENT_ID).memberId("MEM_01").eventRole(EventRole.OrganizerMember).build();
+        EventPersonnel p1 = EventPersonnel.builder().eventId(EVENT_ID).memberId("MEM_01").eventRole(EventRole.HeadOfOrganizer).isReadOnly(false).build();
+        EventPersonnel p2 = EventPersonnel.builder().eventId(EVENT_ID).memberId("MEM_01").eventRole(EventRole.OrganizerMember).isReadOnly(false).build();
 
         when(eventPersonnelRepository.findAllByEventIdAndMemberId(EVENT_ID, "MEM_01")).thenReturn(List.of(p1, p2));
 
@@ -101,6 +101,34 @@ class EventQueryServiceImplTest {
         assertEquals(2, roles.size());
         assertTrue(roles.contains(EventRole.HeadOfOrganizer));
         assertTrue(roles.contains(EventRole.OrganizerMember));
+    }
+
+    @Test
+    @DisplayName("S4-02: Should exclude isReadOnly=true from write roles while including them in read roles")
+    void getMemberRolesInEvent_separatesWriteAndReadForClosedEvents() {
+        EventPersonnel readOnlyTreasurer = EventPersonnel.builder()
+                .eventId(EVENT_ID)
+                .memberId("MEM_01")
+                .eventRole(EventRole.EventTreasurer)
+                .isReadOnly(true)
+                .build();
+        EventPersonnel readOnlyHead = EventPersonnel.builder()
+                .eventId(EVENT_ID)
+                .memberId("MEM_01")
+                .eventRole(EventRole.HeadOfOrganizer)
+                .isReadOnly(true)
+                .build();
+
+        when(eventPersonnelRepository.findAllByEventIdAndMemberId(EVENT_ID, "MEM_01"))
+                .thenReturn(List.of(readOnlyTreasurer, readOnlyHead));
+
+        assertTrue(eventQueryService.getMemberRolesInEvent(EVENT_ID, "MEM_01").isEmpty());
+        assertTrue(eventQueryService.getActiveWriteRolesInEvent(EVENT_ID, "MEM_01").isEmpty());
+
+        Set<EventRole> readRoles = eventQueryService.getMemberRolesInEventForRead(EVENT_ID, "MEM_01");
+        assertEquals(2, readRoles.size());
+        assertTrue(readRoles.contains(EventRole.EventTreasurer));
+        assertTrue(readRoles.contains(EventRole.HeadOfOrganizer));
     }
 
     @Test

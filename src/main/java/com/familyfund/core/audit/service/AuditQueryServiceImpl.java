@@ -5,8 +5,13 @@ import com.familyfund.core.audit.dto.SystemAuditLogResponse;
 import com.familyfund.core.audit.repository.SystemAuditLogRepository;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.JwtPrincipal;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.core.tenant.TenantFilter;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import com.familyfund.event.api.dto.AssignableRoleCode;
 import com.familyfund.core.audit.entity.AuditLog;
 import jakarta.persistence.criteria.Predicate;
@@ -49,11 +54,25 @@ public class AuditQueryServiceImpl implements AuditQueryService {
             String from,
             String to
     ) {
+        return getAuditLogs(page, size, actorId, actionTypes, entityTypes, entityId, from, to, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AuditLogPageResponse getAuditLogs(
+            int page,
+            int size,
+            String actorId,
+            List<String> actionTypes,
+            List<String> entityTypes,
+            String entityId,
+            String from,
+            String to,
+            String filterClanId
+    ) {
         validateCallerAuthorization();
-        String clanId = TenantContext.getClanId();
-        if (clanId == null || clanId.isBlank()) {
-            clanId = "CLAN_DEFAULT";
-        }
+        boolean isGlobalAdmin = isStandaloneGlobalAdmin();
+        String targetClanId = resolveAuditClanScope(isGlobalAdmin, filterClanId);
 
         int boundedSize = Math.min(Math.max(size, 1), 100);
         int boundedPage = Math.max(page, 0);
@@ -61,10 +80,11 @@ public class AuditQueryServiceImpl implements AuditQueryService {
         Instant fromInstant = parseFromDate(from);
         Instant toInstant = parseToDate(to);
 
-        final String targetClanId = clanId;
         Specification<AuditLog> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
-            predicates.add(cb.equal(root.get("clanId"), targetClanId));
+            if (targetClanId != null) {
+                predicates.add(cb.equal(root.get("clanId"), targetClanId));
+            }
 
             if (actorId != null && !actorId.isBlank()) {
                 predicates.add(cb.equal(root.get("actorAccountId"), actorId.trim()));
@@ -131,18 +151,49 @@ public class AuditQueryServiceImpl implements AuditQueryService {
     @Transactional(readOnly = true)
     public SystemAuditLogResponse getAuditLogDetail(String auditId) {
         validateCallerAuthorization();
-        String clanId = TenantContext.getClanId();
-        if (clanId == null || clanId.isBlank()) {
-            clanId = "CLAN_DEFAULT";
-        }
+        boolean isGlobalAdmin = isStandaloneGlobalAdmin();
+        String targetClanId = resolveAuditClanScope(isGlobalAdmin, null);
 
-        AuditLog logEntry = auditLogRepository.findByAuditIdAndClanId(auditId.trim(), clanId)
+        AuditLog logEntry = (targetClanId == null
+                ? auditLogRepository.findById(auditId.trim())
+                : auditLogRepository.findByAuditIdAndClanId(auditId.trim(), targetClanId))
                 .orElseThrow(() -> new ResourceNotFoundException("Nhật ký kiểm toán", "auditId", auditId));
 
         Map<String, String> actorNameMap = resolveActorNames(List.of(logEntry));
         Map<String, String> targetMemberNameMap = resolveTargetMemberNames(List.of(logEntry));
 
         return mapToResponse(logEntry, actorNameMap, targetMemberNameMap);
+    }
+
+    private boolean isStandaloneGlobalAdmin() {
+        return currentUserProvider.hasAuthority(SystemRoles.ADMIN)
+                && currentUserProvider.currentJwtPrincipal()
+                .map(JwtPrincipal::clanId)
+                .filter(s -> !s.isBlank())
+                .isEmpty();
+    }
+
+    private String resolveAuditClanScope(boolean isGlobalAdmin, String filterClanId) {
+        if (isGlobalAdmin) {
+            if (filterClanId != null && !filterClanId.isBlank()) {
+                return filterClanId.trim();
+            }
+            HttpServletRequest request = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes web
+                    ? web.getRequest() : null;
+            if (request != null) {
+                String paramClan = request.getParameter(TenantFilter.PARAM_CLAN_ID);
+                if (paramClan != null && !paramClan.isBlank()) {
+                    return paramClan.trim();
+                }
+                String headerClan = request.getHeader(TenantFilter.HEADER_CLAN_ID);
+                if (headerClan != null && !headerClan.isBlank()) {
+                    return headerClan.trim();
+                }
+            }
+            return null;
+        }
+        String clanId = TenantContext.getClanId();
+        return (clanId == null || clanId.isBlank()) ? TenantContext.DEFAULT_CLAN_ID : clanId;
     }
 
     private void validateCallerAuthorization() {
