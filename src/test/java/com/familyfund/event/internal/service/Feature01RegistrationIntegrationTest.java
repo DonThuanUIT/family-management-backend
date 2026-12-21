@@ -281,6 +281,10 @@ class Feature01RegistrationIntegrationTest {
         assertThat(service.getEventLogisticsSummary(event,null).totalAttendees()).isZero();
         var frontend=java.nio.file.Path.of("..","family-management-frontend").toAbsolutePath().normalize();
         var flutter=java.nio.file.Path.of(System.getProperty("user.home"),"src","flutter","flutter","bin","flutter.bat");
+        if (!java.nio.file.Files.isRegularFile(flutter) && System.getenv("SYSTEMROOT") != null) {
+            flutter = java.nio.file.Path.of(System.getenv("SYSTEMROOT")).getRoot()
+                    .resolve("src/flutter/bin/flutter.bat");
+        }
         if (java.nio.file.Files.isRegularFile(flutter) && java.nio.file.Files.isRegularFile(
                 frontend.resolve("test/features/event/feature01_registration_wire_test.dart"))) {
             // Optional local cross-repository execution; backend CI still runs the real HTTP assertions above.

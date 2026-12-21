@@ -26,6 +26,9 @@ SENSITIVE = re.compile(rb"(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|"
 LABEL = "com.familyfund.ci01."
 OS_KEYS = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME",
            "USERPROFILE", "JAVA_HOME", "GRADLE_USER_HOME", "LANG", "LC_ALL"}
+if os.name == "nt":
+    # Docker CLI locates the system Compose plugin under %ProgramFiles%\Docker.
+    OS_KEYS.add("PROGRAMFILES")
 
 
 class SafetyError(RuntimeError):

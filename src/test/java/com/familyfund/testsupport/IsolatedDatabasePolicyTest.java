@@ -105,6 +105,9 @@ class IsolatedDatabasePolicyTest {
     }
     @org.junit.jupiter.api.io.TempDir Path helperTemp;
     Map<String,String> helperFixture() throws Exception {
+        // Windows may give JUnit an 8.3 alias for the user's temp directory.
+        // Build this valid fixture with the real path expected by regularOwned.
+        helperTemp = helperTemp.toRealPath();
         Path root=helperTemp.resolve("build/api01b/ci-toolchains/python");
         java.nio.file.Files.createDirectories(root.resolve("bin"));java.nio.file.Files.createDirectories(root.resolve("lib"));
         java.nio.file.Files.writeString(root.resolve("bin/python3.14"),"synthetic executable");java.nio.file.Files.writeString(root.resolve("lib/libpython3.14.so.1.0"),"synthetic library");
