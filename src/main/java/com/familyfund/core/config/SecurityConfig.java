@@ -93,6 +93,7 @@ public class SecurityConfig {
                         (allowedOriginsRaw != null ? allowedOriginsRaw : "").split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty() && !"*".equals(s))
+                .map(origin -> origin.contains("://") ? origin : "https://" + origin)
                 .toList();
         if (allowedOrigins.isEmpty()) {
             allowedOrigins = List.of("http://localhost:3000", "http://localhost:8080");
