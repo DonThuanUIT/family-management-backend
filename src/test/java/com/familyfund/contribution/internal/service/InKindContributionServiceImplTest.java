@@ -13,6 +13,7 @@ import com.familyfund.contribution.internal.dto.response.InKindElectronicReceipt
 import com.familyfund.contribution.internal.dto.response.ProcessInKindLifecycleResponse;
 import com.familyfund.contribution.internal.entity.*;
 import com.familyfund.contribution.internal.repository.*;
+import com.familyfund.contribution.internal.security.ContributionSecurity;
 import com.familyfund.contribution.internal.util.AssetIdGenerator;
 import com.familyfund.contribution.internal.util.ContributionIdGenerator;
 import com.familyfund.contribution.internal.util.ReceiptNumberGenerator;
@@ -82,6 +83,9 @@ class InKindContributionServiceImplTest {
     @Mock
     private CurrentUserProvider currentUserProvider;
 
+    @Mock
+    private ContributionSecurity contributionSecurity;
+
     @InjectMocks
     private InKindContributionServiceImpl inKindContributionService;
 
@@ -94,6 +98,8 @@ class InKindContributionServiceImplTest {
     void setUp() {
         TenantContext.setClanId(CLAN_ID);
         lenient().when(currentUserProvider.hasAuthority(any())).thenReturn(true);
+        lenient().when(contributionSecurity.canReadContribution(anyString())).thenReturn(true);
+        lenient().when(contributionSecurity.isMemberScopedRead()).thenReturn(false);
     }
 
     @AfterEach

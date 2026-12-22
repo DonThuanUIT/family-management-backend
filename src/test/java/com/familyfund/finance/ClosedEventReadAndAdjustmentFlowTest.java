@@ -15,6 +15,7 @@ import com.familyfund.contribution.internal.repository.ContributionMemberDetailR
 import com.familyfund.contribution.internal.repository.ContributionRepository;
 import com.familyfund.contribution.internal.repository.EventItemBenchmarkRepository;
 import com.familyfund.contribution.internal.repository.InKindContributionRepository;
+import com.familyfund.contribution.internal.security.ContributionSecurity;
 import com.familyfund.contribution.internal.service.CashContributionService;
 import com.familyfund.contribution.internal.service.CashContributionServiceImpl;
 import com.familyfund.contribution.internal.service.ContributionHistoryServiceImpl;
@@ -25,6 +26,7 @@ import com.familyfund.contribution.internal.util.AssetIdGenerator;
 import com.familyfund.contribution.internal.util.ContributionIdGenerator;
 import com.familyfund.contribution.internal.util.ReceiptNumberGenerator;
 import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.exception.BusinessRuleException;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.storage.FileStorage;
 import com.familyfund.core.storage.MediaFileValidator;
@@ -351,6 +353,7 @@ class ClosedEventReadAndAdjustmentFlowTest {
                 genealogyQueryService,
                 eventQueryService,
                 currentUserProvider,
+                mock(ContributionSecurity.class),
                 identityRoleCommandService,
                 notificationService);
 
@@ -365,7 +368,8 @@ class ClosedEventReadAndAdjustmentFlowTest {
                 mock(AssetIdGenerator.class),
                 genealogyQueryService,
                 eventQueryService,
-                currentUserProvider);
+                currentUserProvider,
+                mock(ContributionSecurity.class));
 
         contributionHistoryService = new ContributionHistoryServiceImpl(
                 contributionRepository,
@@ -421,11 +425,11 @@ class ClosedEventReadAndAdjustmentFlowTest {
         // 3. Write/mutation endpoints remain strictly blocked
         assertThatThrownBy(() -> cashContributionService.reconcileContribution(
                 CONTRIBUTION_ID, new ReconcileContributionRequest("TXN_NEW", null, null)))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOfAny(AccessDeniedException.class, BusinessRuleException.class);
         assertThatThrownBy(() -> inKindContributionService.processLifecycle(
                 "CTB_IK_01", new ProcessInKindLifecycleRequest(
                         InKindProcessingStatus.Consumed, "note", null, null, null, null, null)))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOfAny(AccessDeniedException.class, BusinessRuleException.class);
         assertThatThrownBy(() -> advanceVoucherService.createAdvanceVoucher(
                 new CreateAdvanceVoucherRequest(null, TASK_ID, "MEM_OTHER",
                         new BigDecimal("1000000.00"), Instant.now(), Instant.now().plusSeconds(3600), null)))

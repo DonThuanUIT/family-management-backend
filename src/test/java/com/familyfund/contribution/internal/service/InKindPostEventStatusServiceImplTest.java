@@ -9,6 +9,7 @@ import com.familyfund.contribution.internal.dto.response.InKindContributionDetai
 import com.familyfund.contribution.internal.entity.Contribution;
 import com.familyfund.contribution.internal.entity.InKindContribution;
 import com.familyfund.contribution.internal.repository.*;
+import com.familyfund.contribution.internal.security.ContributionSecurity;
 import com.familyfund.contribution.internal.util.AssetIdGenerator;
 import com.familyfund.contribution.internal.util.ContributionIdGenerator;
 import com.familyfund.contribution.internal.util.ReceiptNumberGenerator;
@@ -78,6 +79,9 @@ class InKindPostEventStatusServiceImplTest {
     @Mock
     private CurrentUserProvider currentUserProvider;
 
+    @Mock
+    private ContributionSecurity contributionSecurity;
+
     @InjectMocks
     private InKindContributionServiceImpl inKindContributionService;
 
@@ -87,6 +91,9 @@ class InKindPostEventStatusServiceImplTest {
     @BeforeEach
     void setUp() {
         TenantContext.setClanId(clanId);
+        org.mockito.Mockito.lenient().when(contributionSecurity.canReadContribution(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(contributionSecurity.isMemberScopedRead()).thenReturn(false);
     }
 
     @AfterEach
