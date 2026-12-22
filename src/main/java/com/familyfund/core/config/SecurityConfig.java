@@ -50,6 +50,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(jwtAuthenticationEntryPoint))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/v1/health").permitAll()
                         // Public: Auth endpoints (registration, OTP, login, refresh token)
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-creator").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-otp/send").permitAll()
