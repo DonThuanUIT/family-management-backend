@@ -46,6 +46,9 @@ public class VietQrController {
     @Value("${app.vietqr.webhook-secret:}")
     private String webhookSecret;
 
+    @Value("${app.vietqr.sepay-api-key:}")
+    private String sepayApiKey;
+
     /**
      * Generate dynamic VietQR code with standardized transfer description (Task #186).
      */
@@ -92,11 +95,26 @@ public class VietQrController {
     public ResponseEntity<ApiResponse<WebhookPaymentResultResponse>> receivePaymentWebhook(
             @RequestHeader(name = "X-VietQR-Timestamp", required = false) String timestamp,
             @RequestHeader(name = "X-VietQR-Signature", required = false) String signature,
+            @RequestHeader(name = "X-SePay-Timestamp", required = false) String sepayTimestamp,
+            @RequestHeader(name = "X-SePay-Signature", required = false) String sepaySignature,
+            @RequestHeader(name = "Authorization", required = false) String authorization,
             @RequestBody byte[] body) {
-        if (webhookSecret == null || webhookSecret.isBlank()) {
+        boolean hasHmacSecret = webhookSecret != null && !webhookSecret.isBlank();
+        boolean hasApiKey = sepayApiKey != null && !sepayApiKey.isBlank();
+        if (!hasHmacSecret && !hasApiKey) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         }
-        if (!validSignature(timestamp, signature, body)) {
+        boolean valid;
+        if (authorization != null) {
+            valid = hasApiKey && MessageDigest.isEqual(
+                    ("Apikey " + sepayApiKey).getBytes(StandardCharsets.UTF_8),
+                    authorization.getBytes(StandardCharsets.UTF_8));
+        } else {
+            String signedTimestamp = sepayTimestamp != null ? sepayTimestamp : timestamp;
+            String signedValue = sepaySignature != null ? sepaySignature : signature;
+            valid = hasHmacSecret && validSignature(signedTimestamp, signedValue, body);
+        }
+        if (!valid) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
         VietQrWebhookPayload payload;
@@ -110,6 +128,9 @@ public class VietQrController {
     }
 
     private boolean validSignature(String timestamp, String signature, byte[] body) {
+        if (signature != null && signature.startsWith("sha256=")) {
+            signature = signature.substring("sha256=".length());
+        }
         if (timestamp == null || !timestamp.matches("[0-9]{1,12}")
                 || signature == null || !signature.matches("[A-Fa-f0-9]{64}")) {
             return false;
