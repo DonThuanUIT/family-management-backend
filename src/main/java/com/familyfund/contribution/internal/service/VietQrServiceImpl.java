@@ -93,6 +93,9 @@ public class VietQrServiceImpl implements VietQrService {
         String accountName = banking.bankAccountName().trim();
         String qrTemplate = banking.qrTemplate() == null || banking.qrTemplate().isBlank() ? template : banking.qrTemplate();
         String paymentId = "FFQ" + UUID.randomUUID().toString().replace("-", "").substring(0, 24).toUpperCase(Locale.ROOT);
+        // VietinBank's SePay integration only reports incoming transfers whose memo starts with SEVQR.
+        // Keep the unique FFQ reference after the prefix so webhook reconciliation can still match the payment.
+        String transferContent = "SEVQR " + paymentId;
         jdbc.sql("""
                 INSERT INTO vietqr_contribution_payments
                     (payment_id, clan_id, event_id, payer_member_id, requested_by, amount, bank_account_number, allocations_json)
@@ -104,12 +107,14 @@ public class VietQrServiceImpl implements VietQrService {
                 .update();
         long amount = request.amount().longValueExact();
         String url = String.format("https://img.vietqr.io/image/%s-%s-%s.png?amount=%d&addInfo=%s&accountName=%s",
-                banking.bankBin(), accountNumber, qrTemplate, amount, paymentId,
+                banking.bankBin(), accountNumber, qrTemplate, amount,
+                URLEncoder.encode(transferContent, StandardCharsets.UTF_8),
                 URLEncoder.encode(accountName, StandardCharsets.UTF_8));
         String payload = String.format("vietqr://transfer?bin=%s&acc=%s&amt=%d&desc=%s",
-                banking.bankBin(), accountNumber, amount, paymentId);
+                banking.bankBin(), accountNumber, amount,
+                URLEncoder.encode(transferContent, StandardCharsets.UTF_8));
         return new VietQrResponse(url, payload, banking.bankBin(), BankBinDirectory.lookupBankName(banking.bankBin()),
-                accountNumber, accountName, request.amount(), paymentId, event.eventId(), event.eventName(),
+                accountNumber, accountName, request.amount(), transferContent, event.eventId(), event.eventName(),
                 member.memberId(), member.fullName(), paymentId);
     }
 
