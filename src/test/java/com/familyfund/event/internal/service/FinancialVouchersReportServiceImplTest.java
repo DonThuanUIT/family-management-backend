@@ -4,7 +4,10 @@ import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.export.ReportDocument;
 import com.familyfund.core.export.TabularReportExporter;
+import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.api.dto.EventStatus;
 import com.familyfund.event.internal.dto.response.FinancialVoucherRow;
 import com.familyfund.event.internal.dto.response.FinancialVouchersReportResponse;
@@ -13,6 +16,9 @@ import com.familyfund.event.internal.repository.EventRepository;
 import com.familyfund.event.internal.repository.FinancialVoucherReportRepository;
 import com.familyfund.event.internal.repository.FinancialVoucherReportRepository.FinancialVoucherProjection;
 import com.familyfund.event.internal.repository.FinancialVoucherReportRepository.IncomeProjection;
+import com.familyfund.event.internal.security.EventSecurity;
+import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.MemberSummaryDto;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,11 +29,14 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -55,6 +64,12 @@ class FinancialVouchersReportServiceImplTest {
     private EventRepository eventRepository;
     @Mock
     private TabularReportExporter reportExporter;
+    @Mock
+    private CurrentUserProvider currentUserProvider;
+    @Mock
+    private EventSecurity eventSecurity;
+    @Mock
+    private GenealogyQueryService genealogyQueryService;
 
     @InjectMocks
     private FinancialVouchersReportServiceImpl service;
@@ -62,6 +77,7 @@ class FinancialVouchersReportServiceImplTest {
     @BeforeEach
     void setUp() {
         TenantContext.setClanId(CLAN);
+        lenient().when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
         lenient().when(eventRepository.findByEventIdAndClanId(EVENT, CLAN)).thenReturn(Optional.of(event()));
         lenient().when(financialVoucherReportRepository.summarizeIncome(EVENT)).thenReturn(income("3000000", "1500000"));
         lenient().when(financialVoucherReportRepository.findVouchersByEventId(EVENT)).thenReturn(List.of(
@@ -406,5 +422,60 @@ class FinancialVouchersReportServiceImplTest {
         assertThat(document.fileBaseName()).isEqualTo("bang-ke-chung-tu-tai-chinh");
         assertThat(document.sections()).hasSize(2);
         assertThat(document.sections().get(1).rows()).hasSize(6);
+    }
+
+    // ------------------------------------------------------------------ US-70 RBAC matrix
+
+    @Test
+    @DisplayName("ROLE_BRANCH_HEAD only receives vouchers and totals within managed subtree")
+    void branchHeadSeesOnlyManagedSubtreeVouchers() {
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
+        when(eventSecurity.hasContextualReadRole(EVENT, EventRole.EventTreasurer, EventRole.HeadOfOrganizer))
+                .thenReturn(false);
+        when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_BH"));
+        when(genealogyQueryService.getBranchIdsManagedByMember(CLAN, "MEM_BH"))
+                .thenReturn(List.of("BR_DONOR", "BR_DONOR_SUB"));
+        when(genealogyQueryService.findMemberSummaries(Set.of("MEM_RECIPIENT", "MEM_DONOR")))
+                .thenReturn(Map.of(
+                        "MEM_RECIPIENT", new MemberSummaryDto("MEM_RECIPIENT", "Lê Văn Nhận", CLAN, "BR_OTHER"),
+                        "MEM_DONOR", new MemberSummaryDto("MEM_DONOR", "Lê Thị Mai", CLAN, "BR_DONOR_SUB")));
+
+        FinancialVouchersReportResponse report = service.getFinancialVouchers(EVENT, null, 0, 50);
+
+        assertThat(report.vouchers()).extracting(FinancialVoucherRow::voucherId)
+                .containsExactly("CTB_1", "CTB_2");
+        assertThat(report.summary().cashIncome()).isEqualByComparingTo("3000000.00");
+        assertThat(report.summary().inKindIncome()).isEqualByComparingTo("1500000.00");
+        assertThat(report.summary().totalExpense()).isEqualByComparingTo("0.00");
+        verify(financialVoucherReportRepository, never()).summarizeIncome(any());
+    }
+
+    @Test
+    @DisplayName("EventTreasurer / HeadOfOrganizer sees full event vouchers via contextual read role")
+    void eventOrganizerSeesFullVouchers() {
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(eventSecurity.hasContextualReadRole(EVENT, EventRole.EventTreasurer, EventRole.HeadOfOrganizer))
+                .thenReturn(true);
+
+        FinancialVouchersReportResponse report = service.getFinancialVouchers(EVENT, null, 0, 50);
+
+        assertThat(report.vouchers()).hasSize(6);
+        assertThat(report.summary().totalIncome()).isEqualByComparingTo("4500000.00");
+    }
+
+    @Test
+    @DisplayName("Plain ROLE_MEMBER without contextual role is denied")
+    void plainMemberIsDenied() {
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(false);
+        when(eventSecurity.hasContextualReadRole(EVENT, EventRole.EventTreasurer, EventRole.HeadOfOrganizer))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> service.getFinancialVouchers(EVENT, null, 0, 50))
+                .isInstanceOf(AccessDeniedException.class);
     }
 }
