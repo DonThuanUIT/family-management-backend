@@ -2,6 +2,8 @@ package com.familyfund.identity.internal.service;
 
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.ResourceNotFoundException;
+import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.api.OnboardingBranchTreeNode;
@@ -15,12 +17,16 @@ import com.familyfund.identity.internal.repository.InvitationCodeRepository;
 import com.familyfund.identity.internal.util.InviteCodeGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -36,6 +42,7 @@ public class InvitationServiceImpl implements InvitationService {
     private final GenealogyQueryService genealogyQueryService;
     private final InviteCodeGenerator inviteCodeGenerator;
     private final com.familyfund.core.tenant.AuthenticatedTenantGuard tenantGuard;
+    private final CurrentUserProvider currentUserProvider;
 
     @Override
     @Transactional
@@ -55,6 +62,7 @@ public class InvitationServiceImpl implements InvitationService {
             }
             targetBranchId = trimmedBranchId;
         }
+        assertBranchInManagedSubtree(clanId, targetBranchId, "tạo");
 
         // 2. Tính toán ngày hết hạn (Ưu tiên expiresAt > validityDays > mặc định 30 ngày)
         Instant expiresAt;
@@ -100,6 +108,7 @@ public class InvitationServiceImpl implements InvitationService {
     @Transactional
     public void deactivateInviteCode(String inviteCode, String currentAccountId) {
         InvitationCode invitation = loadClanInvite(inviteCode);
+        assertBranchInManagedSubtree(invitation.getClanId(), invitation.getTargetBranchId(), "thu hồi");
         invitation.setIsActive(false);
         invitationCodeRepository.save(invitation);
         log.info("Đã vô hiệu hóa mã mời: code={}, clanId={}, bởi accountId={}",
@@ -120,6 +129,7 @@ public class InvitationServiceImpl implements InvitationService {
         }
 
         InvitationCode invitation = loadClanInvite(inviteCode);
+        assertBranchInManagedSubtree(invitation.getClanId(), invitation.getTargetBranchId(), "cập nhật/gia hạn");
 
         if (invitation.getInviteType() == InviteType.PositionLinkCode) {
             throw new BadRequestException("Không thể cập nhật mã liên kết vị trí (mã dùng một lần)");
@@ -155,6 +165,7 @@ public class InvitationServiceImpl implements InvitationService {
     public InviteCodeResponse regenerateInviteCode(String inviteCode, UpdateInvitationRequest request,
                                                    String currentAccountId) {
         InvitationCode current = loadClanInvite(inviteCode);
+        assertBranchInManagedSubtree(current.getClanId(), current.getTargetBranchId(), "tái tạo");
 
         if (current.getInviteType() == InviteType.PositionLinkCode) {
             throw new BadRequestException(
@@ -202,10 +213,13 @@ public class InvitationServiceImpl implements InvitationService {
 
     @Override
     public List<InviteCodeResponse> getActiveGeneralInvites() {
-        String clanId = tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_ADMIN");
+        String clanId = tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_BRANCH_HEAD", "ROLE_ADMIN");
+        boolean branchScoped = isBranchHeadScoped();
+        Set<String> managedBranchIds = branchScoped ? resolveManagedBranchIds(clanId) : Collections.emptySet();
         return invitationCodeRepository
                 .findAllByClanIdAndInviteTypeAndIsActiveTrueOrderByCreatedAtDesc(clanId, InviteType.GeneralClanInvite)
                 .stream()
+                .filter(invite -> !branchScoped || isInviteInBranches(invite, managedBranchIds))
                 .map(this::toResponse)
                 .toList();
     }
@@ -214,8 +228,12 @@ public class InvitationServiceImpl implements InvitationService {
     @Transactional(readOnly = true)
     public List<InviteCodeResponse> getManagedInvites() {
         String clanId = TenantContext.getClanId();
+        boolean branchScoped = isBranchHeadScoped();
+        Set<String> managedBranchIds = branchScoped ? resolveManagedBranchIds(clanId) : Collections.emptySet();
         return invitationCodeRepository.findAllByClanIdOrderByCreatedAtDesc(clanId)
-                .stream().map(invite -> {
+                .stream()
+                .filter(invite -> !branchScoped || isInviteInBranches(invite, managedBranchIds))
+                .map(invite -> {
                     InviteCodeResponse response = toResponse(invite);
                     if (invite.getTargetMemberId() != null) {
                         genealogyQueryService.findMemberProfileDetails(invite.getTargetMemberId())
@@ -245,6 +263,52 @@ public class InvitationServiceImpl implements InvitationService {
      * Looks the code up inside the caller's clan so a code belonging to another clan is indistinguishable from a
      * missing one (IDOR guard).
      */
+    private boolean isBranchHeadScoped() {
+        return currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)
+                && !currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)
+                && !currentUserProvider.hasAuthority(SystemRoles.ADMIN);
+    }
+
+    private Set<String> resolveManagedBranchIds(String clanId) {
+        String memberId = currentUserProvider.currentMemberId()
+                .filter(id -> !id.isBlank())
+                .orElseThrow(() -> new AccessDeniedException(
+                        "Tài khoản Trưởng chi chưa liên kết hồ sơ thành viên"));
+        List<String> managed = genealogyQueryService.getBranchIdsManagedByMember(clanId, memberId);
+        if (managed == null || managed.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<String> ids = new LinkedHashSet<>();
+        for (String branchId : managed) {
+            if (branchId != null && !branchId.isBlank()) {
+                ids.add(branchId.trim());
+            }
+        }
+        return ids;
+    }
+
+    private void assertBranchInManagedSubtree(String clanId, String targetBranchId, String action) {
+        if (!isBranchHeadScoped()) {
+            return;
+        }
+        if (targetBranchId == null || targetBranchId.isBlank()) {
+            throw new AccessDeniedException(
+                    "Trưởng chi không có quyền " + action
+                            + " mã mời toàn dòng họ; vui lòng chọn chi nhánh thuộc phạm vi quản lý");
+        }
+        Set<String> managedBranchIds = resolveManagedBranchIds(clanId);
+        if (!managedBranchIds.contains(targetBranchId.trim())) {
+            throw new AccessDeniedException(
+                    "Bạn chỉ có quyền " + action + " mã mời thuộc phạm vi nhánh mình quản lý");
+        }
+    }
+
+    private boolean isInviteInBranches(InvitationCode invite, Set<String> managedBranchIds) {
+        return invite.getTargetBranchId() != null
+                && !invite.getTargetBranchId().isBlank()
+                && managedBranchIds.contains(invite.getTargetBranchId().trim());
+    }
+
     private InvitationCode loadClanInvite(String inviteCode) {
         if (inviteCode == null || inviteCode.isBlank()) {
             throw new BadRequestException("Mã mời không được để trống");
