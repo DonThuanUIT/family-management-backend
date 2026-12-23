@@ -231,7 +231,7 @@ class BranchContributionRecursiveIntegrationTest {
     }
 
     @Test
-    @WithMockUser(username = "0999888777", roles = {"MEMBER"})
+    @WithMockUser(username = "0999888777", roles = {"CLAN_HEAD"})
     @DisplayName("US-11 REST API: GET /api/v1/contributions/branches/{branchId}/recursive-summary & recursive-total")
     void shouldExposeRecursiveSummaryAndTotalViaRestEndpoints() throws Exception {
         mockMvc.perform(get("/api/v1/contributions/branches/BR_US11_ROOT/recursive-total")
