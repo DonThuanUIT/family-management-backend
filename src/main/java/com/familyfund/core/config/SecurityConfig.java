@@ -50,6 +50,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(jwtAuthenticationEntryPoint))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/v1/health").permitAll()
                         // Public: Auth endpoints (registration, OTP, login, refresh token)
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-creator").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-otp/send").permitAll()
@@ -93,6 +94,7 @@ public class SecurityConfig {
                         (allowedOriginsRaw != null ? allowedOriginsRaw : "").split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty() && !"*".equals(s))
+                .map(origin -> origin.contains("://") ? origin : "https://" + origin)
                 .toList();
         if (allowedOrigins.isEmpty()) {
             allowedOrigins = List.of("http://localhost:3000", "http://localhost:8080");

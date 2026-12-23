@@ -62,7 +62,7 @@ public class GenealogyController {
     }
 
     @DeleteMapping("/{branchId}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or (hasRole('BRANCH_HEAD') and @genealogySecurity.isBranchRepresentative(#branchId))")
     public ResponseEntity<ApiResponse<Void>> deleteBranch(@PathVariable String branchId) {
         genealogyService.deleteBranch(branchId);
         return ResponseEntity.ok(ApiResponse.success(null, "Branch deleted successfully"));

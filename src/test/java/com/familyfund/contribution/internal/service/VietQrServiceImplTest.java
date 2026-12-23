@@ -78,8 +78,8 @@ class VietQrServiceImplTest {
         var second = service.generateVietQr(request);
 
         assertThat(first.paymentId()).matches("FFQ[A-F0-9]{24}").isNotEqualTo(second.paymentId());
-        assertThat(first.transferContent()).isEqualTo(first.paymentId());
-        assertThat(first.qrCodeUrl()).contains("addInfo=" + first.paymentId());
+        assertThat(first.transferContent()).isEqualTo("SEVQR " + first.paymentId());
+        assertThat(first.qrCodeUrl()).contains("addInfo=SEVQR+" + first.paymentId());
         verify(statement, times(2)).param(eq("allocations"), argThat(
                 (Object value) -> value.toString().contains("MEM") && value.toString().contains("500000")));
         verify(statement, times(2)).update();

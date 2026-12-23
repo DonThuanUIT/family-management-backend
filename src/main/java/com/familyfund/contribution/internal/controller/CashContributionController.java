@@ -43,7 +43,7 @@ public class CashContributionController {
      * Retrieve an electronic receipt by receipt number.
      */
     @GetMapping("/receipts/{receiptNumber}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN')")
+    @PreAuthorize("@contributionSecurity.canReadCashReceipt(#receiptNumber)")
     public ResponseEntity<ApiResponse<ElectronicReceiptResponse>> getReceiptByReceiptNumber(
             @PathVariable String receiptNumber) {
         ElectronicReceiptResponse response = cashContributionService.getReceiptByReceiptNumber(receiptNumber);
@@ -54,7 +54,7 @@ public class CashContributionController {
      * Retrieve all cash electronic receipts for a specific event.
      */
     @GetMapping("/events/{eventId}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN')")
+    @PreAuthorize("@contributionSecurity.canReadEventContributions(#eventId)")
     public ResponseEntity<ApiResponse<List<ElectronicReceiptResponse>>> getCashContributionsByEvent(
             @PathVariable String eventId) {
         List<ElectronicReceiptResponse> response = cashContributionService.getCashContributionsByEvent(eventId);

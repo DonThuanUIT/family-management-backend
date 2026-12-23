@@ -35,7 +35,7 @@ public class BranchContributionController {
             "/api/v1/contributions/branches/{branchId}/recursive-total",
             "/api/v1/branches/{branchId}/contributions/recursive-total"
     })
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or (hasRole('BRANCH_HEAD') and @genealogySecurity.isBranchRepresentative(#branchId))")
     public ResponseEntity<ApiResponse<BigDecimal>> getRecursiveBranchContributionTotal(
             @PathVariable String branchId,
             @RequestParam(name = "eventId", required = false) String eventId,
@@ -63,7 +63,7 @@ public class BranchContributionController {
             "/api/v1/contributions/branches/{branchId}/recursive-summary",
             "/api/v1/branches/{branchId}/contributions/recursive-summary"
     })
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'MEMBER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or (hasRole('BRANCH_HEAD') and @genealogySecurity.isBranchRepresentative(#branchId))")
     public ResponseEntity<ApiResponse<BranchRecursiveContributionResponse>> getRecursiveBranchContributionSummary(
             @PathVariable String branchId,
             @RequestParam(name = "eventId", required = false) String eventId,

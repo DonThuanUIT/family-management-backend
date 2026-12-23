@@ -25,6 +25,7 @@ import com.familyfund.genealogy.internal.repository.FamilyBranchRepository;
 import com.familyfund.genealogy.internal.repository.MemberRepository;
 import com.familyfund.genealogy.internal.util.BranchIdGenerator;
 import com.familyfund.genealogy.internal.validator.GenealogyValidator;
+import com.familyfund.genealogy.api.GenealogyQueryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,6 +49,7 @@ public class GenealogyServiceImpl implements GenealogyService {
     private final BranchIdGenerator branchIdGenerator;
     private final CurrentUserProvider currentUserProvider;
     private final AccountAccess accountAccess;
+    private final GenealogyQueryService genealogyQueryService;
 
     @Override
     @Transactional(readOnly = true)
@@ -119,6 +121,22 @@ public class GenealogyServiceImpl implements GenealogyService {
                         "Parent branch not found with ID: " + request.parentBranchId() + " in clan: " + clanId
                 ));
 
+        if (currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)
+                && !currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)
+                && !currentUserProvider.hasAuthority(SystemRoles.ADMIN)) {
+            String memberId = currentUserProvider.currentMemberId().orElse("");
+            if (request.representativeId() != null && !request.representativeId().isBlank()) {
+                var representative = memberRepository.findById(request.representativeId().trim())
+                        .orElseThrow(() -> new ResourceNotFoundException("Representative not found"));
+                if (representative.getBranch() == null || !clanId.equals(representative.getBranch().getClanId())
+                        || !genealogyQueryService.isBranchInManagedSubtree(
+                                clanId, memberId, representative.getBranch().getBranchId())) {
+                    throw new AccessDeniedException(
+                            "Branch head can only assign a representative from their managed subtree");
+                }
+            }
+        }
+
         // Cycle check within clan
         genealogyValidator.validateNoCycles(clanId, null, request.parentBranchId());
         int childGenerationLevel = parent.getGenerationLevel() + 1;
@@ -163,8 +181,13 @@ public class GenealogyServiceImpl implements GenealogyService {
                     && !request.parentBranchId().equals(parentId);
             boolean changingRepresentative = request.representativeId() != null
                     && !request.representativeId().trim().equals(representativeId);
-            if (reparenting || changingRepresentative) {
-                throw new AccessDeniedException("Chỉ Trưởng tộc hoặc quản trị viên được đổi nhánh cha và người đại diện");
+            if (changingRepresentative) {
+                throw new AccessDeniedException("Chỉ Trưởng tộc hoặc quản trị viên được đổi người đại diện");
+            }
+            if (reparenting && (request.parentBranchId() == null
+                    || !genealogyQueryService.isBranchInManagedSubtree(clanId,
+                            currentUserProvider.currentMemberId().orElse(""), request.parentBranchId()))) {
+                throw new AccessDeniedException("Trưởng nhánh chỉ được điều chuyển nhánh trong phạm vi subtree mình quản lý");
             }
         }
 

@@ -31,8 +31,13 @@ VALUES (
     '$2a$10$Qm3GcpGYz4Vhu.P48QULFOL0Wx5PUi8hiz0eXipEDiM6ROYVDRpzm',
     'Active'
 )
-ON CONFLICT (account_id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO account_roles (account_id, role_id)
-VALUES ('ACC_GLOBAL_ADMIN', 'ROLE_ADMIN')
+SELECT 'ACC_GLOBAL_ADMIN', 'ROLE_ADMIN'
+WHERE EXISTS (
+    SELECT 1
+    FROM user_accounts
+    WHERE account_id = 'ACC_GLOBAL_ADMIN'
+)
 ON CONFLICT (account_id, role_id) DO NOTHING;

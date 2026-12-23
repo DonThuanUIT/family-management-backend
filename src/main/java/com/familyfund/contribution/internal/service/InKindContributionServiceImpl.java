@@ -9,6 +9,7 @@ import com.familyfund.contribution.internal.dto.request.RecordInKindContribution
 import com.familyfund.contribution.internal.dto.response.*;
 import com.familyfund.contribution.internal.entity.*;
 import com.familyfund.contribution.internal.repository.*;
+import com.familyfund.contribution.internal.security.ContributionSecurity;
 import com.familyfund.contribution.internal.util.AssetIdGenerator;
 import com.familyfund.contribution.internal.util.ContributionIdGenerator;
 import com.familyfund.contribution.internal.util.MoneyToWordsConverter;
@@ -52,6 +53,7 @@ public class InKindContributionServiceImpl implements InKindContributionService 
     private final GenealogyQueryService genealogyQueryService;
     private final EventQueryService eventQueryService;
     private final CurrentUserProvider currentUserProvider;
+    private final ContributionSecurity contributionSecurity;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -249,6 +251,7 @@ public class InKindContributionServiceImpl implements InKindContributionService 
 
         List<ContributionMemberDetail> details = contributionMemberDetailRepository.findAllByContributionId(contribution.getContributionId());
         List<MemberAllocationResponse> allocations = details.stream()
+                .filter(d -> !contributionSecurity.isMemberScopedRead() || currentUserProvider.currentMemberId().filter(d.getMemberId()::equals).isPresent())
                 .map(d -> {
                     String memberName = genealogyQueryService.findMemberSummary(d.getMemberId())
                             .map(MemberSummaryDto::fullName)
@@ -301,6 +304,7 @@ public class InKindContributionServiceImpl implements InKindContributionService 
 
         List<ContributionMemberDetail> details = contributionMemberDetailRepository.findAllByContributionId(contributionId);
         List<MemberAllocationResponse> allocations = details.stream()
+                .filter(d -> !contributionSecurity.isMemberScopedRead() || currentUserProvider.currentMemberId().filter(d.getMemberId()::equals).isPresent())
                 .map(d -> {
                     String memberName = genealogyQueryService.findMemberSummary(d.getMemberId())
                             .map(MemberSummaryDto::fullName)
@@ -457,6 +461,7 @@ public class InKindContributionServiceImpl implements InKindContributionService 
                 .collect(Collectors.groupingBy(ContributionMemberDetail::getContributionId));
 
         return inKindList.stream().map(ikc -> {
+            if (!contributionSecurity.canReadContribution(ikc.getContributionId())) return null;
             Contribution c = contributionMap.get(ikc.getContributionId());
             String payerMemberId = c != null ? c.getPayerMemberId() : null;
             String payerName = payerMemberId != null
@@ -467,7 +472,9 @@ public class InKindContributionServiceImpl implements InKindContributionService 
             String amountInWords = MoneyToWordsConverter.toVietnameseWords(ikc.getConvertedMonetaryValue());
 
             List<ContributionMemberDetail> details = detailsMap.getOrDefault(ikc.getContributionId(), List.of());
-            List<MemberAllocationResponse> allocations = details.stream().map(d -> {
+            List<MemberAllocationResponse> allocations = details.stream()
+                    .filter(d -> !contributionSecurity.isMemberScopedRead() || currentUserProvider.currentMemberId().filter(d.getMemberId()::equals).isPresent())
+                    .map(d -> {
                 String mName = genealogyQueryService.findMemberSummary(d.getMemberId())
                         .map(MemberSummaryDto::fullName)
                         .orElse("Unknown");
@@ -493,7 +500,7 @@ public class InKindContributionServiceImpl implements InKindContributionService 
                     contributionDate,
                     allocations
             );
-        }).toList();
+        }).filter(Objects::nonNull).toList();
     }
 
     @Override

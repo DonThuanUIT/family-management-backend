@@ -1,0 +1,84 @@
+services:
+  - type: web
+    name: family-management-api
+    runtime: docker
+    repo: https://github.com/DonThuanUIT/family-management-backend
+    branch: codex/us-318-327-security-and-branch-ui
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeploy: true
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ALLOWED_ORIGINS
+        fromService:
+          type: web
+          name: family-management-web
+          property: host
+      - key: VIETQR_WEBHOOK_SECRET
+        sync: false
+      - key: SEPAY_WEBHOOK_API_KEY
+        sync: false
+      - key: VIETQR_BANK_BIN
+        sync: false
+      - key: VIETQR_ACCOUNT_NUMBER
+        sync: false
+      - key: VIETQR_ACCOUNT_NAME
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: APP_STORAGE_BUCKET
+        value: member-media
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_PROVIDER
+        value: auto
+      - key: MAIL_HOST
+        sync: false
+      - key: MAIL_PORT
+        value: "587"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: APP_SWAGGER_ENABLED
+        value: "false"
+      - key: APP_OTP_EXPOSE_DEBUG_CODE
+        value: "false"
+      - key: APP_SECURITY_DISABLE_DEMO_ACCOUNTS
+        value: "true"
+      - key: MAIL_ALLOW_LOG_FALLBACK
+        value: "false"
+
+  - type: web
+    name: family-management-web
+    runtime: static
+    repo: https://github.com/DonThuanUIT/family-management-frontend
+    branch: codex/us-318-327-security-and-branch-ui
+    buildCommand: bash ./render-build.sh
+    staticPublishPath: ./build/web
+    autoDeploy: true
+    envVars:
+      - key: API_BASE_URL
+        fromService:
+          type: web
+          name: family-management-api
+          property: host
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
