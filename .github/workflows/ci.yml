@@ -159,3 +159,21 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: python -B ci/merge-gate.py
+
+  deploy-render:
+    name: Deploy backend to Render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [backend-merge-gate]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK_URL secret is not configured in GitHub Actions."
+            exit 1
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL" > /dev/null
+          echo "Triggered Render deployment for family-management-api."
