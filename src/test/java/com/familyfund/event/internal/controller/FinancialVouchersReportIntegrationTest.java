@@ -461,23 +461,25 @@ class FinancialVouchersReportIntegrationTest {
 
         // Assign EventTreasurer & HeadOfOrganizer on EVT_70_IT (Ongoing)
         entityManager.createNativeQuery("""
-                INSERT INTO event_personnel (personnel_id, event_id, member_id, event_role, is_read_only, assigned_by)
-                VALUES ('EP_70_TR', :evt, :tr, 'EventTreasurer', false, :head),
-                       ('EP_70_HO', :evt, :ho, 'HeadOfOrganizer', false, :head)
+                INSERT INTO event_personnel (event_id, member_id, event_role, is_read_only, assigned_date)
+                VALUES (:evt, :tr, 'EventTreasurer', false, CURRENT_TIMESTAMP),
+                       (:evt, :ho, 'HeadOfOrganizer', false, CURRENT_TIMESTAMP)
                 """)
                 .setParameter("evt", EVENT)
                 .setParameter("tr", treasurerMember.getMemberId())
                 .setParameter("ho", organizerHead.getMemberId())
-                .setParameter("head", HEAD_ACCOUNT)
                 .executeUpdate();
 
         // Add cash contribution from subMember (inside BR_70_CHI2_SUB) on EVENT
         entityManager.createNativeQuery("""
-                INSERT INTO contributions (contribution_id, event_id, payer_member_id, contribution_type, contribution_date)
-                VALUES ('CTB_70_SUB', :evt, :sub, 'Cash', '2026-03-07T02:00:00Z')
+                INSERT INTO contributions (contribution_id, event_id, payer_member_id, receiver_account_id,
+                                           contribution_date, contribution_type, total_monetary_value)
+                VALUES ('CTB_70_SUB', :evt, :sub, :receiver, :date, 'Cash', 750000.00)
                 """)
                 .setParameter("evt", EVENT)
                 .setParameter("sub", subMember.getMemberId())
+                .setParameter("receiver", HEAD_ACCOUNT)
+                .setParameter("date", java.sql.Timestamp.from(Instant.parse("2026-03-07T02:00:00Z")))
                 .executeUpdate();
         entityManager.createNativeQuery("""
                 INSERT INTO cash_contributions (contribution_id, amount, payment_method, receipt_number)
@@ -499,13 +501,12 @@ class FinancialVouchersReportIntegrationTest {
                 .location("Từ đường").status(EventStatus.Closed)
                 .createdBy(HEAD_ACCOUNT).build());
         entityManager.createNativeQuery("""
-                INSERT INTO event_personnel (personnel_id, event_id, member_id, event_role, is_read_only, assigned_by)
-                VALUES ('EP_70_C_TR', 'EVT_70_CLOSED', :tr, 'EventTreasurer', true, :head),
-                       ('EP_70_C_HO', 'EVT_70_CLOSED', :ho, 'HeadOfOrganizer', true, :head)
+                INSERT INTO event_personnel (event_id, member_id, event_role, is_read_only, assigned_date)
+                VALUES ('EVT_70_CLOSED', :tr, 'EventTreasurer', true, CURRENT_TIMESTAMP),
+                       ('EVT_70_CLOSED', :ho, 'HeadOfOrganizer', true, CURRENT_TIMESTAMP)
                 """)
                 .setParameter("tr", treasurerMember.getMemberId())
                 .setParameter("ho", organizerHead.getMemberId())
-                .setParameter("head", HEAD_ACCOUNT)
                 .executeUpdate();
         entityManager.flush();
 

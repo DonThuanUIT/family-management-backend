@@ -1,6 +1,6 @@
 package com.familyfund.identity.internal.controller;
 
-import com.familyfund.core.security.MemberLinkedPrincipal;
+import com.familyfund.core.security.JwtTokenProvider;
 import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.core.tenant.TenantFilter;
@@ -13,9 +13,11 @@ import com.familyfund.genealogy.internal.repository.MemberRepository;
 import com.familyfund.identity.internal.entity.AccountStatus;
 import com.familyfund.identity.internal.entity.InvitationCode;
 import com.familyfund.identity.internal.entity.InviteType;
+import com.familyfund.identity.internal.entity.SystemRole;
 import com.familyfund.identity.internal.entity.UserAccount;
 import com.familyfund.identity.internal.repository.InvitationCodeRepository;
 import com.familyfund.identity.internal.repository.UserAccountRepository;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,21 +26,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Arrays;
-import java.util.List;
+import java.util.Set;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -68,6 +66,10 @@ class InvitationBranchHeadIntegrationTest {
     private UserAccountRepository userAccountRepository;
     @Autowired
     private InvitationCodeRepository invitationCodeRepository;
+    @Autowired
+    private EntityManager entityManager;
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
 
     @BeforeEach
     void seed() {
@@ -96,9 +98,13 @@ class InvitationBranchHeadIntegrationTest {
                 .passwordHash("{noop}it").accountStatus(AccountStatus.Active).build());
         userAccountRepository.saveAndFlush(UserAccount.builder()
                 .accountId(BH_ACCOUNT).memberId(bhMember.getMemberId()).phoneNumber("0999016001")
+                .roles(Set.of(
+                        entityManager.getReference(SystemRole.class, SystemRoles.BRANCH_HEAD),
+                        entityManager.getReference(SystemRole.class, SystemRoles.MEMBER)))
                 .passwordHash("{noop}it").accountStatus(AccountStatus.Active).build());
         userAccountRepository.saveAndFlush(UserAccount.builder()
                 .accountId(MEM_ACCOUNT).memberId(plainMember.getMemberId()).phoneNumber("0999016002")
+                .roles(Set.of(entityManager.getReference(SystemRole.class, SystemRoles.MEMBER)))
                 .passwordHash("{noop}it").accountStatus(AccountStatus.Active).build());
 
         invitationCodeRepository.save(InvitationCode.builder()
@@ -133,24 +139,20 @@ class InvitationBranchHeadIntegrationTest {
         TenantContext.clear();
     }
 
-    private record Principal(String getAccountId, String getMemberId) implements MemberLinkedPrincipal {}
-
-    private static Authentication auth(String accountId, String memberId, String... roles) {
-        List<SimpleGrantedAuthority> authorities = Arrays.stream(roles)
-                .map(SimpleGrantedAuthority::new)
-                .toList();
-        return new UsernamePasswordAuthenticationToken(
-                new Principal(accountId, memberId), "n/a", authorities);
+    private String bearer(String accountId, String memberId, String fullName, String... roles) {
+        return "Bearer " + jwtTokenProvider.generateAccessToken(
+                accountId, CLAN, memberId, fullName, Set.of(roles));
     }
 
     @Test
     @DisplayName("ROLE_BRANCH_HEAD can create, list, update, regenerate, deactivate general invites within managed subtree only")
     void branchHeadSubtreeScopingEndToEnd() throws Exception {
-        Authentication branchHead = auth(BH_ACCOUNT, BH_MEMBER, SystemRoles.BRANCH_HEAD, SystemRoles.MEMBER);
+        String branchHeadBearer = bearer(BH_ACCOUNT, BH_MEMBER, "Trưởng Chi 2",
+                SystemRoles.BRANCH_HEAD, SystemRoles.MEMBER);
 
         // 1. Create in managed subtree (own branch & descendant) -> 201 Created
         mockMvc.perform(post("/api/v1/invitations/general")
-                        .with(authentication(branchHead))
+                        .header(HttpHeaders.AUTHORIZATION, branchHeadBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -161,7 +163,7 @@ class InvitationBranchHeadIntegrationTest {
 
         // 2. Create clan-wide or foreign branch -> 403 Forbidden
         mockMvc.perform(post("/api/v1/invitations/general")
-                        .with(authentication(branchHead))
+                        .header(HttpHeaders.AUTHORIZATION, branchHeadBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -170,7 +172,7 @@ class InvitationBranchHeadIntegrationTest {
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/v1/invitations/general")
-                        .with(authentication(branchHead))
+                        .header(HttpHeaders.AUTHORIZATION, branchHeadBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -180,7 +182,7 @@ class InvitationBranchHeadIntegrationTest {
 
         // 3. List general & managed invites -> only subtree codes returned
         mockMvc.perform(get("/api/v1/invitations/general")
-                        .with(authentication(branchHead))
+                        .header(HttpHeaders.AUTHORIZATION, branchHeadBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(3)))
@@ -188,14 +190,14 @@ class InvitationBranchHeadIntegrationTest {
                         containsInAnyOrder("BR_INV_CHI2", "BR_INV_CHI2_SUB", "BR_INV_CHI2_SUB")));
 
         mockMvc.perform(get("/api/v1/invitations/manage")
-                        .with(authentication(branchHead))
+                        .header(HttpHeaders.AUTHORIZATION, branchHeadBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(3)));
 
         // 4. Extend, regenerate, deactivate within subtree -> 200/201; foreign/clan-wide -> 403
         mockMvc.perform(patch("/api/v1/invitations/INV_CHI2_SUB")
-                        .with(authentication(branchHead))
+                        .header(HttpHeaders.AUTHORIZATION, branchHeadBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -205,7 +207,7 @@ class InvitationBranchHeadIntegrationTest {
                 .andExpect(jsonPath("$.data.maxUses").value(25));
 
         mockMvc.perform(patch("/api/v1/invitations/INV_CHI1")
-                        .with(authentication(branchHead))
+                        .header(HttpHeaders.AUTHORIZATION, branchHeadBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -214,7 +216,7 @@ class InvitationBranchHeadIntegrationTest {
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/v1/invitations/INV_CHI2_SUB/regenerate")
-                        .with(authentication(branchHead))
+                        .header(HttpHeaders.AUTHORIZATION, branchHeadBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -224,19 +226,19 @@ class InvitationBranchHeadIntegrationTest {
                 .andExpect(jsonPath("$.data.targetBranchId").value("BR_INV_CHI2_SUB"));
 
         mockMvc.perform(patch("/api/v1/invitations/INV_CHI2/deactivate")
-                        .with(authentication(branchHead))
+                        .header(HttpHeaders.AUTHORIZATION, branchHeadBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN))
                 .andExpect(status().isOk());
 
         mockMvc.perform(patch("/api/v1/invitations/INV_CLAN_ALL/deactivate")
-                        .with(authentication(branchHead))
+                        .header(HttpHeaders.AUTHORIZATION, branchHeadBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN))
                 .andExpect(status().isForbidden());
 
         // 5. Plain ROLE_MEMBER is denied on all management endpoints -> 403
-        Authentication member = auth(MEM_ACCOUNT, "MEM_PLAIN_INV", SystemRoles.MEMBER);
+        String memberBearer = bearer(MEM_ACCOUNT, "MEM_PLAIN_INV", "Thành Viên Chi 1", SystemRoles.MEMBER);
         mockMvc.perform(get("/api/v1/invitations/manage")
-                        .with(authentication(member))
+                        .header(HttpHeaders.AUTHORIZATION, memberBearer)
                         .header(TenantFilter.HEADER_CLAN_ID, CLAN))
                 .andExpect(status().isForbidden());
     }
