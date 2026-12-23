@@ -3,11 +3,11 @@ services:
     name: family-management-api
     runtime: docker
     repo: https://github.com/DonThuanUIT/family-management-backend
-    branch: codex/us-318-327-security-and-branch-ui
+    branch: main
     plan: free
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    autoDeploy: true
+    autoDeploy: false
     healthCheckPath: /api/v1/health
     envVars:
       - key: SPRING_PROFILES_ACTIVE
@@ -68,10 +68,10 @@ services:
     name: family-management-web
     runtime: static
     repo: https://github.com/DonThuanUIT/family-management-frontend
-    branch: codex/us-318-327-security-and-branch-ui
+    branch: main
     buildCommand: bash ./render-build.sh
     staticPublishPath: ./build/web
-    autoDeploy: true
+    autoDeploy: false
     envVars:
       - key: API_BASE_URL
         fromService:
