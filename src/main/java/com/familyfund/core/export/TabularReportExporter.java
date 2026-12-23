@@ -261,21 +261,29 @@ public class TabularReportExporter {
             com.lowagie.text.Font totalsFont =
                     new com.lowagie.text.Font(baseFont(), 8, com.lowagie.text.Font.BOLD, Color.BLACK);
 
-            pdf.add(new Paragraph(document.title(), titleFont));
+            Paragraph title = new Paragraph(document.title(), titleFont);
+            title.setSpacingAfter(8f);
+            pdf.add(title);
             for (String meta : document.metaLines()) {
-                pdf.add(new Paragraph(meta, metaFont));
+                Paragraph metaParagraph = new Paragraph(meta, metaFont);
+                metaParagraph.setSpacingAfter(3f);
+                pdf.add(metaParagraph);
             }
 
             for (ReportSection section : document.sections()) {
-                pdf.add(new Paragraph(" ", metaFont));
                 if (section.heading() != null) {
-                    pdf.add(new Paragraph(section.heading(), headingFont));
+                    Paragraph heading = new Paragraph(section.heading(), headingFont);
+                    heading.setSpacingBefore(12f);
+                    heading.setSpacingAfter(8f);
+                    pdf.add(heading);
                 }
                 if (section.columns().isEmpty()) {
                     continue;
                 }
                 PdfPTable table = new PdfPTable(section.columns().size());
                 table.setWidthPercentage(100);
+                table.setSpacingBefore(2f);
+                table.setSpacingAfter(10f);
                 table.setHeaderRows(1);
                 table.setWidths(weights(section.columns()));
                 for (ReportColumn column : section.columns()) {
