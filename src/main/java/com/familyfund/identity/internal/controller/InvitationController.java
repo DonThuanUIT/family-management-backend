@@ -38,10 +38,10 @@ public class InvitationController {
 
     /**
      * Creates a general clan invitation code and shareable link (US-16).
-     * Restricted to Clan Head (ROLE_CLAN_HEAD) or Admin (ROLE_ADMIN).
+     * Restricted to Clan Head (ROLE_CLAN_HEAD), Branch Head (ROLE_BRANCH_HEAD, scoped to managed subtree), or Admin (ROLE_ADMIN).
      */
     @PostMapping("/general")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<InviteCodeResponse>> createGeneralInvite(
             @Valid @RequestBody CreateGeneralInviteRequest request,
             Authentication authentication
@@ -56,17 +56,17 @@ public class InvitationController {
 
     /**
      * Lists all active general clan invitations.
-     * Restricted to Clan Head (ROLE_CLAN_HEAD) or Admin (ROLE_ADMIN).
+     * Restricted to Clan Head (ROLE_CLAN_HEAD), Branch Head (ROLE_BRANCH_HEAD, scoped to managed subtree), or Admin (ROLE_ADMIN).
      */
     @GetMapping("/general")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<List<InviteCodeResponse>>> getActiveGeneralInvites() {
         List<InviteCodeResponse> invites = invitationService.getActiveGeneralInvites();
         return ResponseEntity.ok(ApiResponse.success(invites, "Lấy danh sách mã mời thành công"));
     }
 
     @GetMapping("/manage")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<List<InviteCodeResponse>>> getManagedInvites() {
         return ResponseEntity.ok(ApiResponse.success(invitationService.getManagedInvites()));
     }
@@ -107,10 +107,10 @@ public class InvitationController {
 
     /**
      * Deactivates an invitation code early.
-     * Restricted to Clan Head (ROLE_CLAN_HEAD) or Admin (ROLE_ADMIN).
+     * Restricted to Clan Head (ROLE_CLAN_HEAD), Branch Head (ROLE_BRANCH_HEAD, scoped to managed subtree), or Admin (ROLE_ADMIN).
      */
     @PatchMapping("/{inviteCode}/deactivate")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<Void>> deactivateInvite(
             @PathVariable String inviteCode,
             Authentication authentication
@@ -122,10 +122,10 @@ public class InvitationController {
 
     /**
      * Updates the mutable attributes of an invitation code: activation flag, expiry and maximum uses.
-     * Restricted to Clan Head (ROLE_CLAN_HEAD) or Admin (ROLE_ADMIN).
+     * Restricted to Clan Head (ROLE_CLAN_HEAD), Branch Head (ROLE_BRANCH_HEAD, scoped to managed subtree), or Admin (ROLE_ADMIN).
      */
     @PatchMapping("/{inviteCode}")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<InviteCodeResponse>> updateInvite(
             @PathVariable String inviteCode,
             @Valid @RequestBody UpdateInvitationRequest request,
@@ -138,10 +138,10 @@ public class InvitationController {
 
     /**
      * Replaces a general clan invitation with a freshly generated code; the previous code is revoked.
-     * Restricted to Clan Head (ROLE_CLAN_HEAD) or Admin (ROLE_ADMIN).
+     * Restricted to Clan Head (ROLE_CLAN_HEAD), Branch Head (ROLE_BRANCH_HEAD, scoped to managed subtree), or Admin (ROLE_ADMIN).
      */
     @PostMapping("/{inviteCode}/regenerate")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<InviteCodeResponse>> regenerateInvite(
             @PathVariable String inviteCode,
             @Valid @RequestBody(required = false) UpdateInvitationRequest request,

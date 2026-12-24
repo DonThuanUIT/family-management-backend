@@ -9,7 +9,10 @@ import com.familyfund.core.export.ReportColumn;
 import com.familyfund.core.export.ReportDocument;
 import com.familyfund.core.export.ReportSection;
 import com.familyfund.core.export.TabularReportExporter;
+import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
+import com.familyfund.event.api.dto.EventRole;
 import com.familyfund.event.internal.dto.response.FinancialVoucherRow;
 import com.familyfund.event.internal.dto.response.FinancialVouchersReportResponse;
 import com.familyfund.event.internal.dto.response.FinancialVouchersReportSummary;
@@ -17,8 +20,12 @@ import com.familyfund.event.internal.entity.Event;
 import com.familyfund.event.internal.repository.EventRepository;
 import com.familyfund.event.internal.repository.FinancialVoucherReportRepository;
 import com.familyfund.event.internal.repository.FinancialVoucherReportRepository.FinancialVoucherProjection;
+import com.familyfund.event.internal.security.EventSecurity;
+import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.MemberSummaryDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,9 +35,12 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -88,22 +98,42 @@ public class FinancialVouchersReportServiceImpl implements FinancialVouchersRepo
     private final FinancialVoucherReportRepository financialVoucherReportRepository;
     private final EventRepository eventRepository;
     private final TabularReportExporter reportExporter;
+    private final CurrentUserProvider currentUserProvider;
+    private final EventSecurity eventSecurity;
+    private final GenealogyQueryService genealogyQueryService;
 
     @Override
     public FinancialVouchersReportResponse getFinancialVouchers(String eventId, String voucherType, int page, int size) {
         Event event = requireEvent(eventId);
         String normalizedType = normalizeVoucherType(voucherType);
 
+        boolean fullAccess = currentUserProvider.hasAuthority(SystemRoles.ADMIN)
+                || currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)
+                || eventSecurity.hasContextualReadRole(
+                        event.getEventId(), EventRole.EventTreasurer, EventRole.HeadOfOrganizer);
+
+        if (!fullAccess && !currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)) {
+            throw new AccessDeniedException("Bạn không có quyền xem báo cáo chứng từ tài chính của sự kiện này");
+        }
+
         List<FinancialVoucherRow> allVouchers = financialVoucherReportRepository.findVouchersByEventId(event.getEventId())
                 .stream()
                 .map(this::toRow)
                 .toList();
 
-        FinancialVouchersReportSummary summary = summarize(event.getEventId(), allVouchers);
+        List<FinancialVoucherRow> scopedVouchers;
+        FinancialVouchersReportSummary summary;
+        if (fullAccess) {
+            scopedVouchers = allVouchers;
+            summary = summarize(event.getEventId(), scopedVouchers);
+        } else {
+            scopedVouchers = filterVouchersToManagedSubtree(event.getClanId(), allVouchers);
+            summary = summarizeScoped(scopedVouchers);
+        }
 
         List<FinancialVoucherRow> filtered = normalizedType == null
-                ? allVouchers
-                : allVouchers.stream().filter(row -> normalizedType.equals(row.voucherType())).toList();
+                ? scopedVouchers
+                : scopedVouchers.stream().filter(row -> normalizedType.equals(row.voucherType())).toList();
 
         int safePage = Math.max(page, 0);
         int safeSize = size > 0 ? Math.min(size, MAX_PAGE_SIZE) : 50;
@@ -138,6 +168,72 @@ public class FinancialVouchersReportServiceImpl implements FinancialVouchersRepo
         FinancialVoucherReportRepository.IncomeProjection income = financialVoucherReportRepository.summarizeIncome(eventId);
         BigDecimal cashIncome = income != null && income.getCashIncome() != null ? income.getCashIncome() : ZERO;
         BigDecimal inKindIncome = income != null && income.getInKindIncome() != null ? income.getInKindIncome() : ZERO;
+        return summarizeWithIncome(vouchers, cashIncome, inKindIncome);
+    }
+
+    private FinancialVouchersReportSummary summarizeScoped(List<FinancialVoucherRow> vouchers) {
+        BigDecimal cashIncome = ZERO;
+        BigDecimal inKindIncome = ZERO;
+        for (FinancialVoucherRow row : vouchers) {
+            if (!TYPE_CONTRIBUTION.equals(row.voucherType())) {
+                continue;
+            }
+            BigDecimal amount = row.amount() != null ? row.amount() : ZERO;
+            if ("Received".equals(row.status())) {
+                cashIncome = cashIncome.add(amount);
+            } else if (!"Returned".equals(row.status())) {
+                inKindIncome = inKindIncome.add(amount);
+            }
+        }
+        return summarizeWithIncome(vouchers, cashIncome, inKindIncome);
+    }
+
+    private List<FinancialVoucherRow> filterVouchersToManagedSubtree(String clanId, List<FinancialVoucherRow> vouchers) {
+        String callerMemberId = currentUserProvider.currentMemberId()
+                .filter(id -> !id.isBlank())
+                .orElseThrow(() -> new AccessDeniedException(
+                        "Tài khoản Trưởng chi chưa liên kết hồ sơ thành viên"));
+        List<String> managed = genealogyQueryService.getBranchIdsManagedByMember(clanId, callerMemberId);
+        if (managed == null || managed.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<String> managedBranchIds = new LinkedHashSet<>();
+        for (String branchId : managed) {
+            if (branchId != null && !branchId.isBlank()) {
+                managedBranchIds.add(branchId.trim());
+            }
+        }
+        if (managedBranchIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<String> personIds = vouchers.stream()
+                .map(FinancialVoucherRow::relatedPersonId)
+                .filter(Objects::nonNull)
+                .filter(id -> !id.isBlank())
+                .collect(java.util.stream.Collectors.toSet());
+        if (personIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, MemberSummaryDto> summaries = genealogyQueryService.findMemberSummaries(personIds);
+        if (summaries == null || summaries.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return vouchers.stream()
+                .filter(row -> {
+                    String personId = row.relatedPersonId();
+                    if (personId == null || personId.isBlank()) {
+                        return false;
+                    }
+                    MemberSummaryDto member = summaries.get(personId);
+                    return member != null
+                            && member.branchId() != null
+                            && managedBranchIds.contains(member.branchId().trim());
+                })
+                .toList();
+    }
+
+    private FinancialVouchersReportSummary summarizeWithIncome(
+            List<FinancialVoucherRow> vouchers, BigDecimal cashIncome, BigDecimal inKindIncome) {
         BigDecimal totalIncome = cashIncome.add(inKindIncome);
 
         BigDecimal totalExpense = ZERO;

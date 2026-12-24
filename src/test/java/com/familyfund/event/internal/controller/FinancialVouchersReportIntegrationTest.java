@@ -426,4 +426,142 @@ class FinancialVouchersReportIntegrationTest {
                 .andReturn().getResponse().getContentAsByteArray();
         assertThat(new String(pdf, 0, 4, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF");
     }
+
+    @Test
+    @DisplayName("US-70 RBAC matrix across Global Roles and Contextual Event Roles (Ongoing + Closed)")
+    void rbacMatrixAcrossGlobalAndContextualRoles() throws Exception {
+        // Seed second branch + child branch for subtree verification and Closed event
+        FamilyBranch chi2 = branchRepository.save(FamilyBranch.builder()
+                .branchId("BR_70_CHI2").clanId(CLAN).branchName("Chi 2").generationLevel(2).build());
+        FamilyBranch chi2Sub = branchRepository.save(FamilyBranch.builder()
+                .branchId("BR_70_CHI2_SUB").clanId(CLAN).branchName("Phân Chi 2.1")
+                .parentBranch(chi2).generationLevel(3).build());
+
+        Member branchHead = memberRepository.save(Member.builder()
+                .memberId("MEM_70_BH").fullName("Trưởng Chi 2").gender("Male").generation(2).branch(chi2).build());
+        chi2.setRepresentative(branchHead);
+        branchRepository.saveAndFlush(chi2);
+
+        Member subMember = memberRepository.save(Member.builder()
+                .memberId("MEM_70_SUB").fullName("Con Cháu Chi 2.1").gender("Female").generation(3).branch(chi2Sub).build());
+        Member treasurerMember = memberRepository.save(Member.builder()
+                .memberId("MEM_70_TR").fullName("Thủ Quỹ Sự Kiện").gender("Female").generation(2).branch(chi2).build());
+        Member organizerHead = memberRepository.save(Member.builder()
+                .memberId("MEM_70_HO").fullName("Trưởng BTC").gender("Male").generation(2).branch(chi2).build());
+
+        userAccountRepository.saveAndFlush(UserAccount.builder()
+                .accountId("ACC_70_BH").memberId(branchHead.getMemberId()).phoneNumber("0999070010")
+                .passwordHash("{noop}it").accountStatus(AccountStatus.Active).build());
+        userAccountRepository.saveAndFlush(UserAccount.builder()
+                .accountId("ACC_70_TR").memberId(treasurerMember.getMemberId()).phoneNumber("0999070011")
+                .passwordHash("{noop}it").accountStatus(AccountStatus.Active).build());
+        userAccountRepository.saveAndFlush(UserAccount.builder()
+                .accountId("ACC_70_HO").memberId(organizerHead.getMemberId()).phoneNumber("0999070012")
+                .passwordHash("{noop}it").accountStatus(AccountStatus.Active).build());
+
+        // Assign EventTreasurer & HeadOfOrganizer on EVT_70_IT (Ongoing)
+        entityManager.createNativeQuery("""
+                INSERT INTO event_personnel (event_id, member_id, event_role, is_read_only, assigned_date)
+                VALUES (:evt, :tr, 'EventTreasurer', false, CURRENT_TIMESTAMP),
+                       (:evt, :ho, 'HeadOfOrganizer', false, CURRENT_TIMESTAMP)
+                """)
+                .setParameter("evt", EVENT)
+                .setParameter("tr", treasurerMember.getMemberId())
+                .setParameter("ho", organizerHead.getMemberId())
+                .executeUpdate();
+
+        // Add cash contribution from subMember (inside BR_70_CHI2_SUB) on EVENT
+        entityManager.createNativeQuery("""
+                INSERT INTO contributions (contribution_id, event_id, payer_member_id, receiver_account_id,
+                                           contribution_date, contribution_type, total_monetary_value)
+                VALUES ('CTB_70_SUB', :evt, :sub, :receiver, :date, 'Cash', 750000.00)
+                """)
+                .setParameter("evt", EVENT)
+                .setParameter("sub", subMember.getMemberId())
+                .setParameter("receiver", HEAD_ACCOUNT)
+                .setParameter("date", java.sql.Timestamp.from(Instant.parse("2026-03-07T02:00:00Z")))
+                .executeUpdate();
+        entityManager.createNativeQuery("""
+                INSERT INTO cash_contributions (contribution_id, amount, payment_method, receipt_number)
+                VALUES ('CTB_70_SUB', 750000.00, 'Cash', 'PT-SUB-01')
+                """)
+                .executeUpdate();
+
+        // Seed second event in same clan where ACC_70_TR / ACC_70_HO have NO role -> must get 403
+        eventRepository.save(Event.builder()
+                .eventId("EVT_70_OTHER_OWN").clanId(CLAN).eventName("Sự kiện khác trong họ")
+                .eventDatetime(Instant.parse("2026-04-01T01:00:00Z"))
+                .location("Từ đường").status(EventStatus.Ongoing)
+                .createdBy(HEAD_ACCOUNT).build());
+
+        // Seed Closed event where EventTreasurer & HeadOfOrganizer keep read access
+        eventRepository.save(Event.builder()
+                .eventId("EVT_70_CLOSED").clanId(CLAN).eventName("Giỗ Tổ Đã Đóng")
+                .eventDatetime(Instant.parse("2026-02-01T01:00:00Z"))
+                .location("Từ đường").status(EventStatus.Closed)
+                .createdBy(HEAD_ACCOUNT).build());
+        entityManager.createNativeQuery("""
+                INSERT INTO event_personnel (event_id, member_id, event_role, is_read_only, assigned_date)
+                VALUES ('EVT_70_CLOSED', :tr, 'EventTreasurer', true, CURRENT_TIMESTAMP),
+                       ('EVT_70_CLOSED', :ho, 'HeadOfOrganizer', true, CURRENT_TIMESTAMP)
+                """)
+                .setParameter("tr", treasurerMember.getMemberId())
+                .setParameter("ho", organizerHead.getMemberId())
+                .executeUpdate();
+        entityManager.flush();
+
+        // 1. ROLE_ADMIN -> 200 OK (JSON + export)
+        mockMvc.perform(get(PATH).param("eventId", EVENT)
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                        .with(authentication(auth("ACC_70_ADMIN", null, SystemRoles.ADMIN))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.page.totalElements").value(10));
+
+        // 2. EventTreasurer & HeadOfOrganizer on Ongoing + Closed events -> 200 OK (JSON + export)
+        for (var actor : List.of(
+                auth("ACC_70_TR", treasurerMember.getMemberId(), SystemRoles.MEMBER),
+                auth("ACC_70_HO", organizerHead.getMemberId(), SystemRoles.MEMBER))) {
+            mockMvc.perform(get(PATH).param("eventId", EVENT)
+                            .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                            .with(authentication(actor)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.page.totalElements").value(10));
+
+            mockMvc.perform(get(PATH + "/export").param("eventId", EVENT)
+                            .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                            .with(authentication(actor)))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(get(PATH).param("eventId", "EVT_70_CLOSED")
+                            .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                            .with(authentication(actor)))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(get(PATH + "/export").param("eventId", "EVT_70_CLOSED")
+                            .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                            .with(authentication(actor)))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(get(PATH).param("eventId", "EVT_70_OTHER_OWN")
+                            .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                            .with(authentication(actor)))
+                    .andExpect(status().isForbidden());
+        }
+
+        // 3. ROLE_BRANCH_HEAD -> 200 OK, strictly scoped to managed subtree (only CTB_70_SUB)
+        mockMvc.perform(get(PATH).param("eventId", EVENT)
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                        .with(authentication(auth("ACC_70_BH", branchHead.getMemberId(),
+                                SystemRoles.BRANCH_HEAD, SystemRoles.MEMBER))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.vouchers.length()").value(1))
+                .andExpect(jsonPath("$.data.vouchers[0].voucherId").value("CTB_70_SUB"))
+                .andExpect(jsonPath("$.data.summary.cashIncome").value(750000.0));
+
+        // 4. Plain ROLE_MEMBER -> 403 Forbidden on both JSON & export
+        mockMvc.perform(get(PATH + "/export").param("eventId", EVENT)
+                        .header(TenantFilter.HEADER_CLAN_ID, CLAN)
+                        .with(authentication(auth("ACC_70_MEMBER", DONOR, SystemRoles.MEMBER))))
+                .andExpect(status().isForbidden());
+    }
 }

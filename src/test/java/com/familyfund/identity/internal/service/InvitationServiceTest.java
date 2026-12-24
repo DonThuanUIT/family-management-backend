@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Tag;
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.exception.InviteCodeException;
 import com.familyfund.core.exception.ResourceNotFoundException;
+import com.familyfund.core.security.CurrentUserProvider;
+import com.familyfund.core.security.SystemRoles;
 import com.familyfund.core.tenant.TenantContext;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.api.OnboardingBranchTreeNode;
@@ -24,6 +26,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -59,6 +62,9 @@ class InvitationServiceTest {
 
     @Mock
     private com.familyfund.core.tenant.AuthenticatedTenantGuard tenantGuard;
+
+    @Mock
+    private CurrentUserProvider currentUserProvider;
 
     @InjectMocks
     private InvitationServiceImpl invitationService;
@@ -200,7 +206,7 @@ class InvitationServiceTest {
     @Test
     @DisplayName("Get active general invites should query repository strictly for current clan")
     void getActiveGeneralInvites_ShouldReturnListScopedToClan() {
-        when(tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_ADMIN")).thenReturn(TEST_CLAN_ID);
+        when(tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_BRANCH_HEAD", "ROLE_ADMIN")).thenReturn(TEST_CLAN_ID);
         InvitationCode code1 = InvitationCode.builder()
                 .inviteCode("C1")
                 .clanId(TEST_CLAN_ID)
@@ -512,12 +518,12 @@ class InvitationServiceTest {
 
     @Test void listingDenialPrecedesRepositoryAccess() {
         org.mockito.Mockito.doThrow(new org.springframework.security.access.AccessDeniedException("denied"))
-                .when(tenantGuard).requireClan("ROLE_CLAN_HEAD", "ROLE_ADMIN");
+                .when(tenantGuard).requireClan("ROLE_CLAN_HEAD", "ROLE_BRANCH_HEAD", "ROLE_ADMIN");
         assertThrows(org.springframework.security.access.AccessDeniedException.class, invitationService::getActiveGeneralInvites);
         org.mockito.Mockito.verifyNoInteractions(invitationCodeRepository);
     }
     @Test void authorizedEmptyListingRemainsEmpty() {
-        when(tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_ADMIN")).thenReturn(TEST_CLAN_ID);
+        when(tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_BRANCH_HEAD", "ROLE_ADMIN")).thenReturn(TEST_CLAN_ID);
         when(invitationCodeRepository.findAllByClanIdAndInviteTypeAndIsActiveTrueOrderByCreatedAtDesc(TEST_CLAN_ID, InviteType.GeneralClanInvite)).thenReturn(List.of());
         assertTrue(invitationService.getActiveGeneralInvites().isEmpty());
     }
@@ -586,6 +592,94 @@ class InvitationServiceTest {
         assertEquals("NEWCODE5", response.getInviteCode());
         assertEquals(5, response.getMaxUses());
         assertEquals(0, response.getUsedCount());
+    }
+
+    @Test
+    @DisplayName("ROLE_BRANCH_HEAD can create general invite for managed subtree branch and is denied for clan-wide or foreign branch")
+    void branchHeadCreateGeneralInvite_EnforcesManagedSubtree() {
+        when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_BH_1"));
+        when(genealogyQueryService.getBranchIdsManagedByMember(TEST_CLAN_ID, "MEM_BH_1"))
+                .thenReturn(List.of("BR_CHI_2", "BR_CHI_2_SUB"));
+
+        // Clan-wide (null targetBranchId) -> AccessDeniedException
+        assertThrows(AccessDeniedException.class, () -> invitationService.createGeneralClanInvite(
+                CreateGeneralInviteRequest.builder().maxUses(10).validityDays(14).build(), "ACC_BH_1"));
+
+        // Foreign branch -> AccessDeniedException
+        when(genealogyQueryService.existsBranch(TEST_CLAN_ID, "BR_CHI_1")).thenReturn(true);
+        assertThrows(AccessDeniedException.class, () -> invitationService.createGeneralClanInvite(
+                CreateGeneralInviteRequest.builder().targetBranchId("BR_CHI_1").maxUses(10).validityDays(14).build(),
+                "ACC_BH_1"));
+
+        // Managed subtree branch -> succeeds
+        when(genealogyQueryService.existsBranch(TEST_CLAN_ID, "BR_CHI_2_SUB")).thenReturn(true);
+        when(inviteCodeGenerator.generateCode()).thenReturn("BH2SUB01");
+        when(invitationCodeRepository.existsByInviteCode("BH2SUB01")).thenReturn(false);
+        when(inviteCodeGenerator.buildShareableUrl("BH2SUB01")).thenReturn("http://localhost:3000/join?code=BH2SUB01");
+        when(invitationCodeRepository.save(any(InvitationCode.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        InviteCodeResponse response = invitationService.createGeneralClanInvite(
+                CreateGeneralInviteRequest.builder().targetBranchId("BR_CHI_2_SUB").maxUses(10).validityDays(14).build(),
+                "ACC_BH_1");
+        assertEquals("BH2SUB01", response.getInviteCode());
+        assertEquals("BR_CHI_2_SUB", response.getTargetBranchId());
+    }
+
+    @Test
+    @DisplayName("ROLE_BRANCH_HEAD listing and mutating invites are scoped to managed subtree only")
+    void branchHeadManageInvites_FiltersAndGuardsSubtree() {
+        when(currentUserProvider.hasAuthority(SystemRoles.BRANCH_HEAD)).thenReturn(true);
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
+        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
+        when(currentUserProvider.currentMemberId()).thenReturn(Optional.of("MEM_BH_1"));
+        when(genealogyQueryService.getBranchIdsManagedByMember(TEST_CLAN_ID, "MEM_BH_1"))
+                .thenReturn(List.of("BR_CHI_2", "BR_CHI_2_SUB"));
+        when(tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_BRANCH_HEAD", "ROLE_ADMIN")).thenReturn(TEST_CLAN_ID);
+
+        InvitationCode clanWide = InvitationCode.builder()
+                .inviteCode("CLAN_ALL").clanId(TEST_CLAN_ID).inviteType(InviteType.GeneralClanInvite)
+                .targetBranchId(null).isActive(true).maxUses(20).usedCount(0).build();
+        InvitationCode foreign = InvitationCode.builder()
+                .inviteCode("CHI1_CODE").clanId(TEST_CLAN_ID).inviteType(InviteType.GeneralClanInvite)
+                .targetBranchId("BR_CHI_1").isActive(true).maxUses(20).usedCount(0).build();
+        InvitationCode ownSub = InvitationCode.builder()
+                .inviteCode("CHI2_SUB").clanId(TEST_CLAN_ID).inviteType(InviteType.GeneralClanInvite)
+                .targetBranchId("BR_CHI_2_SUB").isActive(true).maxUses(20).usedCount(0)
+                .expiresAt(Instant.now().plus(7, ChronoUnit.DAYS)).build();
+
+        when(invitationCodeRepository.findAllByClanIdAndInviteTypeAndIsActiveTrueOrderByCreatedAtDesc(
+                TEST_CLAN_ID, InviteType.GeneralClanInvite))
+                .thenReturn(List.of(clanWide, foreign, ownSub));
+        when(invitationCodeRepository.findAllByClanIdOrderByCreatedAtDesc(TEST_CLAN_ID))
+                .thenReturn(List.of(clanWide, foreign, ownSub));
+
+        assertEquals(List.of("CHI2_SUB"),
+                invitationService.getActiveGeneralInvites().stream().map(InviteCodeResponse::getInviteCode).toList());
+        assertEquals(List.of("CHI2_SUB"),
+                invitationService.getManagedInvites().stream().map(InviteCodeResponse::getInviteCode).toList());
+
+        when(invitationCodeRepository.findByClanIdAndInviteCode(TEST_CLAN_ID, "CHI1_CODE"))
+                .thenReturn(Optional.of(foreign));
+        when(invitationCodeRepository.findByClanIdAndInviteCode(TEST_CLAN_ID, "CLAN_ALL"))
+                .thenReturn(Optional.of(clanWide));
+        when(invitationCodeRepository.findByClanIdAndInviteCode(TEST_CLAN_ID, "CHI2_SUB"))
+                .thenReturn(Optional.of(ownSub));
+        when(invitationCodeRepository.save(any(InvitationCode.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThrows(AccessDeniedException.class,
+                () -> invitationService.deactivateInviteCode("CHI1_CODE", "ACC_BH_1"));
+        assertThrows(AccessDeniedException.class,
+                () -> invitationService.updateInviteCode("CLAN_ALL",
+                        UpdateInvitationRequest.builder().maxUses(30).build(), "ACC_BH_1"));
+        assertThrows(AccessDeniedException.class,
+                () -> invitationService.regenerateInviteCode("CHI1_CODE", null, "ACC_BH_1"));
+
+        InviteCodeResponse updated = invitationService.updateInviteCode(
+                "CHI2_SUB", UpdateInvitationRequest.builder().maxUses(35).build(), "ACC_BH_1");
+        assertEquals(35, updated.getMaxUses());
     }
 
 }

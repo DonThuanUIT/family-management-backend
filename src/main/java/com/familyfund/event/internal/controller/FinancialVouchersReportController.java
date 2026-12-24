@@ -44,7 +44,7 @@ public class FinancialVouchersReportController {
      * @param size        page size, capped at {@value #MAX_PAGE_SIZE}
      */
     @GetMapping("/financial-vouchers")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN') or (#eventId != null and @eventSecurity.hasContextualReadRole(#eventId, 'EventTreasurer', 'HeadOfOrganizer'))")
     public ResponseEntity<ApiResponse<FinancialVouchersReportResponse>> getFinancialVouchers(
             @RequestParam(name = "eventId", required = false) String eventId,
             @RequestParam(name = "voucherType", required = false) String voucherType,
@@ -65,7 +65,7 @@ public class FinancialVouchersReportController {
      * @param format {@code xlsx} (mặc định) | {@code csv} | {@code pdf}
      */
     @GetMapping("/financial-vouchers/export")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN') or (#eventId != null and @eventSecurity.hasContextualReadRole(#eventId, 'EventTreasurer', 'HeadOfOrganizer'))")
     public ResponseEntity<byte[]> exportFinancialVouchers(
             @RequestParam(name = "eventId", required = false) String eventId,
             @RequestParam(name = "voucherType", required = false) String voucherType,
