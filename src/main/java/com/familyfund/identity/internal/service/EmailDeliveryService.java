@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
@@ -51,9 +52,12 @@ public class EmailDeliveryService {
     private boolean allowLogFallback = true;
 
     public String sendRegistrationOtpEmail(String recipientEmail, String otpCode, long ttlMinutes, String purpose) {
-        String subject = "[Gia Tộc Việt Nam] Mã OTP xác thực đăng ký tài khoản";
-        String textBody = buildPlainTextBody(otpCode, ttlMinutes);
-        String htmlBody = buildHtmlBody(otpCode, ttlMinutes);
+        boolean english = "en".equalsIgnoreCase(LocaleContextHolder.getLocale().getLanguage());
+        String subject = english
+                ? "[Gia Toc Viet Nam] Account Registration OTP Verification Code"
+                : "[Gia Tộc Việt Nam] Mã OTP xác thực đăng ký tài khoản";
+        String textBody = buildPlainTextBody(otpCode, ttlMinutes, english);
+        String htmlBody = buildHtmlBody(otpCode, ttlMinutes, english);
 
         String mode = mailProvider == null ? "auto" : mailProvider.trim().toLowerCase();
         boolean hasResend = resendApiKey != null && !resendApiKey.isBlank();
@@ -166,7 +170,14 @@ public class EmailDeliveryService {
         return sb.toString();
     }
 
-    private static String buildPlainTextBody(String otpCode, long ttlMinutes) {
+    private static String buildPlainTextBody(String otpCode, long ttlMinutes, boolean english) {
+        if (english) {
+            return "Hello,\n\n"
+                    + "Your OTP code to verify your email for Gia Toc Viet Nam account registration is: " + otpCode + "\n"
+                    + "This code expires in " + ttlMinutes + " minutes. Never share this code with anyone.\n\n"
+                    + "If you did not request this, please ignore this email.\n\n"
+                    + "Best regards,\nGenealogy & Clan Fund Management System";
+        }
         return "Xin chào,\n\n"
                 + "Mã OTP xác thực email đăng ký tài khoản Gia Tộc Việt Nam của bạn là: " + otpCode + "\n"
                 + "Mã có hiệu lực trong " + ttlMinutes + " phút. Tuyệt đối không chia sẻ mã này cho bất kỳ ai.\n\n"
@@ -174,7 +185,41 @@ public class EmailDeliveryService {
                 + "Trân trọng,\nHệ thống Quản trị Gia Phả & Quỹ Dòng Họ";
     }
 
-    private static String buildHtmlBody(String otpCode, long ttlMinutes) {
+    private static String buildHtmlBody(String otpCode, long ttlMinutes, boolean english) {
+        if (english) {
+            return """
+                    <!DOCTYPE html>
+                    <html lang="en">
+                    <body style="margin:0;padding:24px;background-color:#FAF9F6;font-family:'Segoe UI',Arial,sans-serif;color:#1C1C1A;">
+                      <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E6DED5;border-radius:14px;overflow:hidden;">
+                        <div style="background:#8B1E1E;padding:20px 24px;color:#FFFFFF;">
+                          <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#F3D9A4;font-weight:600;">Gia Toc Viet Nam</div>
+                          <h1 style="margin:6px 0 0;font-size:20px;font-weight:700;">Verify Your Registration Email</h1>
+                        </div>
+                        <div style="padding:24px;">
+                          <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Hello,</p>
+                          <p style="margin:0 0 18px;font-size:14px;line-height:1.6;">
+                            Please enter the 6-digit OTP code below to complete email verification for your account registration:
+                          </p>
+                          <div style="text-align:center;margin:20px 0;">
+                            <div style="display:inline-block;padding:14px 28px;background:#FDF7F2;border:1.5px dashed #8B1E1E;border-radius:12px;font-size:30px;font-weight:800;letter-spacing:8px;color:#8B1E1E;font-family:Consolas,'Courier New',monospace;">
+                              %s
+                            </div>
+                          </div>
+                          <p style="margin:0 0 10px;font-size:13px;color:#54433E;line-height:1.55;">
+                            • This code expires in <strong>%d minutes</strong>.<br/>
+                            • Never <strong>share</strong> this code with anyone.<br/>
+                            • If you did not request registration, please ignore this email.
+                          </p>
+                        </div>
+                        <div style="padding:14px 24px;background:#F7F3EE;border-top:1px solid #EAE2D9;font-size:12px;color:#6E5D57;text-align:center;">
+                          Genealogy &amp; Clan Fund Management System — Automated email, please do not reply.
+                        </div>
+                      </div>
+                    </body>
+                    </html>
+                    """.formatted(otpCode, ttlMinutes);
+        }
         return """
                 <!DOCTYPE html>
                 <html lang="vi">

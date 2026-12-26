@@ -1,6 +1,7 @@
 package com.familyfund.core.export;
 
 import com.familyfund.core.exception.BadRequestException;
+import com.familyfund.core.i18n.BackendMessageTranslator;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
 import com.lowagie.text.PageSize;
@@ -25,6 +26,8 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.awt.Color;
@@ -70,6 +73,18 @@ public class TabularReportExporter {
     /** Trần số cột mà PDF còn đọc được trên A4 ngang; vượt ngưỡng này vẫn render nhưng cột sẽ hẹp. */
     private static final int LANDSCAPE_THRESHOLD = 8;
 
+    private final BackendMessageTranslator translator;
+
+    /** No-arg constructor retained for unit tests calling {@code new TabularReportExporter()}. */
+    public TabularReportExporter() {
+        this(null);
+    }
+
+    @Autowired
+    public TabularReportExporter(BackendMessageTranslator translator) {
+        this.translator = translator;
+    }
+
     /**
      * @param document báo cáo cần render
      * @param format   {@code xlsx} | {@code csv} | {@code pdf} (không phân biệt hoa thường, mặc định {@code xlsx})
@@ -78,13 +93,57 @@ public class TabularReportExporter {
      */
     public ExportFile render(ReportDocument document, String format) {
         String normalized = normalizeFormat(format);
-        String filename = document.fileBaseName() + "-" + STAMP_FMT.format(Instant.now()) + "." + normalized;
+        ReportDocument effective = localizeDocument(document);
+        String filename = effective.fileBaseName() + "-" + STAMP_FMT.format(Instant.now()) + "." + normalized;
         byte[] content = switch (normalized) {
-            case FORMAT_CSV -> toCsv(document);
-            case FORMAT_PDF -> toPdf(document);
-            default -> toXlsx(document);
+            case FORMAT_CSV -> toCsv(effective);
+            case FORMAT_PDF -> toPdf(effective);
+            default -> toXlsx(effective);
         };
         return new ExportFile(content, filename, contentTypeOf(normalized));
+    }
+
+    private ReportDocument localizeDocument(ReportDocument document) {
+        if (document == null || translator == null) {
+            return document;
+        }
+        Locale locale = LocaleContextHolder.getLocale();
+        if (!translator.isEnglish(locale)) {
+            return document;
+        }
+        String title = translator.translate(document.title(), locale);
+        List<String> metaLines = document.metaLines().stream()
+                .map(line -> translator.translate(line, locale))
+                .toList();
+        List<ReportSection> sections = document.sections().stream()
+                .map(section -> localizeSection(section, locale))
+                .toList();
+        return new ReportDocument(document.fileBaseName(), title, metaLines, sections);
+    }
+
+    private ReportSection localizeSection(ReportSection section, Locale locale) {
+        String heading = section.heading() == null ? null : translator.translate(section.heading(), locale);
+        List<ReportColumn> columns = section.columns().stream()
+                .map(col -> new ReportColumn(translator.translate(col.header(), locale), col.weight(), col.kind()))
+                .toList();
+        List<List<ReportCell>> rows = section.rows().stream()
+                .map(row -> localizeRow(row, locale))
+                .toList();
+        List<ReportCell> totals = section.totalsRow() == null
+                ? null
+                : localizeRow(section.totalsRow(), locale);
+        return new ReportSection(heading, columns, rows, totals);
+    }
+
+    private List<ReportCell> localizeRow(List<ReportCell> row, Locale locale) {
+        return row.stream()
+                .map(cell -> {
+                    if (cell.kind() == CellKind.TEXT && cell.value() instanceof String text) {
+                        return new ReportCell(translator.translate(text, locale), cell.kind());
+                    }
+                    return cell;
+                })
+                .toList();
     }
 
     public static String normalizeFormat(String format) {
