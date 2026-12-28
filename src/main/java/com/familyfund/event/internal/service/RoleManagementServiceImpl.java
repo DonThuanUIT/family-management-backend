@@ -38,11 +38,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class RoleManagementServiceImpl implements RoleManagementService {
+
+    private static final List<String> ROLE_AUDIT_ACTION_TYPES = List.of(
+            RoleActionType.ASSIGN.name(),
+            RoleActionType.REVOKE.name()
+    );
 
     private final AuditLogRepository auditLogRepository;
     private final EventRepository eventRepository;
@@ -343,27 +349,50 @@ public class RoleManagementServiceImpl implements RoleManagementService {
 
         List<AuditLog> logs;
         if (memberId != null && !memberId.isBlank()) {
-            logs = auditLogRepository.findByClanIdAndTargetMemberIdOrderByCreatedAtDesc(clanId, memberId.trim());
+            logs = auditLogRepository.findByClanIdAndTargetMemberIdAndActionTypeInOrderByCreatedAtDesc(
+                    clanId, memberId.trim(), ROLE_AUDIT_ACTION_TYPES);
         } else if (scopeType != null && !scopeType.isBlank() && scopeId != null && !scopeId.isBlank()) {
-            logs = auditLogRepository.findByClanIdAndScopeTypeAndScopeIdOrderByCreatedAtDesc(clanId, scopeType.trim().toUpperCase(), scopeId.trim());
+            logs = auditLogRepository.findByClanIdAndScopeTypeAndScopeIdAndActionTypeInOrderByCreatedAtDesc(
+                    clanId, scopeType.trim().toUpperCase(), scopeId.trim(), ROLE_AUDIT_ACTION_TYPES);
         } else {
-            logs = auditLogRepository.findByClanIdOrderByCreatedAtDesc(clanId);
+            logs = auditLogRepository.findByClanIdAndActionTypeInOrderByCreatedAtDesc(clanId, ROLE_AUDIT_ACTION_TYPES);
         }
+
+        Set<String> targetMemberIds = logs.stream()
+                .map(AuditLog::getTargetMemberId)
+                .filter(id -> id != null && !id.isBlank())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<String, MemberSummaryDto> memberSummaries = targetMemberIds.isEmpty()
+                ? Map.of()
+                : Optional.ofNullable(genealogyQueryService.findMemberSummaries(targetMemberIds)).orElse(Map.of());
+
+        Set<String> actorAccountIds = logs.stream()
+                .map(AuditLog::getActorAccountId)
+                .filter(id -> id != null && !id.isBlank())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<String, String> actorDisplayNames = actorAccountIds.isEmpty()
+                ? Map.of()
+                : Optional.ofNullable(identityRoleCommandService.findAccountDisplayNames(actorAccountIds)).orElse(Map.of());
 
         return logs.stream().map(logEntry -> {
             AssignableRoleCode code = AssignableRoleCode.fromCode(logEntry.getRoleCode());
             String roleDisplayName = code != null ? code.getDisplayName() : logEntry.getRoleCode();
 
-            String targetFullName = genealogyQueryService.findMemberSummary(logEntry.getTargetMemberId())
-                    .map(MemberSummaryDto::fullName)
-                    .orElse(logEntry.getTargetMemberId());
+            String actorAccountId = logEntry.getActorAccountId();
+            String actorFullName = actorAccountId != null
+                    ? actorDisplayNames.getOrDefault(actorAccountId, actorAccountId)
+                    : null;
+
+            String targetMemberId = logEntry.getTargetMemberId();
+            MemberSummaryDto targetSummary = targetMemberId != null ? memberSummaries.get(targetMemberId) : null;
+            String targetFullName = targetSummary != null ? targetSummary.fullName() : targetMemberId;
 
             return new AuditLogResponse(
                     logEntry.getAuditId(),
                     logEntry.getClanId(),
-                    logEntry.getActorAccountId(),
-                    logEntry.getActorAccountId(),
-                    logEntry.getTargetMemberId(),
+                    actorAccountId,
+                    actorFullName,
+                    targetMemberId,
                     targetFullName,
                     logEntry.getTargetAccountId(),
                     logEntry.getActionType(),

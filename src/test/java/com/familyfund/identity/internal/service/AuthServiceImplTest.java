@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Tag;
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.security.JwtTokenProvider;
 import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.ClanBankingInfoDto;
 import com.familyfund.genealogy.api.dto.MemberSummaryDto;
 import com.familyfund.identity.internal.dto.request.LoginRequest;
 import com.familyfund.identity.internal.dto.request.RefreshTokenRequest;
@@ -73,6 +74,9 @@ class AuthServiceImplTest {
 
         MemberSummaryDto member = new MemberSummaryDto("MEM_001", "Trần Hưng Đạo", "CLAN_TRAN", "BR_001");
         when(genealogyQueryService.findMemberSummary("MEM_001")).thenReturn(Optional.of(member));
+        when(genealogyQueryService.getClanBankingInfo("CLAN_TRAN")).thenReturn(Optional.of(
+                new ClanBankingInfoDto("CLAN_TRAN", "Dòng Họ Trần Nam Định", null, null, null, null, null, null, null, null, "compact2")
+        ));
 
         when(jwtTokenProvider.generateAccessToken(eq("ACC_001"), eq("CLAN_TRAN"), eq("MEM_001"), eq("Trần Hưng Đạo"), anySet()))
                 .thenReturn("access.jwt.token");
@@ -87,6 +91,7 @@ class AuthServiceImplTest {
         assertThat(response.refreshToken()).isEqualTo("refresh.jwt.token");
         assertThat(response.accountId()).isEqualTo("ACC_001");
         assertThat(response.clanId()).isEqualTo("CLAN_TRAN");
+        assertThat(response.clanName()).isEqualTo("Dòng Họ Trần Nam Định");
         assertThat(response.roles()).containsExactly("ROLE_CLAN_HEAD");
         assertThat(response.fullName()).isEqualTo("Trần Hưng Đạo");
     }

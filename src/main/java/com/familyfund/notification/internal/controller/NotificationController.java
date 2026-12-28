@@ -1,6 +1,7 @@
 package com.familyfund.notification.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
+import com.familyfund.core.dto.PageResponse;
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.notification.api.NotificationCategory;
 import com.familyfund.notification.api.NotificationService;
@@ -53,7 +54,7 @@ public class NotificationController {
      * @param isRead   optional read-state filter ({@code false} = unread only)
      */
     @GetMapping
-    public ResponseEntity<ApiResponse<Page<NotificationResponse>>> list(
+    public ResponseEntity<ApiResponse<PageResponse<NotificationResponse>>> list(
             @RequestParam(name = "category", required = false) String category,
             @RequestParam(name = "isRead", required = false) Boolean isRead,
             @RequestParam(name = "page", required = false, defaultValue = "0") int page,
@@ -61,7 +62,7 @@ public class NotificationController {
         Page<NotificationResponse> result = notificationService.findMyNotifications(
                 parseCategory(category), isRead,
                 PageRequest.of(normalizePage(page), normalizeSize(size), Sort.by(Sort.Direction.DESC, "createdAt")));
-        return ResponseEntity.ok(ApiResponse.success(result, "Lấy danh sách thông báo thành công"));
+        return ResponseEntity.ok(ApiResponse.success(PageResponse.from(result), "Lấy danh sách thông báo thành công"));
     }
 
     /** Unread badge of the caller's inbox: total plus one counter per category. */

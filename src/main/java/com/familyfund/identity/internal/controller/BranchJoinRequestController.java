@@ -1,6 +1,7 @@
 package com.familyfund.identity.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
+import com.familyfund.core.dto.PageResponse;
 import com.familyfund.identity.api.BranchJoinRequestService;
 import com.familyfund.identity.api.dto.ApproveJoinRequest;
 import com.familyfund.identity.api.dto.JoinRequestResponse;
@@ -41,14 +42,14 @@ public class BranchJoinRequestController {
      */
     @GetMapping
     @PreAuthorize("hasAnyRole('CLAN_HEAD', 'BRANCH_HEAD', 'ADMIN')")
-    public ResponseEntity<ApiResponse<Page<JoinRequestResponse>>> getJoinRequests(
+    public ResponseEntity<ApiResponse<PageResponse<JoinRequestResponse>>> getJoinRequests(
             @RequestParam(required = false) JoinRequestApprovalStatus status,
             @RequestParam(required = false) String branchId,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
             Authentication authentication
     ) {
         Page<JoinRequestResponse> page = branchJoinRequestService.getJoinRequests(status, branchId, pageable, authentication);
-        return ResponseEntity.ok(ApiResponse.success(page, "Lấy danh sách yêu cầu gia nhập thành công"));
+        return ResponseEntity.ok(ApiResponse.success(PageResponse.from(page), "Lấy danh sách yêu cầu gia nhập thành công"));
     }
 
     /**

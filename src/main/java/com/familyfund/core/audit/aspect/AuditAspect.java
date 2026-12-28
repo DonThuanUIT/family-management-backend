@@ -80,8 +80,16 @@ public class AuditAspect {
         Method method = signature.getMethod();
         Object[] args = joinPoint.getArgs();
 
-        // 1. Resolve pre-execution entity ID if possible
-        String entityId = resolveEntityId(audited.entityId(), method, args, null);
+        // 1. Resolve pre-execution entity ID if possible (skip SpEL expressions referencing #result)
+        String entityId = referencesResult(audited.entityId())
+                ? null
+                : resolveEntityId(audited.entityId(), method, args, null);
+        if ((entityId == null || entityId.isBlank())
+                && entityType == AuditEntityType.CLAN
+                && clanId != null
+                && !clanId.isBlank()) {
+            entityId = clanId;
+        }
 
         // 2. Pre-execution snapshot
         Map<String, Object> oldValue = null;
@@ -167,8 +175,12 @@ public class AuditAspect {
         }
     }
 
+    private boolean referencesResult(String spelExpression) {
+        return spelExpression != null && spelExpression.contains("#result");
+    }
+
     private String resolveEntityId(String spelExpression, Method method, Object[] args, Object result) {
-        if (spelExpression != null && !spelExpression.isBlank()) {
+        if (spelExpression != null && !spelExpression.isBlank() && (result != null || !referencesResult(spelExpression))) {
             try {
                 EvaluationContext context = new StandardEvaluationContext();
                 String[] paramNames = parameterNameDiscoverer.getParameterNames(method);

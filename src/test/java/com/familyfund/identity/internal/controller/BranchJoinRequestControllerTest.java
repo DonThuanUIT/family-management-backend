@@ -102,7 +102,11 @@ class BranchJoinRequestControllerTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.content[0].requestId").value("REQ_001"))
                 .andExpect(jsonPath("$.data.content[0].fullName").value("Nguyễn Văn A"))
-                .andExpect(jsonPath("$.data.content[0].targetBranchName").value("Chi Gốc"));
+                .andExpect(jsonPath("$.data.content[0].targetBranchName").value("Chi Gốc"))
+                .andExpect(jsonPath("$.data.number").value(0))
+                .andExpect(jsonPath("$.data.size").value(10))
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.totalPages").value(1));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.familyfund.identity.internal.service;
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.security.JwtTokenProvider;
 import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.ClanBankingInfoDto;
 import com.familyfund.genealogy.api.dto.MemberSummaryDto;
 import com.familyfund.identity.internal.dto.request.LoginRequest;
 import com.familyfund.identity.internal.dto.request.RefreshTokenRequest;
@@ -144,6 +145,12 @@ public class AuthServiceImpl implements AuthService {
                 .collect(Collectors.toSet());
 
         String clanId = member != null ? member.clanId() : null;
+        String clanName = (clanId != null && !clanId.isBlank())
+                ? Optional.ofNullable(genealogyQueryService.getClanBankingInfo(clanId))
+                        .flatMap(opt -> opt)
+                        .map(ClanBankingInfoDto::clanName)
+                        .orElse(null)
+                : null;
         String memberId = member != null ? member.memberId() : userAccount.getMemberId();
         String fullName = member != null
                 ? member.fullName()
@@ -175,7 +182,8 @@ public class AuthServiceImpl implements AuthService {
                 fullName,
                 clanId,
                 memberId,
-                roles
+                roles,
+                clanName
         );
     }
 }

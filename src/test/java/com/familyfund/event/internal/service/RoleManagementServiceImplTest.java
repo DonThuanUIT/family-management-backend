@@ -346,15 +346,20 @@ class RoleManagementServiceImplTest {
                     .createdAt(Instant.now())
                     .build();
 
-            when(auditLogRepository.findByClanIdOrderByCreatedAtDesc(CLAN_ID)).thenReturn(List.of(log1));
-            when(genealogyQueryService.findMemberSummary(MEMBER_ID))
-                    .thenReturn(Optional.of(new MemberSummaryDto(MEMBER_ID, "Nguyễn Văn A", CLAN_ID, BRANCH_ID)));
+            when(auditLogRepository.findByClanIdAndActionTypeInOrderByCreatedAtDesc(CLAN_ID, List.of("ASSIGN", "REVOKE")))
+                    .thenReturn(List.of(log1));
+            when(genealogyQueryService.findMemberSummaries(Set.of(MEMBER_ID)))
+                    .thenReturn(Map.of(MEMBER_ID, new MemberSummaryDto(MEMBER_ID, "Nguyễn Văn A", CLAN_ID, BRANCH_ID)));
+            when(identityRoleCommandService.findAccountDisplayNames(Set.of(ACTOR_ACCOUNT_ID)))
+                    .thenReturn(Map.of(ACTOR_ACCOUNT_ID, "Nguyễn Trọng Hoàng"));
 
             List<AuditLogResponse> logs = roleManagementService.getAuditLogs(null, null, null);
 
             assertEquals(1, logs.size());
             assertEquals("AUD_1", logs.get(0).auditId());
+            assertEquals("Nguyễn Trọng Hoàng", logs.get(0).actorFullName());
             assertEquals("Nguyễn Văn A", logs.get(0).targetFullName());
+            verify(genealogyQueryService, never()).findMemberSummary(anyString());
         }
 
         @Test

@@ -5,6 +5,7 @@ import com.familyfund.core.exception.DuplicateResourceException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.ClanBankingInfoDto;
 import com.familyfund.genealogy.api.dto.MemberProfileDetailsDto;
 import com.familyfund.identity.internal.dto.request.ChangePasswordRequest;
 import com.familyfund.identity.internal.dto.request.UpdateContactProfileRequest;
@@ -122,10 +123,19 @@ public class ProfileServiceImpl implements ProfileService {
             memberProfile = genealogyQueryService.findMemberProfileDetails(account.getMemberId());
         }
 
+        String clanId = memberProfile.map(MemberProfileDetailsDto::clanId).orElse(null);
+        String clanName = (clanId != null && !clanId.isBlank())
+                ? Optional.ofNullable(genealogyQueryService.getClanBankingInfo(clanId))
+                        .flatMap(opt -> opt)
+                        .map(ClanBankingInfoDto::clanName)
+                        .orElse(null)
+                : null;
+
         return UserProfileResponse.builder()
                 .accountId(account.getAccountId())
                 .memberId(account.getMemberId())
-                .clanId(memberProfile.map(MemberProfileDetailsDto::clanId).orElse(null))
+                .clanId(clanId)
+                .clanName(clanName)
                 .accountStatus(account.getAccountStatus() != null ? account.getAccountStatus().name() : null)
                 .roles(roleNames)
                 .phoneNumber(account.getPhoneNumber())

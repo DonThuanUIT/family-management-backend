@@ -16,6 +16,22 @@ public record AuthTokenResponse(
         String fullName,
         String clanId,
         String memberId,
-        Set<String> roles
+        Set<String> roles,
+        String clanName
 ) {
+    public AuthTokenResponse(
+            String accessToken,
+            String refreshToken,
+            String tokenType,
+            long expiresIn,
+            String accountId,
+            String phoneNumber,
+            String email,
+            String fullName,
+            String clanId,
+            String memberId,
+            Set<String> roles
+    ) {
+        this(accessToken, refreshToken, tokenType, expiresIn, accountId, phoneNumber, email, fullName, clanId, memberId, roles, null);
+    }
 }
