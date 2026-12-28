@@ -98,7 +98,10 @@ class NotificationControllerTest {
                 .andExpect(jsonPath("$.data.content[0].notificationId").value(NOTIFICATION_ID))
                 .andExpect(jsonPath("$.data.content[0].category").value("Task"))
                 .andExpect(jsonPath("$.data.content[0].isRead").value(false))
-                .andExpect(jsonPath("$.data.totalElements").value(1));
+                .andExpect(jsonPath("$.data.number").value(0))
+                .andExpect(jsonPath("$.data.size").value(20))
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.totalPages").value(1));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
         verify(notificationService).findMyNotifications(isNull(), isNull(), captor.capture());

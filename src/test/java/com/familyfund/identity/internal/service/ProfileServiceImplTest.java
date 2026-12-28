@@ -7,6 +7,7 @@ import com.familyfund.core.exception.DuplicateResourceException;
 import com.familyfund.core.exception.ResourceNotFoundException;
 import com.familyfund.core.security.CurrentUserProvider;
 import com.familyfund.genealogy.api.GenealogyQueryService;
+import com.familyfund.genealogy.api.dto.ClanBankingInfoDto;
 import com.familyfund.genealogy.api.dto.MemberProfileDetailsDto;
 import com.familyfund.identity.internal.dto.request.ChangePasswordRequest;
 import com.familyfund.identity.internal.dto.request.UpdateContactProfileRequest;
@@ -87,11 +88,16 @@ class ProfileServiceImplTest {
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of("ACC_001"));
         when(userAccountRepository.findById("ACC_001")).thenReturn(Optional.of(testAccount));
         when(genealogyQueryService.findMemberProfileDetails("MEM_001")).thenReturn(Optional.of(testDemographic));
+        when(genealogyQueryService.getClanBankingInfo("CLAN_DEFAULT")).thenReturn(Optional.of(
+                new ClanBankingInfoDto("CLAN_DEFAULT", "Dòng Họ Lê Việt Nam", null, null, null, null, null, null, null, null, "compact2")
+        ));
 
         UserProfileResponse response = profileService.getMyProfile();
 
         assertThat(response).isNotNull();
         assertThat(response.accountId()).isEqualTo("ACC_001");
+        assertThat(response.clanId()).isEqualTo("CLAN_DEFAULT");
+        assertThat(response.clanName()).isEqualTo("Dòng Họ Lê Việt Nam");
         assertThat(response.phoneNumber()).isEqualTo("0912345678");
         assertThat(response.email()).isEqualTo("tuan.le@familyfund.vn");
         assertThat(response.address()).isEqualTo("Hà Đông, Hà Nội");

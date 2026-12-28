@@ -2,6 +2,11 @@ spring:
   application:
     name: familyfund-api
   servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force-request: true
+      force-response: false
     multipart:
       max-file-size: 10MB
       max-request-size: 12MB

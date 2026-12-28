@@ -1,6 +1,7 @@
 package com.familyfund.event.internal.controller;
 
 import com.familyfund.core.dto.ApiResponse;
+import com.familyfund.core.dto.PageResponse;
 import com.familyfund.event.internal.dto.request.RegisterAttendeesRequest;
 import com.familyfund.event.internal.dto.request.RequestCancelRegistrationRequest;
 import com.familyfund.event.internal.dto.request.RequestModifyRegistrationRequest;
@@ -61,12 +62,12 @@ public class EventRegistrationController {
      */
     @GetMapping
     @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN') or @eventSecurity.hasContextualReadRole(#eventId, 'HeadOfOrganizer', 'OrganizerMember')")
-    public ResponseEntity<ApiResponse<Page<RegistrationResponse>>> listRegistrations(
+    public ResponseEntity<ApiResponse<PageResponse<RegistrationResponse>>> listRegistrations(
             @PathVariable String eventId,
             @PageableDefault(size = 20, sort = "registrationDate", direction = Sort.Direction.DESC) Pageable pageable
     ) {
         Page<RegistrationResponse> page = registrationService.listRegistrations(eventId, pageable);
-        return ResponseEntity.ok(ApiResponse.success(page));
+        return ResponseEntity.ok(ApiResponse.success(PageResponse.from(page)));
     }
 
     /**

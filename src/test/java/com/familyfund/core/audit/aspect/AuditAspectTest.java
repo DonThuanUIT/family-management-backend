@@ -41,11 +41,16 @@ class AuditAspectTest {
 
     private TestAuditedService proxy;
 
+    record CreatedBranchResult(String id) {}
+    record UpdatedClanResult(String clanId) {}
+
     interface TestAuditedService {
         String updateBranch(String branchId, String newName);
         String createBranch(String branchName);
+        CreatedBranchResult createBranchObject(String branchName);
         void deleteBranch(String branchId);
         void auditClanBanking(String clanId);
+        UpdatedClanResult updateCurrentClanBanking();
     }
 
     static class TestAuditedServiceImpl implements TestAuditedService {
@@ -62,6 +67,12 @@ class AuditAspectTest {
         }
 
         @Override
+        @Audited(action = AuditAction.CREATE, entityType = AuditEntityType.BRANCH, entityId = "#result.id", description = "Create branch object")
+        public CreatedBranchResult createBranchObject(String branchName) {
+            return new CreatedBranchResult("BR_OBJ_01");
+        }
+
+        @Override
         @Audited(action = AuditAction.DELETE, entityType = AuditEntityType.BRANCH, entityId = "#branchId", description = "Delete branch")
         public void deleteBranch(String branchId) {
             // delete
@@ -71,6 +82,12 @@ class AuditAspectTest {
         @Audited(action = AuditAction.UPDATE, entityType = AuditEntityType.CLAN, entityId = "#clanId", description = "Update clan")
         public void auditClanBanking(String clanId) {
             // no snapshot provider for CLAN
+        }
+
+        @Override
+        @Audited(action = AuditAction.UPDATE, entityType = AuditEntityType.CLAN, entityId = "#result.clanId", description = "Update clan banking")
+        public UpdatedClanResult updateCurrentClanBanking() {
+            return new UpdatedClanResult("CLAN_TEST");
         }
     }
 
@@ -216,5 +233,61 @@ class AuditAspectTest {
         proxy.auditClanBanking("CLAN_TEST");
 
         verify(auditLogWriter, never()).writeLog(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Should resolve nested #result.id expression after execution without pre-execution failure")
+    void shouldResolveNestedResultExpressionPostExecution() {
+        Map<String, Object> createdState = Map.of("branchId", "BR_OBJ_01", "branchName", "Chi mới");
+        when(snapshotProvider.snapshot("BR_OBJ_01", "CLAN_TEST")).thenReturn(Optional.of(createdState));
+
+        CreatedBranchResult result = proxy.createBranchObject("Chi mới");
+
+        assertEquals("BR_OBJ_01", result.id());
+        verify(auditLogWriter).writeLog(
+                eq("CLAN_TEST"),
+                eq("ACC_ACTOR_01"),
+                eq(AuditAction.CREATE),
+                eq(AuditEntityType.BRANCH),
+                eq("BR_OBJ_01"),
+                isNull(),
+                isNull(),
+                eq(createdState),
+                any(),
+                eq("Create branch object")
+        );
+    }
+
+    @Test
+    @DisplayName("Should resolve tenant clanId pre-execution for CLAN updates using #result.clanId")
+    void shouldCapturePreAndPostSnapshotsForClanUpdateWithResultExpression() {
+        AuditSnapshotProvider clanSnapshotProvider = mock(AuditSnapshotProvider.class);
+        when(clanSnapshotProvider.supports()).thenReturn(AuditEntityType.CLAN);
+        Map<String, Object> preState = Map.of("clanId", "CLAN_TEST", "bankAccountNumber", "111");
+        Map<String, Object> postState = Map.of("clanId", "CLAN_TEST", "bankAccountNumber", "222");
+        when(clanSnapshotProvider.snapshot("CLAN_TEST", "CLAN_TEST"))
+                .thenReturn(Optional.of(preState))
+                .thenReturn(Optional.of(postState));
+
+        AuditAspect aspect = new AuditAspect(List.of(clanSnapshotProvider), auditLogWriter, currentUserProvider);
+        AspectJProxyFactory factory = new AspectJProxyFactory(new TestAuditedServiceImpl());
+        factory.addAspect(aspect);
+        TestAuditedService clanProxy = factory.getProxy();
+
+        UpdatedClanResult result = clanProxy.updateCurrentClanBanking();
+
+        assertEquals("CLAN_TEST", result.clanId());
+        verify(auditLogWriter).writeLog(
+                eq("CLAN_TEST"),
+                eq("ACC_ACTOR_01"),
+                eq(AuditAction.UPDATE),
+                eq(AuditEntityType.CLAN),
+                eq("CLAN_TEST"),
+                isNull(),
+                eq(preState),
+                eq(postState),
+                any(),
+                eq("Update clan banking")
+        );
     }
 }

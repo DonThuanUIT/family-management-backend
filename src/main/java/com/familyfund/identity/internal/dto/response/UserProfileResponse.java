@@ -14,6 +14,7 @@ public record UserProfileResponse(
         String accountId,
         String memberId,
         String clanId,
+        String clanName,
         String accountStatus,
         Set<String> roles,
 

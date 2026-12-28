@@ -1,5 +1,7 @@
 package com.familyfund.contribution.internal.service;
 
+import com.familyfund.contribution.api.dto.ConversionMethod;
+import com.familyfund.contribution.api.dto.PaymentMethod;
 import com.familyfund.contribution.internal.dto.response.ElectronicReceiptResponse;
 import com.familyfund.contribution.internal.dto.response.InKindElectronicReceiptResponse;
 import com.familyfund.contribution.internal.dto.response.MemberAllocationResponse;
@@ -9,6 +11,7 @@ import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
@@ -41,7 +44,47 @@ public class ReceiptPdfService {
         }
     }
 
+    private boolean isEnglishRequest() {
+        var localeContext = LocaleContextHolder.getLocaleContext();
+        if (localeContext == null || localeContext.getLocale() == null) {
+            return false; // Default Vietnamese to match LocaleConfig.VIETNAMESE
+        }
+        return "en".equalsIgnoreCase(localeContext.getLocale().getLanguage());
+    }
+
+    private String formatPaymentMethodLabel(PaymentMethod paymentMethod, boolean english) {
+        if (paymentMethod == null) {
+            return english ? "Cash" : "Tiền mặt";
+        }
+        if (english) {
+            return paymentMethod.name();
+        }
+        return switch (paymentMethod) {
+            case Cash -> "Tiền mặt";
+            case BankTransfer -> "Chuyển khoản";
+        };
+    }
+
+    private String formatConversionMethodLabel(ConversionMethod conversionMethod, boolean english) {
+        if (conversionMethod == null) {
+            return "N/A";
+        }
+        if (english) {
+            return conversionMethod.name();
+        }
+        return switch (conversionMethod) {
+            case BtcBenchmark -> "Định mức BTC";
+            case Invoice -> "Hóa đơn";
+            case Agreement -> "Thỏa thuận";
+        };
+    }
+
     public byte[] generateCashReceiptPdf(ElectronicReceiptResponse receipt, String clanName) {
+        boolean english = isEnglishRequest();
+        String methodLabel = formatPaymentMethodLabel(receipt.paymentMethod(), english);
+        String category = english
+                ? "Cash / Bank Transfer (" + methodLabel + ")"
+                : "Tiền mặt / Chuyển khoản (" + methodLabel + ")";
         return buildReceiptPdf(
                 receipt.receiptNumber(),
                 clanName,
@@ -49,22 +92,24 @@ public class ReceiptPdfService {
                 receipt.payerMemberName(),
                 receipt.payerMemberId(),
                 receipt.receiverAccountId(),
-                "Cash / Bank Transfer (" + (receipt.paymentMethod() != null ? receipt.paymentMethod().name() : "Cash") + ")",
+                category,
                 receipt.amount(),
                 receipt.amountInWords(),
                 null, // No in-kind details
                 receipt.contributionDate(),
-                receipt.allocations()
+                receipt.allocations(),
+                english
         );
     }
 
     public byte[] generateInKindReceiptPdf(InKindElectronicReceiptResponse receipt, String clanName) {
-        String inKindDesc = String.format("%s - %s %s (Converted: %s)",
-                receipt.itemName(),
-                receipt.quantity() != null ? receipt.quantity().stripTrailingZeros().toPlainString() : "1",
-                receipt.unit() != null ? receipt.unit() : "item(s)",
-                receipt.conversionMethod() != null ? receipt.conversionMethod().name() : "N/A"
-        );
+        boolean english = isEnglishRequest();
+        String qty = receipt.quantity() != null ? receipt.quantity().stripTrailingZeros().toPlainString() : "1";
+        String unit = receipt.unit() != null ? receipt.unit() : (english ? "item(s)" : "đơn vị");
+        String conversionLabel = formatConversionMethodLabel(receipt.conversionMethod(), english);
+        String inKindDesc = english
+                ? String.format("%s - %s %s (Converted: %s)", receipt.itemName(), qty, unit, conversionLabel)
+                : String.format("%s - %s %s (Quy đổi: %s)", receipt.itemName(), qty, unit, conversionLabel);
 
         return buildReceiptPdf(
                 receipt.receiptNumber(),
@@ -73,12 +118,13 @@ public class ReceiptPdfService {
                 receipt.payerMemberName(),
                 receipt.payerMemberId(),
                 receipt.receiverAccountId(),
-                "In-Kind Contribution",
+                english ? "In-Kind Contribution" : "Đóng góp hiện vật",
                 receipt.convertedMonetaryValue(),
                 receipt.convertedMonetaryValueInWords(),
                 inKindDesc,
                 receipt.contributionDate(),
-                receipt.allocations()
+                receipt.allocations(),
+                english
         );
     }
 
@@ -94,7 +140,8 @@ public class ReceiptPdfService {
             String amountInWords,
             String inKindDetails,
             Instant contributionDate,
-            List<MemberAllocationResponse> allocations
+            List<MemberAllocationResponse> allocations,
+            boolean english
     ) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Document document = new Document(PageSize.A5, 30, 30, 25, 25);
@@ -111,25 +158,38 @@ public class ReceiptPdfService {
             Font italicFont = new Font(baseFont, 8, Font.ITALIC, Color.GRAY);
 
             // Clan Header
-            String displayClan = (clanName != null && !clanName.isBlank()) ? clanName.toUpperCase() : "FAMILY CLAN MANAGEMENT";
+            String displayClan = (clanName != null && !clanName.isBlank())
+                    ? clanName.toUpperCase()
+                    : (english ? "FAMILY CLAN MANAGEMENT" : "QUẢN LÝ DÒNG HỌ");
             Paragraph clanHeader = new Paragraph(displayClan, titleFont);
             clanHeader.setAlignment(Element.ALIGN_CENTER);
             document.add(clanHeader);
 
-            Paragraph nationalMotto = new Paragraph("FAMILY CLAN & COMMUNITY FUND\nTransparency - Integrity - Solidarity", subTitleFont);
+            Paragraph nationalMotto = new Paragraph(
+                    english
+                            ? "FAMILY CLAN & COMMUNITY FUND\nTransparency - Integrity - Solidarity"
+                            : "QUỸ DÒNG HỌ & CỘNG ĐỒNG\nMinh bạch - Chính trực - Đoàn kết",
+                    subTitleFont
+            );
             nationalMotto.setAlignment(Element.ALIGN_CENTER);
             document.add(nationalMotto);
 
             document.add(new Paragraph("----------------------------------------", subTitleFont));
 
             // Receipt Title
-            Paragraph receiptTitle = new Paragraph("ELECTRONIC RECEIPT", titleFont);
+            Paragraph receiptTitle = new Paragraph(
+                    english ? "ELECTRONIC RECEIPT" : "PHIẾU THU ĐIỆN TỬ",
+                    titleFont
+            );
             receiptTitle.setAlignment(Element.ALIGN_CENTER);
             receiptTitle.setSpacingBefore(5);
             receiptTitle.setSpacingAfter(3);
             document.add(receiptTitle);
 
-            Paragraph codePara = new Paragraph("Receipt No: " + receiptNumber, boldFont);
+            Paragraph codePara = new Paragraph(
+                    (english ? "Receipt No: " : "Số phiếu: ") + receiptNumber,
+                    boldFont
+            );
             codePara.setAlignment(Element.ALIGN_CENTER);
             codePara.setSpacingAfter(10);
             document.add(codePara);
@@ -139,27 +199,81 @@ public class ReceiptPdfService {
             table.setWidthPercentage(100);
             table.setWidths(new float[]{35f, 65f});
 
-            addTableRow(table, "Event:", eventName != null ? eventName : "General Event", boldFont, regularFont);
-            addTableRow(table, "Contributor / Payer:", (payerName != null ? payerName : "N/A") + " (ID: " + payerMemberId + ")", boldFont, regularFont);
-            addTableRow(table, "Contribution Form:", contributionCategory, boldFont, regularFont);
+            addTableRow(
+                    table,
+                    english ? "Event:" : "Sự kiện:",
+                    eventName != null ? eventName : (english ? "General Event" : "Sự kiện chung"),
+                    boldFont,
+                    regularFont
+            );
+            addTableRow(
+                    table,
+                    english ? "Contributor / Payer:" : "Người đóng góp:",
+                    (payerName != null ? payerName : "N/A")
+                            + (english ? " (ID: " : " (Mã: ")
+                            + payerMemberId
+                            + ")",
+                    boldFont,
+                    regularFont
+            );
+            addTableRow(
+                    table,
+                    english ? "Contribution Form:" : "Hình thức đóng góp:",
+                    contributionCategory,
+                    boldFont,
+                    regularFont
+            );
 
             if (inKindDetails != null) {
-                addTableRow(table, "In-Kind Details:", inKindDetails, boldFont, regularFont);
+                addTableRow(
+                        table,
+                        english ? "In-Kind Details:" : "Chi tiết hiện vật:",
+                        inKindDetails,
+                        boldFont,
+                        regularFont
+                );
             }
 
             String formattedAmount = (amount != null ? currencyFormatter.format(amount) : "0") + " VND";
-            addTableRow(table, "Contribution Value:", formattedAmount, boldFont, boldFont);
-            addTableRow(table, "In Words:", amountInWords != null ? amountInWords : "N/A", boldFont, regularFont);
+            addTableRow(
+                    table,
+                    english ? "Contribution Value:" : "Giá trị đóng góp:",
+                    formattedAmount,
+                    boldFont,
+                    boldFont
+            );
+            addTableRow(
+                    table,
+                    english ? "In Words:" : "Bằng chữ:",
+                    amountInWords != null ? amountInWords : "N/A",
+                    boldFont,
+                    regularFont
+            );
 
             String formattedDate = contributionDate != null ? DATE_FORMATTER.format(contributionDate) : "N/A";
-            addTableRow(table, "Recorded Date:", formattedDate, boldFont, regularFont);
-            addTableRow(table, "Received by (Treasurer):", receiverAccountId != null ? receiverAccountId : "System", boldFont, regularFont);
+            addTableRow(
+                    table,
+                    english ? "Recorded Date:" : "Ngày ghi nhận:",
+                    formattedDate,
+                    boldFont,
+                    regularFont
+            );
+            addTableRow(
+                    table,
+                    english ? "Received by (Treasurer):" : "Người thu (Thủ quỹ):",
+                    receiverAccountId != null ? receiverAccountId : (english ? "System" : "Hệ thống"),
+                    boldFont,
+                    regularFont
+            );
 
             document.add(table);
 
             // Allocations (if any)
             if (allocations != null && !allocations.isEmpty()) {
-                Paragraph allocTitle = new Paragraph("\nFamily Member Allocations:", sectionFont);
+                Paragraph allocTitle = new Paragraph(
+                        english ? "\nFamily Member Allocations:" : "\nPhân bổ cho thành viên gia đình:",
+                        sectionFont
+                );
                 allocTitle.setSpacingAfter(5);
                 document.add(allocTitle);
 
@@ -167,9 +281,9 @@ public class ReceiptPdfService {
                 allocTable.setWidthPercentage(100);
                 allocTable.setWidths(new float[]{30f, 40f, 30f});
 
-                addCellHeader(allocTable, "Member ID", boldFont);
-                addCellHeader(allocTable, "Full Name", boldFont);
-                addCellHeader(allocTable, "Allocated Amount", boldFont);
+                addCellHeader(allocTable, english ? "Member ID" : "Mã thành viên", boldFont);
+                addCellHeader(allocTable, english ? "Full Name" : "Họ và tên", boldFont);
+                addCellHeader(allocTable, english ? "Allocated Amount" : "Số tiền phân bổ", boldFont);
 
                 for (MemberAllocationResponse alloc : allocations) {
                     addCell(allocTable, alloc.memberId(), regularFont);
@@ -180,11 +294,19 @@ public class ReceiptPdfService {
             }
 
             // Signature block
-            Paragraph signPara = new Paragraph("\nIssued Date: " + DATE_FORMATTER.format(Instant.now()), italicFont);
+            Paragraph signPara = new Paragraph(
+                    (english ? "\nIssued Date: " : "\nNgày xuất phiếu: ") + DATE_FORMATTER.format(Instant.now()),
+                    italicFont
+            );
             signPara.setAlignment(Element.ALIGN_RIGHT);
             document.add(signPara);
 
-            Paragraph footerThanks = new Paragraph("\nThe Clan Management Board sincerely appreciates your generous contribution!", italicFont);
+            Paragraph footerThanks = new Paragraph(
+                    english
+                            ? "\nThe Clan Management Board sincerely appreciates your generous contribution!"
+                            : "\nBan Quản lý Dòng họ xin trân trọng cảm ơn tấm lòng đóng góp của Quý vị!",
+                    italicFont
+            );
             footerThanks.setAlignment(Element.ALIGN_CENTER);
             document.add(footerThanks);
 
