@@ -5,7 +5,8 @@ spring:
     encoding:
       charset: UTF-8
       enabled: true
-      force: true
+      force-request: true
+      force-response: false
     multipart:
       max-file-size: 10MB
       max-request-size: 12MB

@@ -12,14 +12,20 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.boot.servlet.filter.OrderedCharacterEncodingFilter;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.io.IOException;
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -141,5 +147,31 @@ class TenantFilterTest {
         tenantFilter.doFilter(request, response, filterChain);
 
         verify(request, never()).setCharacterEncoding(anyString());
+    }
+
+    @Test
+    @DisplayName("application.yaml forces UTF-8 only on requests so binary response Content-Type headers stay exact")
+    void testServletEncodingConfig_ForcesRequestsWithoutMutatingBinaryResponses() throws ServletException, IOException {
+        YamlPropertiesFactoryBean factory = new YamlPropertiesFactoryBean();
+        factory.setResources(new ClassPathResource("application.yaml"));
+        Properties props = factory.getObject();
+        assertNotNull(props);
+        assertEquals("UTF-8", props.getProperty("spring.servlet.encoding.charset"));
+        assertEquals("true", props.getProperty("spring.servlet.encoding.enabled"));
+        assertEquals("true", props.getProperty("spring.servlet.encoding.force-request"));
+        assertEquals("false", props.getProperty("spring.servlet.encoding.force-response"));
+        assertNull(props.getProperty("spring.servlet.encoding.force"));
+
+        OrderedCharacterEncodingFilter filter = new OrderedCharacterEncodingFilter();
+        filter.setEncoding(props.getProperty("spring.servlet.encoding.charset"));
+        filter.setForceRequestEncoding(Boolean.parseBoolean(props.getProperty("spring.servlet.encoding.force-request")));
+        filter.setForceResponseEncoding(Boolean.parseBoolean(props.getProperty("spring.servlet.encoding.force-response")));
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, (req, res) -> res.setContentType("application/pdf"));
+
+        assertEquals("UTF-8", request.getCharacterEncoding());
+        assertEquals("application/pdf", response.getContentType());
     }
 }
