@@ -100,7 +100,7 @@ public class AdvanceVoucherController {
     @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
     public ResponseEntity<ApiResponse<OverdueScanSummary>> scanOverdueVouchers() {
         String clanId = TenantContext.getClanId();
-        if (clanId == null || clanId.isBlank() || TenantContext.DEFAULT_CLAN_ID.equals(clanId.trim())) {
+        if (!TenantContext.hasScanScope(clanId)) {
             throw new BusinessRuleException(
                     "Thiếu ngữ cảnh dòng họ (X-Clan-Id) để quét phiếu tạm ứng quá hạn");
         }

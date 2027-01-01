@@ -124,7 +124,7 @@ class FinancialVouchersReportIntegrationTest {
         // ADV_3: open, deadline in the future (PendingSettlement).
         insertAdvance("ADV_70_1", "TSK_70_1", "2000000.00", "2026-03-01T02:00:00Z", "2026-03-10T02:00:00Z", "ChoGiaoTien");
         insertAdvance("ADV_70_2", "TSK_70_2", "1000000.00", "2026-03-02T02:00:00Z", "2026-03-05T02:00:00Z", "ChuaTatToan");
-        insertAdvance("ADV_70_3", "TSK_70_3", "500000.00", "2026-03-03T02:00:00Z", "2026-12-31T02:00:00Z", "ChuaTatToan");
+        insertAdvance("ADV_70_3", "TSK_70_3", "500000.00", "2026-03-03T02:00:00Z", Instant.now().plus(30, java.time.temporal.ChronoUnit.DAYS).toString(), "ChuaTatToan");
         // ADV_4: past deadline and NO settlement at all -> Overdue
         entityManager.createNativeQuery("""
                         INSERT INTO event_tasks (task_id, event_id, task_name, deadline, status, created_by)

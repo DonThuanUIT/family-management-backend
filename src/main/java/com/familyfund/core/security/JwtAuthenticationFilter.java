@@ -6,8 +6,9 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -28,7 +29,6 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     public static final String AUTHORIZATION_HEADER = "Authorization";
@@ -36,6 +36,37 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final SessionVersionVerifier sessionVersionVerifier;
+    private final ClanStatusVerifier clanStatusVerifier;
+
+    @Autowired
+    public JwtAuthenticationFilter(
+            JwtTokenProvider jwtTokenProvider,
+            SessionVersionVerifier sessionVersionVerifier,
+            ObjectProvider<ClanStatusVerifier> clanStatusVerifierProvider
+    ) {
+        this(
+                jwtTokenProvider,
+                sessionVersionVerifier,
+                clanStatusVerifierProvider != null ? clanStatusVerifierProvider.getIfAvailable() : null
+        );
+    }
+
+    public JwtAuthenticationFilter(
+            JwtTokenProvider jwtTokenProvider,
+            SessionVersionVerifier sessionVersionVerifier,
+            ClanStatusVerifier clanStatusVerifier
+    ) {
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.sessionVersionVerifier = sessionVersionVerifier;
+        this.clanStatusVerifier = clanStatusVerifier;
+    }
+
+    public JwtAuthenticationFilter(
+            JwtTokenProvider jwtTokenProvider,
+            SessionVersionVerifier sessionVersionVerifier
+    ) {
+        this(jwtTokenProvider, sessionVersionVerifier, (ClanStatusVerifier) null);
+    }
 
     @Override
     protected void doFilterInternal(
@@ -69,6 +100,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 // Task #9: Automatically synchronize active clan tenancy from JWT claims
                 String clanId = jwtTokenProvider.getClanId(jwt);
+                if (!roles.contains(SystemRoles.ADMIN)
+                        && StringUtils.hasText(clanId)
+                        && clanStatusVerifier != null
+                        && clanStatusVerifier.isSuspended(clanId)) {
+                    log.warn("Blocked request from suspended clan [{}] for account [{}]", clanId, accountId);
+                    SecurityContextHolder.clearContext();
+                    TenantContext.clear();
+                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write(
+                            "{\"success\":false,\"code\":\"CLAN_SUSPENDED\",\"message\":\"Dòng họ hiện đang bị tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên hệ thống.\",\"data\":null}");
+                    return;
+                }
                 // Keep baseline authentication/exception ordering. Only a successfully read clan
                 // claim upgrades the immutable principal with trusted tenant information.
                 UsernamePasswordAuthenticationToken scopedAuthentication =

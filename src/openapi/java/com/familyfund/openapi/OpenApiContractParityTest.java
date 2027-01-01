@@ -160,7 +160,7 @@ class OpenApiContractParityTest extends OpenApiGenerationTest {
                 {"clanName":"Synthetic Contract Clan","fullName":"Synthetic Creator",
                  "phoneNumber":"0900000199","password":"synthetic-only-password","gender":"Other"}
                 """;
-        var response = mvc.perform(post(path).contentType("application/json").content(request))
+        var response = mvc.perform(post(path).contentType("application/json").content(withCreatorOtp(request)))
                 .andExpect(status().isCreated()).andReturn().getResponse();
         var body = applicationMapper.readTree(response.getContentAsByteArray());
         assertTrue(body.path("success").asBoolean());
@@ -266,10 +266,24 @@ class OpenApiContractParityTest extends OpenApiGenerationTest {
                 "scope", "TEMP_TABLE_WITH_ACTUAL_COLUMN_NUMERIC_TYPE; NOT_BUSINESS_VALIDATION_OR_NEW_ROUNDING_POLICY"));
     }
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.familyfund.identity.internal.service.EmailDeliveryService mail;
+
+    private String withCreatorOtp(String json) throws Exception {
+        var body = (tools.jackson.databind.node.ObjectNode) applicationMapper.readTree(json);
+        String email = "creator" + body.path("phoneNumber").asText() + "@example.invalid";
+        var code = org.mockito.ArgumentCaptor.forClass(String.class);
+        context.getBean(com.familyfund.identity.internal.service.EmailOtpService.class)
+                .sendRegistrationOtp(email, "REGISTER_CREATOR");
+        org.mockito.Mockito.verify(mail).sendRegistrationOtpEmail(org.mockito.ArgumentMatchers.eq(email),
+                code.capture(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.eq("REGISTER_CREATOR"));
+        return applicationMapper.writeValueAsString(body.put("email", email).put("emailOtp", code.getValue()));
+    }
+
     private tools.jackson.databind.JsonNode r2Creator(String phone) throws Exception {
         var response = mvc.perform(post("/api/v1/auth/register-creator").contentType("application/json")
-                .content("{\"clanName\":\"Synthetic R2 Clan\",\"fullName\":\"Synthetic R2 Creator\","
-                        + "\"phoneNumber\":\"" + phone + "\",\"password\":\"synthetic-r2-password\",\"gender\":\"Other\"}"))
+                .content(withCreatorOtp("{\"clanName\":\"Synthetic R2 Clan\",\"fullName\":\"Synthetic R2 Creator\","
+                        + "\"phoneNumber\":\"" + phone + "\",\"password\":\"synthetic-r2-password\",\"gender\":\"Other\"}")))
                 .andReturn().getResponse();
         assertEquals(201, response.getStatus(), "Synthetic creator must traverse actual successful route");
         return applicationMapper.readTree(response.getContentAsByteArray()).path("data");
@@ -312,9 +326,14 @@ class OpenApiContractParityTest extends OpenApiGenerationTest {
                             .request(org.springframework.http.HttpMethod.valueOf(method.name()), concrete)
                             .header("Authorization", "Bearer synthetic-invalid-token")
                             .contentType("application/json").content("{}")).andReturn().getResponse();
+                    if (method.name().equals("GET") && path.equals("/api/v1/health")) {
+                        assertEquals(200, noCredential.getStatus());
+                        assertEquals(200, invalid.getStatus());
+                    } else {
                     assertTrue(noCredential.getStatus() >= 400 && noCredential.getStatus() < 500,
                             "Anonymous probe must not mutate data or succeed: " + method + " " + path);
                     assertTrue(invalid.getStatus() >= 400 && invalid.getStatus() < 500);
+                    }
                     var authorization = org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(
                             handler.getMethod(), org.springframework.security.access.prepost.PreAuthorize.class);
                     if (authorization == null) authorization = org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(

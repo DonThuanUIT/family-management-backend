@@ -162,6 +162,20 @@ public class SystemAdminServiceImpl implements SystemAdminService {
         if (updated == 0) {
             throw new ResourceNotFoundException("Dòng họ", "clanId", cleanClanId);
         }
+        if ("Suspended".equals(targetStatus)) {
+            jdbc.update(
+                    "UPDATE user_accounts ua " +
+                            "SET session_version = session_version + 1 " +
+                            "FROM members m " +
+                            "JOIN family_branches fb ON fb.branch_id = m.branch_id " +
+                            "WHERE ua.member_id = m.member_id " +
+                            "AND fb.clan_id = :clanId " +
+                            "AND NOT EXISTS (" +
+                            "  SELECT 1 FROM account_roles ar " +
+                            "  WHERE ar.account_id = ua.account_id AND ar.role_id = :adminRole" +
+                            ")",
+                    new MapSqlParameterSource("clanId", cleanClanId).addValue("adminRole", SystemRoles.ADMIN));
+        }
         log.info("S4-06: Updated clan [{}] status to [{}]", cleanClanId, targetStatus);
         return getClanSummaryById(cleanClanId);
     }

@@ -59,7 +59,7 @@ public class AdvanceVoucherOverdueServiceImpl implements AdvanceVoucherOverdueSe
 
     @Override
     public OverdueScanSummary scanAndProcessOverdueVouchersForClan(String clanId, Instant referenceTime) {
-        if (clanId == null || clanId.isBlank() || TenantContext.DEFAULT_CLAN_ID.equals(clanId.trim())) {
+        if (!TenantContext.hasScanScope(clanId)) {
             // Never widen to the cross-clan pass: that is the scheduler's job, and silently falling back here is
             // exactly how a clan-scoped HTTP call could touch every clan (issue #283).
             throw new com.familyfund.core.exception.BusinessRuleException(

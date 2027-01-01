@@ -394,12 +394,11 @@ public class CommonFundDisbursementServiceImpl implements CommonFundDisbursement
     }
 
     private void validateReviewerAuthorization() {
-        if (currentUserProvider.hasAuthority(SystemRoles.ADMIN)
-                || currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) {
+        if (currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)) {
             return;
         }
         throw new AccessDeniedException(
-                "Chỉ Trưởng tộc hoặc Quản trị viên mới có quyền phê duyệt/từ chối đề xuất chi Quỹ chung");
+                "Chỉ Trưởng tộc mới có quyền phê duyệt/từ chối đề xuất chi Quỹ chung");
     }
 
     private String resolveBeneficiaryName(String clanId, String beneficiaryMemberId, String explicitName) {

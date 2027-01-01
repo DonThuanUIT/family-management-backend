@@ -231,4 +231,79 @@ class AuthServiceImplTest {
         assertThat(account.getSessionVersion()).isEqualTo(5L);
         verify(userAccountRepository).save(account);
     }
+
+    @Test
+    @DisplayName("login blocks member of suspended clan")
+    void login_SuspendedClan_ThrowsBadRequest() {
+        LoginRequest request = new LoginRequest("0912345678", "Secret@123");
+        UserAccount account = UserAccount.builder()
+                .accountId("ACC_001")
+                .phoneNumber("0912345678")
+                .passwordHash("$2a$10$hashedPass")
+                .accountStatus(AccountStatus.Active)
+                .memberId("MEM_001")
+                .roles(Set.of(new SystemRole("ROLE_MEMBER", "Thành viên", null)))
+                .build();
+
+        when(userAccountRepository.findByPhoneNumber("0912345678")).thenReturn(Optional.of(account));
+        when(passwordEncoder.matches("Secret@123", "$2a$10$hashedPass")).thenReturn(true);
+        when(genealogyQueryService.findMemberSummary("MEM_001"))
+                .thenReturn(Optional.of(new MemberSummaryDto("MEM_001", "Nguyễn A", "CLAN_SUSP", "BR_01")));
+        when(genealogyQueryService.isClanSuspended("CLAN_SUSP")).thenReturn(true);
+
+        assertThatThrownBy(() -> authService.login(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("tạm ngưng");
+    }
+
+    @Test
+    @DisplayName("refreshToken blocks member of suspended clan")
+    void refreshToken_SuspendedClan_ThrowsBadRequest() {
+        RefreshTokenRequest request = new RefreshTokenRequest("valid.refresh.token");
+        UserAccount account = UserAccount.builder()
+                .accountId("ACC_001")
+                .phoneNumber("0912345678")
+                .accountStatus(AccountStatus.Active)
+                .memberId("MEM_001")
+                .roles(Set.of(new SystemRole("ROLE_MEMBER", "Thành viên", null)))
+                .build();
+
+        when(jwtTokenProvider.validateToken("valid.refresh.token")).thenReturn(true);
+        when(jwtTokenProvider.isRefreshToken("valid.refresh.token")).thenReturn(true);
+        when(jwtTokenProvider.getAccountId("valid.refresh.token")).thenReturn("ACC_001");
+        when(userAccountRepository.findById("ACC_001")).thenReturn(Optional.of(account));
+        when(genealogyQueryService.findMemberSummary("MEM_001"))
+                .thenReturn(Optional.of(new MemberSummaryDto("MEM_001", "Nguyễn A", "CLAN_SUSP", "BR_01")));
+        when(genealogyQueryService.isClanSuspended("CLAN_SUSP")).thenReturn(true);
+
+        assertThatThrownBy(() -> authService.refreshToken(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("tạm ngưng");
+    }
+
+    @Test
+    @DisplayName("login allows ROLE_ADMIN even if linked clan is suspended")
+    void login_AdminInSuspendedClan_Allowed() {
+        LoginRequest request = new LoginRequest("0900000000", "Secret@123");
+        UserAccount account = UserAccount.builder()
+                .accountId("ACC_ADMIN")
+                .phoneNumber("0900000000")
+                .passwordHash("$2a$10$hashedPass")
+                .accountStatus(AccountStatus.Active)
+                .memberId("MEM_ADMIN")
+                .roles(Set.of(new SystemRole("ROLE_ADMIN", "Admin", null)))
+                .build();
+
+        when(userAccountRepository.findByPhoneNumber("0900000000")).thenReturn(Optional.of(account));
+        when(passwordEncoder.matches("Secret@123", "$2a$10$hashedPass")).thenReturn(true);
+        when(genealogyQueryService.findMemberSummary("MEM_ADMIN"))
+                .thenReturn(Optional.of(new MemberSummaryDto("MEM_ADMIN", "Quản trị", "CLAN_SUSP", "BR_01")));
+        when(jwtTokenProvider.generateAccessToken(eq("ACC_ADMIN"), eq("CLAN_SUSP"), eq("MEM_ADMIN"), eq("Quản trị"), anySet()))
+                .thenReturn("admin.access");
+        when(jwtTokenProvider.generateRefreshToken("ACC_ADMIN")).thenReturn("admin.refresh");
+        when(jwtTokenProvider.getAccessTokenExpirationSeconds()).thenReturn(3600L);
+
+        AuthTokenResponse response = authService.login(request);
+        assertThat(response.accessToken()).isEqualTo("admin.access");
+    }
 }

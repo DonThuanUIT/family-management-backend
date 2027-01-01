@@ -492,6 +492,12 @@ public class GenealogyServiceImpl implements GenealogyService {
             );
         }
 
+        if (branch.getRepresentative() != null) {
+            throw new BusinessRuleException(
+                    "Không thể xóa chi nhánh đang có Trưởng chi đại diện. Vui lòng thu hồi vai trò Trưởng chi trước khi xóa."
+            );
+        }
+
         branchRepository.delete(branch);
     }
 

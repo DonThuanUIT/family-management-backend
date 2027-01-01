@@ -1,7 +1,10 @@
 package com.familyfund;
 
-import org.junit.jupiter.api.Tag;
+import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.core.importer.ImportOption;
+import java.net.URI;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.modulith.core.ApplicationModules;
@@ -10,7 +13,24 @@ import org.springframework.modulith.docs.Documenter;
 @Tag("unit")
 class ArchitectureTest {
 
-    private final ApplicationModules modules = ApplicationModules.of(FamilyfundApiApplication.class);
+    // ArchUnit's default Gradle patterns assume build/classes/java/test. A relocated
+    // build directory must not turn integration fixtures into production dependencies.
+    private static final URI TEST_OUTPUT = URI.create(ArchitectureTest.class
+            .getProtectionDomain().getCodeSource().getLocation().toExternalForm());
+    private static final ImportOption PRODUCTION_CLASSES = location ->
+            ImportOption.Predefined.DO_NOT_INCLUDE_TESTS.includes(location)
+                    && TEST_OUTPUT.relativize(location.asURI()).isAbsolute();
+    private final ApplicationModules modules =
+            ApplicationModules.of(FamilyfundApiApplication.class, PRODUCTION_CLASSES);
+
+    @Test
+    void scansProductionModulesWithoutTestFixtures() {
+        assertThat(modules.contains(ArchitectureTest.class)).isFalse();
+        for (String name : new String[]{"admin", "ai", "contribution", "core", "event",
+                "finance", "genealogy", "identity", "notification"}) {
+            assertThat(modules.getModuleByName(name)).as(name).isPresent();
+        }
+    }
 
     @Test
     @DisplayName("Verify Spring Modulith modular architecture boundaries and dependencies")

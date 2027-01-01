@@ -60,10 +60,10 @@ public class CommonFundDisbursementController {
     }
 
     /**
-     * Trưởng tộc / Admin phê duyệt (kèm xác thực mật khẩu) hoặc từ chối đề xuất chi Quỹ chung theo path requestId.
+     * Trưởng tộc phê duyệt (kèm xác thực mật khẩu) hoặc từ chối đề xuất chi Quỹ chung theo path requestId.
      */
     @PostMapping("/disbursements/{requestId}/review")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
+    @PreAuthorize("hasRole('CLAN_HEAD')")
     public ResponseEntity<ApiResponse<ReviewCommonFundDisbursementResponse>> reviewDisbursementByPath(
             @PathVariable("requestId") String requestId,
             @Valid @RequestBody ReviewCommonFundDisbursementRequest request) {
@@ -74,7 +74,7 @@ public class CommonFundDisbursementController {
      * Route phẳng tương đương {@code /disbursements/{requestId}/review} dành cho client truyền {@code requestId} trong body.
      */
     @PostMapping("/review-disbursement")
-    @PreAuthorize("hasAnyRole('CLAN_HEAD', 'ADMIN')")
+    @PreAuthorize("hasRole('CLAN_HEAD')")
     public ResponseEntity<ApiResponse<ReviewCommonFundDisbursementResponse>> reviewDisbursement(
             @Valid @RequestBody ReviewCommonFundDisbursementRequest request) {
         return buildReviewResponse(null, request);
