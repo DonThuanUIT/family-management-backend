@@ -61,15 +61,24 @@ class SystemAdminServiceImplTest {
     }
 
     @Test
-    @DisplayName("updateClanStatus updates status and returns updated summary, or throws 404 when missing")
+    @DisplayName("updateClanStatus updates status, revokes sessions on suspend, and throws 404 when missing")
     @SuppressWarnings("unchecked")
     void updateClanStatus() {
         when(jdbc.update(contains("UPDATE clans"), any(MapSqlParameterSource.class))).thenReturn(1);
+        when(jdbc.update(contains("UPDATE user_accounts"), any(MapSqlParameterSource.class))).thenReturn(2);
         when(jdbc.query(anyString(), any(MapSqlParameterSource.class), any(RowMapper.class)))
                 .thenReturn(List.of(sampleClan("CLAN_A", "Suspended")));
 
         var res = service.updateClanStatus("CLAN_A", new UpdateClanStatusRequest("Suspended"));
         assertThat(res.clanStatus()).isEqualTo("Suspended");
+        verify(jdbc).update(contains("UPDATE user_accounts"), any(MapSqlParameterSource.class));
+
+        when(jdbc.query(anyString(), any(MapSqlParameterSource.class), any(RowMapper.class)))
+                .thenReturn(List.of(sampleClan("CLAN_A", "Active")));
+        var activeRes = service.updateClanStatus("CLAN_A", new UpdateClanStatusRequest("Active"));
+        assertThat(activeRes.clanStatus()).isEqualTo("Active");
+        verify(jdbc, org.mockito.Mockito.times(1))
+                .update(contains("UPDATE user_accounts"), any(MapSqlParameterSource.class));
 
         when(jdbc.update(contains("UPDATE clans"), any(MapSqlParameterSource.class))).thenReturn(0);
         assertThatThrownBy(() -> service.updateClanStatus("CLAN_MISSING", new UpdateClanStatusRequest("Active")))

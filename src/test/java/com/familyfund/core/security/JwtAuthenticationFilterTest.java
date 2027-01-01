@@ -42,6 +42,9 @@ class JwtAuthenticationFilterTest {
     private SessionVersionVerifier sessionVersionVerifier;
 
     @Mock
+    private ClanStatusVerifier clanStatusVerifier;
+
+    @Mock
     private FilterChain filterChain;
 
     @InjectMocks
@@ -356,5 +359,48 @@ class JwtAuthenticationFilterTest {
         assertThat(response.getStatus()).isEqualTo(MockHttpServletResponse.SC_FORBIDDEN);
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verify(filterChain, never()).doFilter(any(), any());
+    }
+
+    @Test
+    @DisplayName("Suspended clan JWT is blocked with HTTP 403 and CLAN_SUSPENDED code")
+    void doFilter_SuspendedClan_Returns403AndClearsContext() throws Exception {
+        String token = "member.suspended.clan";
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        when(jwtTokenProvider.validateToken(token)).thenReturn(true);
+        when(jwtTokenProvider.getAccountId(token)).thenReturn("ACC_MEM");
+        when(jwtTokenProvider.getMemberId(token)).thenReturn("MEM_001");
+        when(jwtTokenProvider.getRoles(token)).thenReturn(Set.of("ROLE_MEMBER"));
+        when(jwtTokenProvider.getClanId(token)).thenReturn("CLAN_SUSP");
+        when(clanStatusVerifier.isSuspended("CLAN_SUSP")).thenReturn(true);
+
+        jwtAuthenticationFilter.doFilter(request, response, filterChain);
+
+        assertThat(response.getStatus()).isEqualTo(MockHttpServletResponse.SC_FORBIDDEN);
+        assertThat(response.getContentAsString()).contains("CLAN_SUSPENDED");
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(filterChain, never()).doFilter(any(), any());
+    }
+
+    @Test
+    @DisplayName("ROLE_ADMIN JWT proceeds even when clan is suspended")
+    void doFilter_AdminWithSuspendedClan_Proceeds() throws Exception {
+        String token = "admin.suspended.clan";
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        when(jwtTokenProvider.validateToken(token)).thenReturn(true);
+        when(jwtTokenProvider.getAccountId(token)).thenReturn("ACC_ADMIN");
+        when(jwtTokenProvider.getMemberId(token)).thenReturn("MEM_ADMIN");
+        when(jwtTokenProvider.getRoles(token)).thenReturn(Set.of("ROLE_ADMIN", "ROLE_MEMBER"));
+        when(jwtTokenProvider.getClanId(token)).thenReturn("CLAN_SUSP");
+
+        jwtAuthenticationFilter.doFilter(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+        verify(filterChain).doFilter(request, response);
     }
 }

@@ -44,6 +44,14 @@ public interface GenealogyQueryService {
     Optional<String> getClanName(String clanId);
 
     /**
+     * Checks whether the given clan is currently suspended.
+     *
+     * @param clanId ID of the clan
+     * @return true if the clan exists and its status is {@code Suspended}
+     */
+    boolean isClanSuspended(String clanId);
+
+    /**
      * Retrieves the display name of a family branch.
      *
      * @param clanId   ID of the clan

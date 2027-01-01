@@ -2,6 +2,7 @@ package com.familyfund.identity.internal.service;
 
 import com.familyfund.core.exception.BadRequestException;
 import com.familyfund.core.security.JwtTokenProvider;
+import com.familyfund.core.security.SystemRoles;
 import com.familyfund.genealogy.api.GenealogyQueryService;
 import com.familyfund.genealogy.api.dto.ClanBankingInfoDto;
 import com.familyfund.genealogy.api.dto.MemberSummaryDto;
@@ -145,6 +146,12 @@ public class AuthServiceImpl implements AuthService {
                 .collect(Collectors.toSet());
 
         String clanId = member != null ? member.clanId() : null;
+        boolean isSystemAdmin = roles.contains(SystemRoles.ADMIN);
+        if (!isSystemAdmin && clanId != null && !clanId.isBlank()
+                && genealogyQueryService.isClanSuspended(clanId)) {
+            throw new BadRequestException(
+                    "Dòng họ hiện đang bị tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên hệ thống.");
+        }
         String clanName = (clanId != null && !clanId.isBlank())
                 ? Optional.ofNullable(genealogyQueryService.getClanBankingInfo(clanId))
                         .flatMap(opt -> opt)

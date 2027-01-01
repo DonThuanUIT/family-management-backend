@@ -72,6 +72,16 @@ public class GenealogyQueryServiceImpl implements GenealogyQueryService {
     }
 
     @Override
+    public boolean isClanSuspended(String clanId) {
+        if (clanId == null || clanId.isBlank()) {
+            return false;
+        }
+        return clanRepository.findById(clanId.trim())
+                .map(clan -> "Suspended".equalsIgnoreCase(clan.getClanStatus()))
+                .orElse(false);
+    }
+
+    @Override
     public Optional<String> getBranchName(String clanId, String branchId) {
         if (clanId == null || clanId.isBlank() || branchId == null || branchId.isBlank()) {
             return Optional.empty();
