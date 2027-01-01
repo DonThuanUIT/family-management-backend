@@ -312,14 +312,25 @@ public class SettlementServiceImpl implements SettlementService {
             throw new BusinessRuleException("Số tiền thực chi không thể âm");
         }
 
-        boolean hasReceipt = existingSettlementOpt.map(ExpenseSettlementVoucher::getInvoiceAttachmentUrl)
+        // External URLs are supplementary notes only. Never dereference user-supplied URLs.
+        String prefix = RECEIPT_BUCKET + "/" + receiptDirectory(effectiveClanId, voucher.getAdvanceVoucherId()) + "/";
+        var receipt = existingSettlementOpt.map(ExpenseSettlementVoucher::getInvoiceAttachmentUrl)
                 .stream().flatMap(value -> receiptReferences(value).stream())
-                .anyMatch(reference -> reference.startsWith(RECEIPT_BUCKET + "/") || isWebReceiptLink(reference));
+                .filter(reference -> reference.startsWith(prefix)
+                        && reference.substring(prefix.length()).matches("[a-zA-Z0-9_-]+[.](jpg|jpeg|png|pdf)"))
+                .findFirst();
         boolean fullRefund = actualExpenseAmount.signum() == 0
                 && ((request.expenseNotes() != null && !request.expenseNotes().isBlank())
                 || existingSettlementOpt.map(ExpenseSettlementVoucher::getExpenseNotes).filter(notes -> !notes.isBlank()).isPresent());
-        if (!hasReceipt && !fullRefund) {
-            throw new BusinessRuleException("Cần chứng từ hợp lệ hoặc lý do hoàn ứng toàn bộ trước khi duyệt");
+        if (!fullRefund) {
+            String reference = receipt.orElseThrow(() -> new BusinessRuleException(
+                    "Cần chứng từ hợp lệ hoặc lý do hoàn ứng toàn bộ trước khi duyệt. Vui lòng tải tệp lên, liên kết chỉ để tham khảo."));
+            if (!storageRegistry.isConfigured()) throw MediaException.unavailable();
+            try (var stream = storageRegistry.current().open(RECEIPT_BUCKET, reference.substring(RECEIPT_BUCKET.length() + 1))) {
+                if (stream == null || stream.read() < 0) throw MediaException.missing();
+            } catch (java.io.IOException ex) {
+                throw MediaException.unavailable();
+            }
         }
 
         // 6. Tính số tiền chênh lệch (thực chi - tạm ứng)

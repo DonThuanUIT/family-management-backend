@@ -281,7 +281,6 @@ class CommonFundDisbursementServiceImplTest {
                 "CFD_REV_01", true, "ClanHead@123", null, "Giải ngân tu sửa mái ngói Từ đường"
         );
 
-        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(ACC_HEAD));
         when(accountPasswordVerificationService.verifyActiveAccountPassword(ACC_HEAD, "ClanHead@123"))
@@ -325,7 +324,6 @@ class CommonFundDisbursementServiceImplTest {
     @Test
     @DisplayName("reviewDisbursement: Thiếu hoặc sai mật khẩu xác nhận khi duyệt -> ném BusinessRuleException và không chạm DB lock")
     void reviewDisbursement_missingOrInvalidPassword_throwsBusinessRule() {
-        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(ACC_HEAD));
 
@@ -356,7 +354,6 @@ class CommonFundDisbursementServiceImplTest {
                 "CFD_BIG_01", true, "ClanHead@123", null, null
         );
 
-        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(ACC_HEAD));
         when(accountPasswordVerificationService.verifyActiveAccountPassword(ACC_HEAD, "ClanHead@123"))
@@ -377,7 +374,6 @@ class CommonFundDisbursementServiceImplTest {
     @Test
     @DisplayName("reviewDisbursement: Từ chối không cần mật khẩu, bắt buộc lý do, lưu Rejected và không ghi Sổ cái")
     void reviewDisbursement_rejectFlow_andValidation() {
-        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(ACC_HEAD));
 
@@ -409,16 +405,16 @@ class CommonFundDisbursementServiceImplTest {
     }
 
     @Test
-    @DisplayName("reviewDisbursement: Sai quyền (403), đã duyệt trước đó (400), khác dòng họ (404) và lỗi thông báo không rollback")
+    @DisplayName("reviewDisbursement: Sai quyền (403 kể cả ADMIN không có CLAN_HEAD), đã duyệt trước đó (400), khác dòng họ (404) và lỗi thông báo không rollback")
     void reviewDisbursement_edgeCasesAndResilience() {
-        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(false);
         assertThatThrownBy(() -> service.reviewDisbursement("CFD_01",
                 new ReviewCommonFundDisbursementRequest("CFD_01", false, null, "Lý do", null)))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("Chỉ Trưởng tộc");
 
-        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(true);
-        when(currentUserProvider.currentAccountId()).thenReturn(Optional.of("ACC_ADMIN"));
+        when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
+        when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(ACC_HEAD));
 
         CommonFundDisbursementRequest otherClanReq = CommonFundDisbursementRequest.builder()
                 .requestId("CFD_OTHER").clanId(OTHER_CLAN_ID).title("Other")
@@ -439,7 +435,7 @@ class CommonFundDisbursementServiceImplTest {
                 .hasMessageContaining("Approved");
 
         CommonFundDisbursementRequest notifFailReq = buildPendingRequest("CFD_NOTIF", new BigDecimal("5000000.00"));
-        when(accountPasswordVerificationService.verifyActiveAccountPassword("ACC_ADMIN", "Admin@123"))
+        when(accountPasswordVerificationService.verifyActiveAccountPassword(ACC_HEAD, "ClanHead@123"))
                 .thenReturn(true);
         when(disbursementRepository.findByIdForUpdate("CFD_NOTIF")).thenReturn(Optional.of(notifFailReq));
         when(immutableLedgerRepository.acquireClanLedgerLock(CLAN_ID)).thenReturn(1);
@@ -455,7 +451,7 @@ class CommonFundDisbursementServiceImplTest {
                 .when(notificationService).notify(any(NotificationCommand.class));
 
         ReviewCommonFundDisbursementResponse ok = service.reviewDisbursement("CFD_NOTIF",
-                new ReviewCommonFundDisbursementRequest(null, true, "Admin@123", null, null));
+                new ReviewCommonFundDisbursementRequest(null, true, "ClanHead@123", null, null));
         assertThat(ok.disbursementRequest().approvalStatus()).isEqualTo(CommonFundDisbursementStatus.Approved);
         assertThat(ok.ledgerEntry().transactionId()).isEqualTo("LDG0002NOTIF");
     }
@@ -475,7 +471,6 @@ class CommonFundDisbursementServiceImplTest {
                 .createdAt(Instant.now().minus(5, ChronoUnit.MINUTES))
                 .build();
 
-        when(currentUserProvider.hasAuthority(SystemRoles.ADMIN)).thenReturn(false);
         when(currentUserProvider.hasAuthority(SystemRoles.CLAN_HEAD)).thenReturn(true);
         when(currentUserProvider.currentAccountId()).thenReturn(Optional.of(ACC_HEAD));
         when(accountPasswordVerificationService.verifyActiveAccountPassword(ACC_HEAD, "ClanHead@123"))

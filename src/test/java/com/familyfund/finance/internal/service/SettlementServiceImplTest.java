@@ -175,6 +175,13 @@ class SettlementServiceImplTest {
         when(advanceVoucherRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         BigDecimal actual = new BigDecimal(actualExpense);
+        assertThatThrownBy(() -> service.reconcileSettlement(new ReconcileSettlementRequest(VOUCHER_ID, actual, null)))
+                .hasMessageContaining("tải tệp");
+        String key = CLAN_ID + "/" + VOUCHER_ID + "/actual.pdf";
+        settlement.setInvoiceAttachmentUrl("CHUNG_TU_CHI/" + key);
+        when(storageRegistry.isConfigured()).thenReturn(true);
+        when(storageRegistry.current()).thenReturn(storage);
+        when(storage.open("CHUNG_TU_CHI", key)).thenReturn(new ByteArrayInputStream(new byte[]{1, 2}));
         var approved = service.reconcileSettlement(new ReconcileSettlementRequest(VOUCHER_ID, actual, null));
         assertThat(approved.differenceAmount()).isEqualByComparingTo(actual.subtract(voucher.getAdvanceAmount()));
         if (actual.compareTo(voucher.getAdvanceAmount()) == 0) {
