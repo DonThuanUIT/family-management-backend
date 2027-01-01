@@ -310,8 +310,22 @@ class GenealogyHierarchyTest {
     }
 
     @Test
-    @DisplayName("Delete branch successfully when branch has no children and no members")
+    @DisplayName("Delete branch fails when branch still has an assigned representative")
+    void testDeleteBranch_HasRepresentative_ThrowsBusinessRuleException() {
+        Member rep = Member.builder().memberId("MEM_REP_1").fullName("Nguyen Van Truong Chi").build();
+        childBranch.setRepresentative(rep);
+        when(branchRepository.findByClanIdAndBranchId("CLAN_DEFAULT", "BR_CHILD_1")).thenReturn(Optional.of(childBranch));
+        when(branchRepository.existsByClanIdAndParentBranch_BranchId("CLAN_DEFAULT", "BR_CHILD_1")).thenReturn(false);
+        when(memberRepository.existsByBranch_ClanIdAndBranch_BranchId("CLAN_DEFAULT", "BR_CHILD_1")).thenReturn(false);
+
+        assertThrows(BusinessRuleException.class, () -> genealogyService.deleteBranch("BR_CHILD_1"));
+        verify(branchRepository, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("Delete branch successfully when branch has no children, no members, and no representative")
     void testDeleteBranch_Success() {
+        childBranch.setRepresentative(null);
         when(branchRepository.findByClanIdAndBranchId("CLAN_DEFAULT", "BR_CHILD_1")).thenReturn(Optional.of(childBranch));
         when(branchRepository.existsByClanIdAndParentBranch_BranchId("CLAN_DEFAULT", "BR_CHILD_1")).thenReturn(false);
         when(memberRepository.existsByBranch_ClanIdAndBranch_BranchId("CLAN_DEFAULT", "BR_CHILD_1")).thenReturn(false);
