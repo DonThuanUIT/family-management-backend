@@ -80,7 +80,7 @@ public class DeathAnniversaryController {
             @RequestParam(name = "date", required = false) String date) {
         LocalDate referenceDay = parseDate(date, "date");
         String clanId = TenantContext.getClanId();
-        if (clanId == null || clanId.isBlank() || TenantContext.DEFAULT_CLAN_ID.equals(clanId.trim())) {
+        if (!TenantContext.hasScanScope(clanId)) {
             throw new BusinessRuleException(
                     "Thiếu ngữ cảnh dòng họ (X-Clan-Id) để chạy đối chiếu ngày giỗ");
         }

@@ -21,12 +21,23 @@ public class AuthenticatedTenantGuard {
     private final AccountAccess accounts;
 
     public String requireClan(String... allowedRoles) {
+        return requireClan(false, allowedRoles);
+    }
+
+    /** Only event reports may read the seeded clan with a verified member binding. */
+    public String requireEventReportClan() {
+        return requireClan(true, SystemRoles.CLAN_HEAD, SystemRoles.BRANCH_HEAD,
+                SystemRoles.MEMBER, SystemRoles.ADMIN);
+    }
+
+    private String requireClan(boolean eventReport, String... allowedRoles) {
         JwtPrincipal jwt = currentUser.currentJwtPrincipal().orElseThrow(AuthenticatedTenantGuard::denied);
         if (jwt.clanId() == null && jwt.memberId() == null && currentUser.hasAuthority(SystemRoles.ADMIN)) {
             return requireGlobalAdminTargetClan(jwt, allowedRoles);
         }
         if (!identity(jwt.accountId()) || !identity(jwt.memberId()) || !identity(jwt.clanId())
-                || TenantContext.DEFAULT_CLAN_ID.equals(jwt.clanId())) throw denied();
+                || (TenantContext.DEFAULT_CLAN_ID.equals(jwt.clanId())
+                    && (!eventReport || !TenantContext.hasExplicitClan()))) throw denied();
         AccountAccess.Snapshot live;
         try {
             live = accounts.current();

@@ -181,6 +181,20 @@ class DeathAnniversaryServiceImplTest {
     // ------------------------------------------------------------------ upcoming
 
     @Test
+    void upcomingUsesLunarYearForJanuaryReminder() {
+        var start = LocalDate.of(2026, 12, 31);
+        var date = start.plusDays(3);
+        var january = DeathAnniversaryDto.builder().memberId(MEMBER).anniversaryYear(2027)
+                .anniversaryDate(date).daysRemaining(3).milestoneDays(3).build();
+        when(genealogyQueryService.findDeceasedMembersWithAnniversary(CLAN)).thenReturn(List.of(member(MEMBER)));
+        when(calculator.compute(any(), any(), any(), any(), anyBoolean())).thenReturn(Optional.of(january));
+        when(lunarCalendarService.convertSolarToLunar(date))
+                .thenReturn(new com.familyfund.genealogy.api.dto.LunarDateDto(26, 11, 2026, false, "Bính Ngọ"));
+        when(reminderRepository.existsByMemberIdAndLunarYearAndMilestoneDays(MEMBER, 2026, 3)).thenReturn(true);
+        assertThat(service.upcomingAnniversaries(start, 30).getFirst().alreadyReminded()).isTrue();
+    }
+
+    @Test
     @DisplayName("upcoming anniversaries keep only the members inside the window")
     void upcomingFiltersByWindow() {
         when(genealogyQueryService.findDeceasedMembersWithAnniversary(CLAN))

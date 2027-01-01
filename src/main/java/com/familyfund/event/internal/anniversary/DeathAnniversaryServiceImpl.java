@@ -54,7 +54,7 @@ public class DeathAnniversaryServiceImpl implements DeathAnniversaryService {
 
     @Override
     public int scanAndSendRemindersForClan(String clanId, LocalDate today) {
-        if (clanId == null || clanId.isBlank() || TenantContext.DEFAULT_CLAN_ID.equals(clanId.trim())) {
+        if (!TenantContext.hasScanScope(clanId)) {
             // No tenant to scope to: refuse rather than fall back to the cross-clan pass, which is exactly the
             // behaviour issue #283 removed from the HTTP entry point.
             throw new BusinessRuleException("Thiếu ngữ cảnh dòng họ (clanId) để chạy đối chiếu ngày giỗ");
@@ -117,7 +117,8 @@ public class DeathAnniversaryServiceImpl implements DeathAnniversaryService {
                     clanId, anniversary.anniversaryDate(), member.deathDateLunar(), zone());
             boolean alreadyReminded = anniversary.milestoneDays() != null
                     && reminderRepository.existsByMemberIdAndLunarYearAndMilestoneDays(
-                            member.memberId(), anniversary.anniversaryYear(), anniversary.milestoneDays());
+                            member.memberId(), DeathAnniversaryIssuer.lunarYearOf(anniversary, lunarCalendarService),
+                            anniversary.milestoneDays());
             result.add(withReminderState(covered ? withoutSuggestion(anniversary) : anniversary, alreadyReminded));
         }
         result.sort(Comparator.comparing(DeathAnniversaryDto::anniversaryDate)

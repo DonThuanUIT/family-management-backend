@@ -26,6 +26,21 @@ class AuthenticatedTenantGuardTest {
     AccountAccess.Snapshot snapshot(String account, String member, String clan, String... roles) {
         return new AccountAccess.Snapshot(account,member,clan,Set.of(roles));
     }
+    @ParameterizedTest @ValueSource(strings={"ROLE_MEMBER","ROLE_CLAN_HEAD","ROLE_BRANCH_HEAD"})
+    void reportRequiresExplicitVerifiedSeededMembership(String role) {
+        String clan = TenantContext.DEFAULT_CLAN_ID;
+        auth(new JwtPrincipal("ACCOUNT","MEMBER",clan), role);
+        TenantContext.clear();
+        assertThatThrownBy(guard::requireEventReportClan).isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(source);
+        TenantContext.setClanId(clan);
+        when(source.current()).thenReturn(snapshot("ACCOUNT","MEMBER",clan,role))
+                .thenReturn(snapshot("ACCOUNT","MEMBER","OTHER",role));
+        assertThat(guard.requireEventReportClan()).isEqualTo(clan);
+        assertThatThrownBy(guard::requireEventReportClan).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> guard.requireClan(role)).isInstanceOf(AccessDeniedException.class);
+    }
+
     @Test void everyInvocationReadsCurrentIdentity() {
         when(source.current()).thenReturn(snapshot("ACCOUNT","MEMBER","CLAN_A","ROLE_CLAN_HEAD"))
                 .thenReturn(snapshot("ACCOUNT","MEMBER","CLAN_A","ROLE_MEMBER"));

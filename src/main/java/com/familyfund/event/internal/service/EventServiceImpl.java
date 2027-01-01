@@ -835,7 +835,7 @@ public class EventServiceImpl implements EventService {
     @Transactional(readOnly = true)
     public EventTransparencyReportResponse getTransparencyReport(String eventId) {
         if (tenantGuard == null) throw new org.springframework.security.access.AccessDeniedException("Trusted tenant authorization required");
-        String clanId = tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_BRANCH_HEAD", "ROLE_MEMBER", "ROLE_ADMIN");
+        String clanId = tenantGuard.requireEventReportClan();
         if (eventId == null || eventId.isBlank()) {
             throw new BadRequestException("Mã sự kiện không được để trống");
         }

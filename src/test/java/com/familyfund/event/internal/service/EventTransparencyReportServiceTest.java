@@ -80,7 +80,7 @@ class EventTransparencyReportServiceTest {
                 eventPublisher,
                 eventTaskRepository, tenantGuard
         );
-        org.mockito.Mockito.lenient().when(tenantGuard.requireClan("ROLE_CLAN_HEAD", "ROLE_BRANCH_HEAD", "ROLE_MEMBER", "ROLE_ADMIN")).thenReturn(CLAN_ID);
+        org.mockito.Mockito.lenient().when(tenantGuard.requireEventReportClan()).thenReturn(CLAN_ID);
     }
 
     @AfterEach

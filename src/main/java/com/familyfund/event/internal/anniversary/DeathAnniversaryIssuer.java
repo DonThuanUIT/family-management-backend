@@ -85,7 +85,7 @@ public class DeathAnniversaryIssuer {
         // anniversary belongs to in the lunar calendar, NOT the solar year of the resolved date: a giỗ in lunar
         // month 11–12 falls in the following solar year, so keying on the solar year would let the same anniversary
         // be reminded twice (once per solar year) and would also let two different anniversaries collide.
-        int lunarYear = lunarYearOf(anniversary);
+        int lunarYear = lunarYearOf(anniversary, lunarCalendarService);
         if (reminderRepository.existsByMemberIdAndLunarYearAndMilestoneDays(
                 member.memberId(), lunarYear, milestone)) {
             log.debug("US-40: reminder {}d for member [{}] in lunar year {} already sent; skipped",
@@ -138,7 +138,7 @@ public class DeathAnniversaryIssuer {
      * <p>Falls back to the solar year only if the converter returns nothing (it cannot for an already-resolved
      * date), so the ledger row always carries a value that satisfies the NOT NULL column.</p>
      */
-    private int lunarYearOf(DeathAnniversaryDto anniversary) {
+    static int lunarYearOf(DeathAnniversaryDto anniversary, LunarCalendarService lunarCalendarService) {
         com.familyfund.genealogy.api.dto.LunarDateDto lunar =
                 lunarCalendarService.convertSolarToLunar(anniversary.anniversaryDate());
         return lunar != null ? lunar.year() : anniversary.anniversaryYear();

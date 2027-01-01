@@ -26,6 +26,22 @@ public final class TenantContext {
         return (clanId != null && !clanId.isBlank()) ? clanId : DEFAULT_CLAN_ID;
     }
 
+    static boolean hasExplicitClan() {
+        return CURRENT_CLAN.get() != null;
+    }
+
+    /** Distinguish the seeded clan authenticated by JWT from the fallback for missing scope. */
+    public static boolean hasScanScope(String clanId) {
+        if (clanId == null || clanId.isBlank()) return false;
+        if (!DEFAULT_CLAN_ID.equals(clanId.trim())) return true;
+        var authentication = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        return hasExplicitClan() && DEFAULT_CLAN_ID.equals(getClanId())
+                && authentication != null && authentication.isAuthenticated()
+                && authentication.getPrincipal() instanceof com.familyfund.core.security.JwtPrincipal principal
+                && DEFAULT_CLAN_ID.equals(principal.clanId());
+    }
+
     public static void clear() {
         CURRENT_CLAN.remove();
     }
